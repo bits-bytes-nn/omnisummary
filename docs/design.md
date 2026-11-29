@@ -937,7 +937,7 @@ Tavily 웹 검색 하나와 OpenAlex 논문 검색 하나), 별도 단계(`Evide
 분석했다"처럼 주제만 말하는 것은 결과가 아니다. `evidence_url`이 그 스토리의 검색 결과에 실제로 있는 URL이어야 반영하고(포함
 검사, 한국어를 읽지 않는다), 맞는 근거가 없으면 세 칸을 비워 에디터의 문장을 그대로 둔다. 반영하면 `DigestItem.evidence`,
 `evidence_url`, `implication`(=view)으로 스냅샷에 저장되어 인용을 나중에 확인할 수 있고(`recall_cli`도 내보낸다), 게시물에는
-"{evidence} 내 생각: {view}"로 렌더되어 라벨이 남의 결과가 아니라 화자의 입장에만 붙는다. 로그 "Evidence rewrote N of M
+"내 생각: {evidence} {view}"로 렌더되어 라벨이 기사 본문이 끝나고 끝문장이 시작하는 곳을 표시한다(운영자 결정 2026-11-29). 로그 "Evidence rewrote N of M
 remark(s) from a finding, K over budget, J citing no search result"의 N이 근거에 선 끝문장 수다. 에디터는 각
 게시물에서 `evidence_remark_chars`(80자)를 남겨 두고 쓰고, 다시 쓴 문장이 그 스토리의 남은 예산을 넘거나 응답을 읽을 수
 없으면 에디터의 문장을 그대로 둔다. 단계를 120초에서 끊고 에디터의 문장으로 돌아간다(재시도 없는 Lambda에서 시간 초과는 그날
