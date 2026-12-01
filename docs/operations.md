@@ -124,6 +124,8 @@ tail -1 digest_state/last_park_sync_rsshub.txt   # 정상 동기화로 기록된
 | `EmptyDigestAlarm` / `InvestEmptyDigestAlarm` | 하루 동안 게시할 기사가 0건이었거나 다이제스트가 돌지 않았다 | 해당 판의 digest Lambda 로그(`omnisummary-dev-digest` / `omnisummary-dev-invest-digest`)를 본다 |
 | `AsyncDLQAlarm` | 실패한 digest·visual 실행이 DLQ에 쌓였다 | 아래 "그날을 다시 올리기"를 따른다 |
 
+댓글 답글은 `config/config.yaml`의 `pipeline.enable_comment_replies`로 켜고 끈다(Lambda는 두 판의 댓글을 함께 답하고 이 파일만 읽는다). 꺼 두면 Lambda는 매시간 돌지만 바로 끝난다. 오래 꺼 둔 뒤 다시 켜면 최근 `comment_reply_lookback_days`(기본 7일)의 답하지 않은 댓글에 오래된 것부터 시간당 `comment_reply_max_per_run`개씩 답한다. 밀린 댓글에 답하지 않으려면 `comment_reply_lookback_days: 1`로 켜고 7일이 지난 뒤 되돌린다. 일찍 되돌리면 그동안 건너뛴 댓글에 그때 답한다. 켜기 전에 `scripts/sample_comment_replies.py`로 답할 댓글을 미리 본다.
+
 댓글 답글이 실패하면 `CommentReplyErrorsAlarm`이 울린다. 일시적일 수 있는 게시 실패와 검증·파싱 실패는 세 번까지만 다시
 시도하고, 게시 요청이 오류로 끝나 실제로 올라갔는지 알 수 없는 답글(게시 단계 5xx나 타임아웃)은 다시 시도하지 않는다.
 스로틀이나 Bedrock 장애처럼 모든 댓글이 함께 실패하는 경우는 횟수를 세지 않으므로, 장애가 이어지는 동안은 알람도 매시간 울린다.
@@ -197,9 +199,9 @@ ECR은 이미지를 30개까지(`latest` 포함) 남긴다. 태그는 다시 빌
    뒤에 `DIGEST_IMAGE_REF=<digest> npx cdk deploy --all -a "uv run python scripts/deploy.py" --require-approval never`.
 4. main을 고칠 때까지 `release.sh`를 돌리지 않는다.
 
-옛 이미지에는 그때의 운영 설정(`config/*.yaml`, 게시 여부와 소스 목록)이 함께 들어 있다. 되돌리면 그 설정으로 돈다. 11-23
-이전 이미지는 스토리의 `evidence` 칸을 모르므로, 그 뒤에 저장된 날을 옛 이미지로 다시 게시하면 근거 문장 없이 "내 생각:
-{의견}"만 나간다.
+옛 이미지에는 그때의 운영 설정(`config/*.yaml`, 게시 여부와 소스 목록)이 함께 들어 있다. 되돌리면 그 설정으로 돈다. 11-24
+배포(#94) 이전 이미지는 스토리의 `evidence` 칸을 모르므로, 그 뒤에 저장된 날을 옛 이미지로 다시 게시하면 근거 문장 없이 "내 생각:
+{의견}"만 나간다. 11-24 배포(#94)부터 11-29 배포(#96) 전까지의 이미지는 라벨을 근거 문장 뒤에 붙여 "{근거} 내 생각: {의견}"으로 낸다.
 
 기반 이미지는 `Dockerfile`의 `BASE_IMAGE`와 `.github/workflows/ci.yml`의 `build-args`에 같은 digest로 고정돼 있다. Dependabot은
 ARG로 지정한 이미지를 갱신하지 않으므로, ECR 스캔(`aws ecr describe-image-scan-findings`)에 HIGH가 쌓이면
