@@ -643,3 +643,27 @@ def test_the_label_opens_the_closing_remark_before_the_cited_finding():
     )
     _, replies = render_threads_posts(DigestContent(lead="리드.", items=[item]), implication_label="내 생각: ")
     assert "\n\n내 생각: 리터는 19%를 셌다. 평범한 출발이다.\n\n" in replies[0]
+
+
+def test_a_label_copied_into_either_part_appears_once_before_the_cited_finding():
+    from domain.models import DigestContent, DigestItem
+    from domain.renderers import render_threads_posts
+
+    for evidence, implication in (
+        ("내 생각: 근거.", "판단."),
+        ("근거.", "내 생각: 판단."),
+        ("내 생각: 근거.", "내 생각: 판단."),
+    ):
+        item = DigestItem(title="T", url="https://e.com/a", body="본문.", evidence=evidence, implication=implication)
+        _, replies = render_threads_posts(DigestContent(lead="리드.", items=[item]), implication_label="내 생각: ")
+        assert replies[0].count("내 생각:") == 1
+        assert "\n\n내 생각: 근거. 판단.\n\n" in replies[0]
+
+
+def test_a_cited_finding_without_a_view_still_carries_the_label():
+    from domain.models import DigestContent, DigestItem
+    from domain.renderers import render_threads_posts
+
+    item = DigestItem(title="T", url="https://e.com/a", body="본문.", evidence="근거.", implication="")
+    _, replies = render_threads_posts(DigestContent(lead="리드.", items=[item]), implication_label="내 생각: ")
+    assert "\n\n내 생각: 근거.\n\n" in replies[0]

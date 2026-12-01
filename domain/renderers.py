@@ -130,14 +130,11 @@ def render_threads_posts(
     trimmed = 0
     for item in content.items:
         meta = _item_meta(item)
-        remark = item.implication.strip()
-        # A remark that already carries the code-owned label (a model can copy it) is not labelled twice.
-        label = implication_label.strip()
-        if label and remark.startswith(label):
-            remark = remark[len(label) :].strip()
         # The label opens the whole closing remark, the cited finding included: it marks where the post leaves
-        # the story's own text (owner's call 2026-11-29).
-        closing = " ".join(p for p in (item.evidence.strip(), remark) if p)
+        # the story's own text (owner's call 2026-11-29). A part that already carries the code-owned label (a
+        # model can copy it) is not labelled twice.
+        parts = (_without_label(part, implication_label) for part in (item.evidence, item.implication))
+        closing = " ".join(part for part in parts if part)
         implication = f"{implication_label}{closing}" if closing else ""
         post = _fit_one_post(item.title, meta, item.body, implication, item.url if item.show_link else "")
         replies.append(post)
@@ -151,6 +148,11 @@ def render_threads_posts(
             "Threads: %d of %d item posts lost prose to the %d-char cap", trimmed, len(replies), THREADS_MAX_POST_CHARS
         )
     return lead, replies
+
+
+def _without_label(text: str, label: str) -> str:
+    text, label = text.strip(), label.strip()
+    return text[len(label) :].strip() if label and text.startswith(label) else text
 
 
 def _item_meta(item) -> str:
