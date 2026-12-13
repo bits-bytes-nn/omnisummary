@@ -151,6 +151,19 @@ class WebSearchCollectorConfig(BaseCollectorConfig):
     # configured query at the API simultaneously, so a large trend list self-throttled and lost whole
     # queries. Same bound as rss.max_concurrency / rsshub.max_concurrency.
     max_concurrency: int = Field(default=5, ge=1)
+    # Rank a kept result on its page text, not Tavily's ~1,000-character snippet (the ranker scores thin text low).
+    # Only results that passed the page check are read; Tavily extract bills 1 credit per 5 pages. Off pending the
+    # 2026-12-13 live A/B (scripts/web_ab.py).
+    full_text: bool = False
+    # Searches derived from the day's OTHER sources: once RSS, X and YouTube are collected, the refine model turns
+    # their titles into this many queries for the open primary report or analysis of what is being discussed (the
+    # four fixed queries found secondhand items). 0 disables; same A/B.
+    story_queries: int = Field(default=0, ge=0)
+    story_query_rules: str = (
+        "- Find the original report, filing, paper or an in-depth analysis of the most significant stories\n"
+        "- Name the story's own company, product, person or event\n"
+        '- No generic terms ("AI news", "market update")'
+    )
 
 
 class RSSHubCollectorConfig(BaseCollectorConfig):

@@ -11,7 +11,7 @@ from abc import ABC, abstractmethod
 from collections import Counter
 from collections.abc import Sequence
 from datetime import date, timedelta
-from typing import Any, Literal, NamedTuple, Protocol
+from typing import Any, Literal, NamedTuple, Protocol, runtime_checkable
 
 from langchain_core.language_models import BaseChatModel
 
@@ -219,6 +219,14 @@ class ContentSource(Protocol):
     def health_issue(self) -> tuple[SourceStatus, str] | None: ...
 
     async def collect(self) -> list[CollectedItem]: ...
+
+
+@runtime_checkable
+class FollowUpSource(ContentSource, Protocol):
+    """A collector with a second pass over the OTHER sources' items, run after every collect() (the web
+    search's story-derived queries). It returns only its extra items; a failure costs only those."""
+
+    async def follow_up(self, others: list[CollectedItem]) -> list[CollectedItem]: ...
 
 
 class InferenceProfile(NamedTuple):

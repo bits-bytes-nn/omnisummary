@@ -22,6 +22,7 @@ from application.history import (
 from application.ports import (
     AvailabilityFacts,
     ContentSource,
+    FollowUpSource,
     LanguageModels,
     MemoryStore,
     NoteText,
@@ -88,6 +89,27 @@ async def run_collectors_with_health(
             continue
         status = SourceStatus.OK if result else SourceStatus.EMPTY
         health.append(SourceHealth(name=label, item_count=len(result), status=status))
+    for label, collector, result in zip(labels, collectors, results, strict=True):
+        if isinstance(result, BaseException) or not isinstance(collector, FollowUpSource):
+            continue
+        others = [
+            it
+            for other, res in zip(labels, results, strict=True)
+            if other != label and isinstance(res, list)
+            for it in res
+        ]
+        try:
+            extra = await collector.follow_up(others)
+        except Exception as e:
+            logger.warning("Collector '%s' follow-up failed (its first-pass items stand): %s", label, e)
+            continue
+        if extra:
+            items.extend(extra)
+            for entry in health:
+                if entry.name == label:
+                    entry.item_count += len(extra)
+                    if entry.status == SourceStatus.EMPTY:
+                        entry.status = SourceStatus.OK
     report = HealthReport(sources=health)
     # A source that ran clean and returned nothing is DARK: no exception, no stale park file, no
     # failure ratio. The config names which sources that is an incident for (the digest Lambda
