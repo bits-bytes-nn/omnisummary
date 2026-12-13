@@ -115,6 +115,9 @@ Ports and adapters (hexagonal). Dependencies point inward only, checked in CI by
   (docs/design.md §6, docs/decisions.md).
 - The digest LLM writes prose only and NO markup; `domain/renderers.py` emits the Threads posts. The root is the lead
   plus the other stories' titles (code-owned): the story replies get only 2-5% of the root's views.
+- Voice (AI and investing, owner's call 2026-12-13): a friendly narrator who explains before judging and still takes a
+  stance; comics are funny through parody and memes, one idea, few words. Dropping the stance lost the insight
+  (docs/decisions.md). Every edition's rendered prompts are sha-pinned in `tests/test_edition_prompt_renders.py`.
 - Image: `models.image` (`gpt-image-2.5-sunburst`), quality xhigh, one render, shipped as drawn; the comic's rules and
   their measurements are docs/design.md §5.6. Do not add or change comic rules without `scripts/eval_harness.py`
   judged both orders, on images, against a re-render control.
