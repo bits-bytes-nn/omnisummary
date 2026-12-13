@@ -113,7 +113,8 @@ class DigestPrompt(BasePrompt):
         "recent_leads",
         "recent_titles",
         "prose_budget_rule",
-        "lead_budget",
+        "lead_guidance",
+        "implication_guidance",
         "criteria",
         "selection_guidance",
     ]
@@ -137,10 +138,10 @@ because the lead is a comment on stories you have already written:
       "title": "the Korean title a reader sees in the root post without the body, so plain words a stranger can follow",
       "url": "the item's URL exactly as provided",
       "body": "Korean sentences that explain this story the way you would to a smart friend outside the field{body_guidance} Self-contained, so the whole item reads as ONE social post.{prose_budget_rule}",
-      "implication": "ONE short Korean sentence that takes a stance on THIS story a reader could disagree with and adds what the source itself does not say, not a general truth about the industry. It is the remark you would add next when telling that friend, in the body's plain voice, not a tagline or maxim; caveats, 'unverified' and 'self-reported' included, belong in the body. Provocation is in the angle, never in invented facts."
+      "implication": "{implication_guidance}"
     }}
   ],
-  "lead": "3-4 plain, concrete sentences, a standalone opening under {lead_budget} characters about items[0], the headline the image depicts: name that story in ONE assertive sentence a stranger could follow (the actual company / model / event — no label, no emoji), then land ONE thesis that items[0]'s implication does not already make: the wider arc it belongs to, when the trend context below supports one. The reader sees items[0] directly beneath, so ADD to it rather than re-telling it — no replay of its sequence and no repeat of its numbers."
+  "lead": "{lead_guidance}"
 }}
 ```
 

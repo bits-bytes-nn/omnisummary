@@ -1290,3 +1290,12 @@ def test_grounding_cannot_add_evidence_to_a_story_that_had_none():
     )
     # A label the draft never sent rejects the whole correction (the grounding check then counts as skipped).
     assert _apply_grounding_payload(content, payload) is None
+
+
+def test_the_lead_budget_leaves_room_for_the_root_title():
+    from domain.renderers import footer_overhead
+    from shared.constants import THREADS_MAX_POST_CHARS
+
+    template = "AWS AI/ML 새소식 ({start}~{end})"
+    gen = DigestGenerator(PipelineConfig(threads_root_title=template, countdown_date=""), MagicMock())
+    assert gen._lead_budget("") == THREADS_MAX_POST_CHARS - footer_overhead(template)

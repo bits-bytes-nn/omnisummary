@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import re
+from datetime import date, timedelta
 from typing import NamedTuple
 
 from domain.formatting import URL_RE, _trim_url, split_sentences, strip_markup, threads_meta_line, truncate_at_word
@@ -12,6 +13,7 @@ STORY_INDEX_BULLET = "· "
 
 __all__ = [
     "render_threads_posts",
+    "root_title",
     "render_threads_research",
     "research_post_budget",
 ]
@@ -114,16 +116,32 @@ def footer_overhead(footer: str) -> int:
     return len(THREADS_POST_SEPARATOR) + len(footer.strip()) if footer.strip() else 0
 
 
+def root_title(template: str, digest_date: date, days_covered: int) -> str:
+    """The root's first line from the edition's `threads_root_title`: {start} and {end} are the first and last
+    dates the run covers, as M/D ("12/12~12/18" for a weekly run on 12/18)."""
+    if not template.strip():
+        return ""
+    start = digest_date - timedelta(days=max(days_covered, 1) - 1)
+    return (
+        template.strip()
+        .replace("{start}", f"{start.month}/{start.day}")
+        .replace("{end}", f"{digest_date.month}/{digest_date.day}")
+    )
+
+
 def render_threads_posts(
-    content: DigestContent, footer: str = "", implication_label: str = ""
+    content: DigestContent, footer: str = "", implication_label: str = "", title: str = ""
 ) -> tuple[str, list[str]]:
     """Render DigestContent for Threads: a root text (the lead, then the other stories' titles, then the
     edition's footer, e.g. the investing edition's disclaimer) and a reply chain with EXACTLY ONE reply per
     item (title + source line + body + implication + URL). Each reply is trimmed to fit Threads' 500-char
     cap at a clean sentence boundary — never mid-word — keeping the title, the source line and the URL.
     No markup (Threads renders none). The footer is never trimmed: the lead and the list make room."""
-    cap = THREADS_MAX_POST_CHARS - footer_overhead(footer)
+    # The title opens the root and the footer closes it; neither is trimmed, so the lead and the list make room.
+    cap = THREADS_MAX_POST_CHARS - footer_overhead(footer) - footer_overhead(title)
     lead = _with_story_index(_fit_lead(content.lead.strip(), cap), [item.title for item in content.items[1:]], cap)
+    if title.strip():
+        lead = THREADS_POST_SEPARATOR.join((title.strip(), lead))
     if footer.strip():
         lead = THREADS_POST_SEPARATOR.join((lead, footer.strip()))
     replies: list[str] = []

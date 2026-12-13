@@ -33,3 +33,12 @@ def test_an_edition_without_web_search_passes(capsys, monkeypatch):
     monkeypatch.setattr(image_check.Config, "load", classmethod(lambda cls, edition_name=None: edition))
     image_check.main()
     assert "image OK: weekly" in capsys.readouterr().out
+
+
+def test_the_investing_template_keeps_its_disclaimer_footer():
+    """The image check no longer demands a footer from every edition (the weekly AWS edition posts plain news
+    without one), so the investing disclaimer is pinned here instead."""
+    from pathlib import Path
+
+    template = Path(__file__).resolve().parent.parent / "config" / "invest-template.yaml"
+    assert Config.from_yaml(str(template)).pipeline.threads_footer.strip()

@@ -73,7 +73,7 @@ Edition knobs: `pipeline.domain`, `ranking_criteria`, `domain_rules`, `threads_f
 - Investing (`invest`): daily 07:00 KST (local sync 06:30). Broker notes come from `collectors.naver_research` and
   the post names the broker but never links the Naver page (`DigestItem.show_link`). Gotcha: two of the five are the
   pool's best research note or X post (`pipeline.primary_quota`, the owner's exception); no buy/sell calls or own targets.
-- AWS AI/ML (`aws`): weekly, Fridays 13:00 KST, text only (`pipeline.enable_comic: false`), from `collectors.aws_whats_new`.
+- AWS AI/ML (`aws`): weekly, Fridays 13:00 KST, text only (`pipeline.enable_comic: false`), from `collectors.aws_whats_new`. Plain news by the owner's call (2026-12-13): a dated "AWS AI/ML 새소식" root title (`threads_root_title`), at most 5 stories, no narrator view, footer or evidence remarks; each closing line is the Seoul/Korean availability fact (`digest_implication_guidance`).
   Gotcha: `pipeline.availability` adds Seoul-Region and Korean-language facts from AWS's own lists before the editor
   writes (application/availability.py); a Bedrock model reached only through a cross-Region profile is not "offered in Seoul".
 Sources: technical access controls are never circumvented (paywall, bot check, 403/429, someone else's login wall; not

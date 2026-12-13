@@ -217,7 +217,7 @@ async def _digest(label: str, dates: list[str], with_evidence: bool | None = Non
             "context": f"CANDIDATES:\n{sources}\n\nRECENT LEADS ON THIS THREADS ACCOUNT:\n" + "\n".join(account),
             # What readers see: the rendered Threads root and replies (the label, the root's story list, the
             # 500-character fit), not the plain digest text a judge once read without them.
-            "artifact": _threads_view(result.content, config) if result.content else result.digest_text,
+            "artifact": _threads_view(result.content, config, today) if result.content else result.digest_text,
             "evidence": result.evidence,
             # For `remarks`: the editor's draft before the evidence step and the URLs of the candidates it came from.
             "editor_content": result.editor_content.model_dump(mode="json") if result.editor_content else None,
@@ -226,10 +226,15 @@ async def _digest(label: str, dates: list[str], with_evidence: bool | None = Non
         logger.info("digest %s %s: %d stories", label, day, len(result.content.items) if result.content else 0)
 
 
-def _threads_view(content, config: Config) -> str:
-    from domain.renderers import render_threads_posts
+def _threads_view(content, config: Config, day: date) -> str:
+    from domain.renderers import render_threads_posts, root_title
 
-    root, replies = render_threads_posts(content, config.pipeline.threads_footer, config.pipeline.implication_label)
+    root, replies = render_threads_posts(
+        content,
+        config.pipeline.threads_footer,
+        config.pipeline.implication_label,
+        root_title(config.pipeline.threads_root_title, day, config.aws.days_between_runs),
+    )
     return "\n\n".join([f"ROOT POST:\n{root}", *(f"REPLY {i}:\n{r}" for i, r in enumerate(replies, 1))])
 
 
@@ -258,7 +263,7 @@ async def _remarks(source: str, label: str) -> None:
         sources = [pool[normalize_url(item.url)] for item in content.items]
         generator = DigestGenerator(config.pipeline, models)
         await generator._argue_from_evidence(content, sources, case.get("evidence") or {})
-        out = {**case, "artifact": _threads_view(content, config)}
+        out = {**case, "artifact": _threads_view(content, config, date.fromisoformat(case["case"]))}
         (_case_dir("digest", label) / path.name).write_text(json.dumps(out, ensure_ascii=False, indent=1))
         logger.info("remarks %s from %s %s", label, source, case["case"])
 

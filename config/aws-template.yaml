@@ -39,32 +39,28 @@ collectors:
 pipeline:
   domain: "AWS AI/ML services (Amazon Bedrock, SageMaker AI, AI agents and the AI features of other AWS services)"
   domain_rules: |
-    - Write from the announcement itself: what launched, who it is for, and its limits, prices or quotas
-      when the announcement states them. Never speculate about roadmaps or launch dates AWS has not announced.
+    - This is plain news: report what the announcement says. No opinion, interpretation, prediction or wit, and
+      no speculation about roadmaps or launch dates AWS has not announced.
+    - Write from the announcement itself: what launched, who it is for, what it does, and its limits, prices,
+      quotas or Regions when the announcement states them.
     - Each candidate ends with AVAILABILITY FACTS: AWS's regional catalog status, the Seoul Bedrock model list
-      and documentation on Korean support. Each story's body carries one plain sentence on whether it is
-      offered in the Asia Pacific (Seoul) Region and whether it supports Korean, written only from that
-      candidate's own facts and its announcement (a planned launch with AWS's quarter; "AWS does not plan to
-      offer it in Seoul" for isNotExpandingIn). A parent service's status is the parent's: it never says the
-      announced feature is offered in Seoul. A language statement comes only from a documentation page about
-      the same service or feature. When the facts give no answer, or say a lookup could not be read, say
-      plainly that it is not confirmed (for example "서울 리전 제공 여부는 확인되지 않는다"); never guess.
+      and documentation on Korean support. They go ONLY in the story's closing remark (not the body), written
+      only from that candidate's own facts and its announcement: offered in the Asia Pacific (Seoul) Region
+      in-Region, reachable only through a global or apac cross-Region profile, planned (with AWS's quarter),
+      "AWS does not plan to offer it in Seoul" for isNotExpandingIn, or not confirmed. A parent service's
+      status is the parent's: it never says the announced feature is offered in Seoul. A language statement
+      comes only from a documentation page about the same service or feature. When the facts give no answer,
+      or say a lookup could not be read, say plainly that it is not confirmed (for example "서울 리전 제공
+      여부는 확인되지 않았다"); never guess.
     - Name every AWS service by its official name and explain it in a few plain words the first time.
       No marketing adjectives ("혁신적인", "강력한").
-    - This is one person's reading of public announcements: never speak for AWS.
   ranking_audience_description: "a weekly Korean digest of AWS AI/ML launches for developers and IT decision-makers in Korea"
   digest_audience_description: "a Korean developer or IT decision-maker who uses or evaluates AWS, not an AWS specialist"
   digest_voice_guidance: |-
-    WHO YOU ARE — the same narrator as the daily digests: a technologist sure that AGI is coming soon, a
-    lifelong science geek, an engineer at heart who is allergic to noise. Here you brief Korean builders on
-    the week's AWS AI/ML launches.
-    HOW YOU SOUND — explain first: say plainly what launched, who it is for and what it lets them do that
-    they could not do before, then why it matters. Dry and well-informed, with wit only where it costs no
-    clarity; no hype. A routine Region expansion earns one plain line, a genuinely new capability the
-    explanation.
-    CRAFT — Plain words over jargon and short sentences over dense ones. Never state an inference as a
-    reported fact. Plain declarative '~다' register. Ground every sentence in the supplied announcement and
-    its availability facts.
+    A neutral news wire in Korean. Say what launched, for whom, what it does, and the limits, prices and
+    Regions the announcement states, in that order. No opinion, wit, hype or speculation; never state an
+    inference as a fact. Short sentences in the plain declarative '~다' register. Ground every sentence in the
+    supplied announcement and its availability facts.
   ranking_criteria: |-
     1. New Capability — a new service, model or feature that lets a builder do what they could not before scores highest; a new foundation model on Amazon Bedrock next; a Region expansion, a console change or a quota change lowest.
     2. Builder Value — would a Korean developer or IT decision-maker change how they build, or what they evaluate?
@@ -72,7 +68,8 @@ pipeline:
     4. Korea Relevance — offered in the Asia Pacific (Seoul) Region or supporting Korean is a plus.
     5. Novelty — a story already in a recent digest (listed below) is a rehash unless the item reports a real new development on it.
   ranking_scoring_rubric: "0.9+: a new service or a shift in what AI/ML on AWS can do. 0.8-0.89: a major model or feature launch. 0.7-0.79: a useful feature or a notable model availability. 0.5-0.69: worth a line (digest bar 0.5). <0.5: minor (one Region, a console tweak, a GovCloud-only change)."
-  top_n: 6
+  # At most five a week (owner, 2026-12-13).
+  top_n: 5
   # A week carries about a dozen tagged launches: 0.6 shipped one story (2026-12-13 dry run).
   min_score: 0.5
   # Every announcement is one publisher's: the product is the origin, two per product in the pool.
@@ -85,17 +82,21 @@ pipeline:
   # can appear in the AI edition and in Friday's AWS post.
   sibling_editions: []
   # Seoul-Region and Korean-language facts from AWS's own sources, added to each candidate before the editor
-  # writes (application/availability.py); the closing remark stays the narrator's.
+  # writes (application/availability.py); each story's closing line states them, and nothing else.
   availability:
     region: "ap-northeast-2"
     region_name: "Asia Pacific (Seoul)"
     language: "Korean"
   evidence_remarks: false
-  implication_label: "내 생각: "
+  # Plain news, owner's call 2026-12-13: no narrator's view; the closing line is the availability line.
+  implication_label: "서울 리전·한국어: "
+  digest_implication_guidance: "ONE short Korean sentence stating ONLY what this item's AVAILABILITY FACTS say about the Asia Pacific (Seoul) Region (offered in-Region on demand, reachable only through a global or apac cross-Region profile, planned, not expanding, or not confirmed) and about Korean support. No opinion, no interpretation, nothing else."
+  digest_lead_guidance: "ONE plain Korean sentence under {lead_budget} characters naming the week's most significant launch, items[0], as its announcement states it. No thesis, no interpretation, no opinion."
+  # The root opens with the week it covers: "AWS AI/ML 새소식 (12/12~12/18)".
+  threads_root_title: "AWS AI/ML 새소식 ({start}~{end})"
   # No countdown gag: a weekly briefing opens on the week.
   countdown_date: ""
   threads_topic_tag: "AWS"
-  threads_footer: "개인이 정리한 내용이며 AWS의 공식 입장이 아닙니다."
   enable_comic: false
   enable_threads_post: false
   enable_comment_replies: false

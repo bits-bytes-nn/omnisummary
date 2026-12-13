@@ -132,7 +132,8 @@ class DigestGenerator:
             "recent_leads": _format_recent_leads(recent_leads),
             "recent_titles": format_recent_titles(recent_titles),
             "prose_budget_rule": _PROSE_BUDGET_RULE,
-            "lead_budget": self._lead_budget(intro),
+            "implication_guidance": self.config.digest_implication_guidance,
+            "lead_guidance": self.config.digest_lead_guidance.replace("{lead_budget}", str(self._lead_budget(intro))),
         }
 
         async def _ask_editor() -> tuple[DigestContent, list[CollectedItem]]:
@@ -226,8 +227,15 @@ class DigestGenerator:
     def _lead_budget(self, intro: str) -> int:
         """Characters the editor may spend on the lead. The lead IS the Threads root post, and the
         code-owned countdown gag opens it afterwards, so the gag's own length is not the editor's to
-        spend. An over-long lead is trimmed by whole sentences at publish time."""
-        return max(0, THREADS_MAX_POST_CHARS - len(intro) - footer_overhead(self.config.threads_footer))
+        spend, nor the footer's or the root title's. The title template is an upper bound on the rendered title
+        ("{start}" is longer than any M/D date). An over-long lead is trimmed by whole sentences at publish time."""
+        return max(
+            0,
+            THREADS_MAX_POST_CHARS
+            - len(intro)
+            - footer_overhead(self.config.threads_footer)
+            - footer_overhead(self.config.threads_root_title),
+        )
 
     @classmethod
     def _threads_meta_line(cls, item: CollectedItem) -> str:
