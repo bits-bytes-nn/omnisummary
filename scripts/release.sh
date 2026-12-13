@@ -24,7 +24,8 @@ REPO="${PROJECT_STAGE}-agent"
 ECR="${ACCOUNT}.dkr.ecr.${REGION}.amazonaws.com/${REPO}"
 
 aws ecr get-login-password --profile "$PROFILE" --region "$REGION" | docker login --username AWS --password-stdin "${ECR%%/*}"
-docker build --platform linux/amd64 --provenance=false --build-arg GIT_REVISION="$SHA" -t "${ECR}:${SHA}" -t "${ECR}:latest" .
+docker build --platform linux/amd64 --provenance=false --target lambda --build-arg GIT_REVISION="$SHA" \
+  -t "${ECR}:${SHA}" -t "${ECR}:latest" .
 # The image that ships carries the operator's config, which CI never sees: the same import and config checks
 # as the CI docker job, on this image, before anything is pushed.
 check_image() {
@@ -37,9 +38,10 @@ DIGEST_IMAGE_REF="$(aws ecr describe-images --profile "$PROFILE" --region "$REGI
   --image-ids imageTag="$SHA" --query 'imageDetails[0].imageDigest' --output text)"
 export DIGEST_IMAGE_REF
 echo "Deploying ${SHA:0:12} as ${DIGEST_IMAGE_REF}"
-# The deep-research Runtime image (Dockerfile.research): ARM64, the AgentCore Runtime's architecture, in the same
-# repository under a research- tag. Checked before the push: the server and every edition's config import and load.
-docker buildx build --platform linux/arm64 --provenance=false --load -f Dockerfile.research \
+# The deep-research Runtime image (the Dockerfile's `research` target): ARM64, the AgentCore Runtime's architecture,
+# in the same repository under a research- tag. Checked before the push: the server and every edition's config
+# import and load.
+docker buildx build --platform linux/arm64 --provenance=false --load --target research \
   --build-arg GIT_REVISION="$SHA" -t "${ECR}:research-${SHA}" .
 docker run --rm --network none --platform linux/arm64 --entrypoint python "${ECR}:research-${SHA}" -c \
   "import entrypoints.research_runtime; from shared import Config; from shared.config import local_editions; [Config.load(e) for e in (None, *local_editions())]"

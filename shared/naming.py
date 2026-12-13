@@ -21,6 +21,35 @@ def metric_dimensions(project: str, stage: str, edition: str = "") -> dict[str, 
     return {name: value for name, value in pairs if value}
 
 
+def ecr_repository_name(project_name: str, stage: str) -> str:
+    """The image repository the foundation stack creates; the other stacks find it by this name."""
+    return f"{project_name}-{stage}-agent"
+
+
+def alerts_topic_name(project_name: str, stage: str) -> str:
+    return f"{project_name}-{stage}-alerts"
+
+
+def async_dlq_name(project_name: str, stage: str) -> str:
+    return f"{project_name}-{stage}-async-dlq"
+
+
+def infra_parameter_name(project_name: str, stage: str, key: str) -> str:
+    """Where the foundation stack publishes a value the other stacks need but cannot derive from a name (a
+    generated role ARN, the memory id). Read at deploy time instead of a CloudFormation export, which pins
+    the producer: an export in use cannot change or go."""
+    return f"/{project_name}/{stage}/infra/{key}"
+
+
+def edition_role_key(edition: str) -> str:
+    """The infra-parameter key of an edition's pipeline role ("" is the AI/ML edition)."""
+    return f"role/{edition or 'ai'}"
+
+
+TOKEN_REFRESH_ROLE_KEY = "role/token-refresh"
+MEMORY_ID_KEY = "memory-id"
+
+
 def state_bucket_name(configured: str, project_name: str, stage: str) -> str:
     """The state bucket the foundation stack creates and owns: the configured name, else <project>-<stage>-state."""
     return configured or f"{project_name}-{stage}-state"

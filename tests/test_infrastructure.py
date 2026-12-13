@@ -48,18 +48,18 @@ class TestNoSecretsInTheTemplate:
     into it. Only placeholders and ARNs may appear."""
 
     def test_every_ssm_parameter_holds_only_the_placeholder(self, templates):
-        foundation, application = templates
-        for template in (foundation, application):
-            params = template.find_resources("AWS::SSM::Parameter")
-            for logical_id, resource in params.items():
-                assert resource["Properties"]["Value"] == SSM_PLACEHOLDER, logical_id
+        # The secrets live in the application stack; the foundation's parameters are its published infra
+        # references (role ARNs, the memory id), checked in TestFoundationRefsWithoutExports.
+        _, application = templates
+        for logical_id, resource in application.find_resources("AWS::SSM::Parameter").items():
+            assert resource["Properties"]["Value"] == SSM_PLACEHOLDER, logical_id
 
     def test_all_expected_secret_parameters_exist(self, templates):
-        foundation, application = templates
-        names = set()
-        for template in (foundation, application):
-            for resource in template.find_resources("AWS::SSM::Parameter").values():
-                names.add(resource["Properties"]["Name"].rsplit("/", 1)[-1])
+        _, application = templates
+        names = {
+            resource["Properties"]["Name"].rsplit("/", 1)[-1]
+            for resource in application.find_resources("AWS::SSM::Parameter").values()
+        }
         # Equality, not a subset: a stack-created secret parameter that scripts/put_secrets.py does
         # not know about would stay a plaintext String placeholder forever, and nothing else would
         # ever notice — the "these are SecureStrings" claim has to cover every one of them.
@@ -71,8 +71,8 @@ class TestNoSecretsInTheTemplate:
         # resource's template properties are unchanged — so ANY new/renamed property here would make
         # the next deploy write the placeholder back over the live secret. Pin the property set so
         # such an edit fails here instead of in production.
-        foundation, application = templates
-        for template in (foundation, application):
+        _, application = templates
+        for template in (application,):
             for logical_id, resource in template.find_resources("AWS::SSM::Parameter").items():
                 assert set(resource["Properties"]) == {"Name", "Type", "Value", "Tags"}, logical_id
                 assert resource["Properties"]["Type"] == "String", logical_id
@@ -310,7 +310,8 @@ class TestApplicationStack:
         for logical_id, alarm in alarms.items():
             actions = alarm["Properties"].get("AlarmActions") or []
             assert actions, f"{logical_id} has no AlarmActions"
-            assert all("Ref" in action or "Fn::ImportValue" in action for action in actions), logical_id
+            # The topic by its name (the foundation's alerts topic), never an export.
+            assert all(":omnisummary-dev-alerts" in json.dumps(action) for action in actions), logical_id
 
     def test_no_alarm_exceeds_cloudwatchs_one_day_evaluation_window(self, templates):
         # application_stack carries an explicit deploy-time hazard note: CloudWatch rejects
@@ -704,10 +705,11 @@ def test_the_investing_lambdas_run_on_the_investing_role():
         for f in application.find_resources("AWS::Lambda::Function").values()
     }
     prefix = f"{invest.aws.project_name}-{invest.aws.stage}"
+    # Each function's role is read from the foundation's published parameter for its own edition.
     for name in (f"{prefix}-invest-digest", f"{prefix}-invest-visual"):
-        assert "InvestLambdaRole" in roles[name], roles[name]
+        assert "infraroleinvest" in roles[name], roles[name]
     for name in (f"{prefix}-digest", f"{prefix}-visual"):
-        assert "InvestLambdaRole" not in roles[name]
+        assert "infraroleai" in roles[name], roles[name]
 
 
 def test_a_monthly_budget_guards_the_projects_tagged_spend():
@@ -771,3 +773,66 @@ def test_the_sync_user_gets_put_object_on_the_state_prefix_only():
             },
         },
     )
+
+
+class TestFoundationRefsWithoutExports:
+    """The application and research stacks reach the foundation by name and by its published parameters, never
+    through an export: an export in use pins its producer (removing the comment-reply role once needed a
+    hand-ordered two-stack deploy)."""
+
+    @pytest.fixture(scope="class")
+    @classmethod
+    def stacks(cls):
+        from infrastructure.research_stack import OmniSummaryResearchStack
+
+        config = Config.from_yaml(str(CONFIG_TEMPLATE))
+        invest = Config.from_yaml(str(CONFIG_TEMPLATE.parent / "invest-template.yaml"))
+        env = Environment(account="123456789012", region=config.aws.region)
+        app = App()
+        foundation = OmniSummaryFoundationStack(app, "fnd", config=config, editions=("invest",), env=env)
+        application = OmniSummaryApplicationStack(
+            app, "app", config=config, foundation=foundation, editions=(invest,), env=env
+        )
+        research = OmniSummaryResearchStack(
+            app, "research", config=config, foundation=foundation, research_image_ref="sha256:" + "1" * 64, env=env
+        )
+        return foundation, application, research
+
+    def test_no_stack_imports_a_foundation_value(self, stacks):
+        _, application, research = stacks
+        for stack in (application, research):
+            assert "Fn::ImportValue" not in json.dumps(Template.from_stack(stack).to_json()), stack.stack_name
+
+    def test_consumers_still_deploy_after_the_foundation(self, stacks):
+        foundation, application, research = stacks
+        assert foundation in application.dependencies and foundation in research.dependencies
+
+    def test_the_foundation_publishes_what_the_consumers_read(self, stacks):
+        foundation, _, _ = stacks
+        names = {
+            r["Properties"]["Name"]
+            for r in Template.from_stack(foundation).find_resources("AWS::SSM::Parameter").values()
+        }
+        assert names == {
+            "/omnisummary/dev/infra/role/ai",
+            "/omnisummary/dev/infra/role/invest",
+            "/omnisummary/dev/infra/role/token-refresh",
+            "/omnisummary/dev/infra/memory-id",
+        }
+
+    def test_the_consumer_grants_stay_in_the_foundation(self, stacks):
+        # The Lambdas' image pull and DLQ send were added to foundation resources through cross-stack objects;
+        # with immutable imported handles they would vanish unless the foundation grants them itself.
+        foundation, _, _ = stacks
+        template = Template.from_stack(foundation)
+        repo = next(iter(template.find_resources("AWS::ECR::Repository").values()))
+        statements = repo["Properties"]["RepositoryPolicyText"]["Statement"]
+        assert any(s["Principal"] == {"Service": "lambda.amazonaws.com"} for s in statements)
+        for policy in template.find_resources("AWS::IAM::Policy").values():
+            roles = json.dumps(policy["Properties"]["Roles"])
+            if "TokenRefresh" in roles:
+                continue
+            actions = [
+                a for s in policy["Properties"]["PolicyDocument"]["Statement"] for a in json.dumps(s["Action"]).split()
+            ]
+            assert any("sqs:SendMessage" in a for a in actions), roles

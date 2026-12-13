@@ -17,6 +17,7 @@ from shared.config import EDITION_ENV
 from shared.constants import DIGEST_ITEMS_METRIC, METRIC_NAMESPACE, SSM_PLACEHOLDER, SSM_SECRET_ENV_VARS
 from shared.naming import metric_dimensions
 
+from .foundation_refs import FoundationRefs
 from .foundation_stack import OmniSummaryFoundationStack
 
 
@@ -39,6 +40,10 @@ class OmniSummaryApplicationStack(Stack):
 
         Tags.of(self).add("Project", project_name)
         Tags.of(self).add("Stage", stage)
+        # Deploy order only: every resource of the foundation is reached through `refs` (by name or a published
+        # parameter), never through the stack object, so no export ties the two stacks together.
+        self.add_stack_dependency(foundation)
+        refs = FoundationRefs(self, "Foundation", config=config)
 
         # Paths are stack-managed, values never are: a template value would sit in plaintext in cdk.out,
         # the staging bucket and GetTemplate. Each starts as SSM_PLACEHOLDER; scripts/put_secrets.py
@@ -62,12 +67,11 @@ class OmniSummaryApplicationStack(Stack):
         # here for inspection/replay instead of auto-retrying. The visual handler also carries a
         # per-date Threads idempotency marker (ThreadsPostLedger), so even a retry after a
         # POST-publish timeout won't double-post; retry_attempts=0 keeps that belt-and-suspenders.
-        async_dlq = foundation.async_dlq
+        async_dlq = refs.async_dlq
 
-        digest_lambda, visual_lambda = self._digest_edition(config, foundation, async_dlq, digest_tag_or_digest)
+        digest_lambda, visual_lambda = self._digest_edition(config, refs, async_dlq, digest_tag_or_digest)
         edition_lambdas = [
-            self._digest_edition(edition_config, foundation, async_dlq, digest_tag_or_digest)
-            for edition_config in editions
+            self._digest_edition(edition_config, refs, async_dlq, digest_tag_or_digest) for edition_config in editions
         ]
 
         # Threads long-lived tokens expire after 60 days; refresh on a schedule well
@@ -78,13 +82,13 @@ class OmniSummaryApplicationStack(Stack):
             "ThreadsRefreshLambda",
             function_name=f"{project_name}-{stage}-threads-refresh",
             code=lambda_.DockerImageCode.from_ecr(
-                foundation.ecr_repo,
+                refs.ecr_repo,
                 tag_or_digest=digest_tag_or_digest,
                 cmd=["entrypoints.threads_refresh_handler.handler"],
             ),
             timeout=Duration.minutes(1),
             memory_size=256,
-            role=foundation.token_refresh_role,
+            role=refs.token_refresh_role,
             # The handler re-raises on failure so the Errors alarm fires; without an explicit
             # value Lambda would retry the async (EventBridge) invoke twice, re-calling the
             # Threads refresh endpoint. One attempt + the alarm is what we want.
@@ -112,7 +116,7 @@ class OmniSummaryApplicationStack(Stack):
                     for kind, fn in zip(("Digest", "Visual"), pair, strict=True)
                 },
             },
-            foundation,
+            refs,
             async_dlq,
             project_name=project_name,
             stage=stage,
@@ -121,13 +125,13 @@ class OmniSummaryApplicationStack(Stack):
             },
         )
 
-        CfnOutput(self, "StateBucket", value=foundation.state_bucket.bucket_name)
+        CfnOutput(self, "StateBucket", value=refs.state_bucket.bucket_name)
 
     def _digest_edition(
         self,
         config: Config,
-        foundation: OmniSummaryFoundationStack,
-        async_dlq: sqs.Queue,
+        refs: FoundationRefs,
+        async_dlq: sqs.IQueue,
         digest_tag_or_digest: str,
     ) -> tuple[lambda_.Function, lambda_.Function]:
         """One edition's digest and visual Lambdas and its daily rule. The AI/ML edition (edition "")
@@ -148,7 +152,7 @@ class OmniSummaryApplicationStack(Stack):
             f"{ids}DailyVisualLambda",
             function_name=f"{names}-visual",
             code=lambda_.DockerImageCode.from_ecr(
-                foundation.ecr_repo,
+                refs.ecr_repo,
                 tag_or_digest=digest_tag_or_digest,
                 cmd=["entrypoints.visual_handler.handler"],
             ),
@@ -157,7 +161,7 @@ class OmniSummaryApplicationStack(Stack):
             # (the Lambda max) gives the flat reply chain room to finish so comments aren't cut off.
             timeout=Duration.minutes(15),
             memory_size=512,
-            role=foundation.edition_roles[config.edition],
+            role=refs.edition_role(config.edition),
             # No auto-retry: the ThreadsPostLedger idempotency marker already blocks a re-post,
             # and retry_attempts=0 avoids re-running the costly gpt-image render on failure.
             # Failures go to the DLQ for manual replay instead.
@@ -172,15 +176,15 @@ class OmniSummaryApplicationStack(Stack):
                 "PROJECT_NAME": project_name,
                 "STAGE": stage,
                 **edition_env,
-                "MEMORY_ID": foundation.memory_id,
+                "MEMORY_ID": refs.memory_id,
                 # The visual Lambda is the Threads publish path, so it — not the digest Lambda —
                 # is what knows whether the post actually landed. It notifies on a partial reply
                 # chain / failed delivery; without this the notice is a silent no-op.
-                "ALERT_SNS_TOPIC_ARN": foundation.alerts_topic.topic_arn,
+                "ALERT_SNS_TOPIC_ARN": refs.alerts_topic.topic_arn,
                 # The visual maker keeps the Threads post ledger and hosts the image in the state
                 # bucket; without these it falls through to the config-profile branch and crashes on
                 # the 'research' profile, which doesn't exist in Lambda.
-                "STATE_BUCKET": foundation.state_bucket.bucket_name,
+                "STATE_BUCKET": refs.state_bucket.bucket_name,
                 "S3_PREFIX": state_prefix,
             },
         )
@@ -190,26 +194,26 @@ class OmniSummaryApplicationStack(Stack):
             f"{ids}DigestPipelineLambda",
             function_name=f"{names}-digest",
             code=lambda_.DockerImageCode.from_ecr(
-                foundation.ecr_repo,
+                refs.ecr_repo,
                 tag_or_digest=digest_tag_or_digest,
                 cmd=["entrypoints.digest_handler.handler"],
             ),
             timeout=Duration.minutes(15),
             memory_size=1024,
-            role=foundation.edition_roles[config.edition],
+            role=refs.edition_role(config.edition),
             # No auto-retry on the daily cron invoke: the pipeline is not idempotent (a retry
             # re-posts the digest). A failure goes to the DLQ for inspection/manual replay.
             retry_attempts=0,
             on_failure=destinations.SqsDestination(async_dlq),
             log_group=self._log_group(f"{ids}DigestPipelineLambdaLogGroup", f"{names}-digest"),
             environment={
-                "STATE_BUCKET": foundation.state_bucket.bucket_name,
+                "STATE_BUCKET": refs.state_bucket.bucket_name,
                 "S3_PREFIX": state_prefix,
                 "PROJECT_NAME": project_name,
                 "STAGE": stage,
                 **edition_env,
-                "ALERT_SNS_TOPIC_ARN": foundation.alerts_topic.topic_arn,
-                "MEMORY_ID": foundation.memory_id,
+                "ALERT_SNS_TOPIC_ARN": refs.alerts_topic.topic_arn,
+                "MEMORY_ID": refs.memory_id,
                 "VISUAL_FUNCTION_NAME": visual_lambda.function_name,
             },
         )
@@ -234,8 +238,8 @@ class OmniSummaryApplicationStack(Stack):
     def _add_alarms(
         self,
         lambdas: dict[str, lambda_.Function],
-        foundation: OmniSummaryFoundationStack,
-        async_dlq: sqs.Queue,
+        refs: FoundationRefs,
+        async_dlq: sqs.IQueue,
         *,
         project_name: str,
         stage: str,
@@ -245,7 +249,7 @@ class OmniSummaryApplicationStack(Stack):
         # the alarm MUST carry the same map: an undimensioned alarm reads every deployment's
         # datapoints as one series, which made a dev run of 5 items keep prod's empty-digest alarm
         # green on a day prod shipped nothing.
-        alarm_action = cw_actions.SnsAction(foundation.alerts_topic)
+        alarm_action = cw_actions.SnsAction(refs.alerts_topic)
         for name, fn in lambdas.items():
             # Crashes (raised exceptions) — Errors metric.
             errors = fn.metric_errors(period=Duration.minutes(5)).create_alarm(
