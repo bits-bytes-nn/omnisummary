@@ -21,6 +21,13 @@ _TIMEOUT_SEC = 240
 HEALTH_NAME = "availability"
 _UNREAD = "could not be read this run"
 _AVAILABLE = "isAvailableIn"
+
+
+def _is_commercial(region: str) -> bool:
+    """Whether a Region is in the commercial partition (AWS's partition prefixes, not the region's wording)."""
+    return not region.startswith(("us-gov-", "cn-", "us-iso"))
+
+
 # Documentation pages kept per language query, and how much of each the editor reads.
 _DOCS_RESULTS = 2
 _DOCS_CHUNK_CHARS = 1500
@@ -135,7 +142,12 @@ def _fact_lines(
         parents = [n for n in dict.fromkeys(match.parent_catalog_names) if n in catalog.products and n not in own]
         lines += [f'- {facts.catalog_source}: "{name}" {catalog.products[name]}' for name in own]
         claimed = match.all_regions_of.strip()
-        if not own and claimed in catalog.products and catalog.products[claimed].startswith(_AVAILABLE):
+        if not own and match.all_commercial_regions and _is_commercial(config.region):
+            lines.append(
+                f"- {facts.catalog_source}: the announced feature is offered in {config.region} (announcement: all "
+                "commercial AWS Regions)"
+            )
+        elif not own and claimed in catalog.products and catalog.products[claimed].startswith(_AVAILABLE):
             # The announcement itself says it ships wherever the parent does, and the parent is in the region.
             lines.append(
                 f"- {facts.catalog_source}: the announced feature is offered in {config.region} (announcement: all "

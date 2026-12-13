@@ -264,6 +264,10 @@ Bedrock", "AWS Quick", "Amazon SES"). Otherwise empty.
 - "docs_feature": with a docs_query, the announced feature's or model's own name as a documentation page title \
 about it would write it (a model's name, a feature's name), when it has one distinct from the product. Otherwise \
 empty.
+- "all_regions_of": the catalog name of the parent service when the announcement says the feature is available \
+in ALL Regions where that parent is offered. Otherwise empty.
+- "all_commercial_regions": true when the announcement says the feature is available in all commercial AWS \
+Regions (or all AWS Regions) without listing them. Otherwise false.
 Never write a name or an id that is not in the lists.
 
 Answer with one entry per announcement in "matches", its number as "index"."""

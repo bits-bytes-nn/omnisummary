@@ -260,6 +260,19 @@ class TestAddAvailabilityFacts:
         assert 'the announced feature is offered in ap-northeast-2 (announcement: all "Amazon Bedrock" Regions' in facts
         assert "its own status there is unknown" not in facts
 
+    async def test_an_announcement_shipping_in_all_commercial_regions_is_offered_in_a_commercial_region(self):
+        # "Available in all commercial AWS Regions": Seoul is a commercial Region, so the feature is offered there.
+        pool = _pool("New console")
+        models = _models(
+            AvailabilityMatch(
+                index=1, title="New console", parent_catalog_names=["Amazon Bedrock"], all_commercial_regions=True
+            )
+        )
+        await add_availability_facts(CONFIG, models, _Facts(), pool, TODAY)
+        facts = _facts_of(pool[0])
+        assert "the announced feature is offered in ap-northeast-2 (announcement: all commercial AWS Regions)" in facts
+        assert "its own status there is unknown" not in facts
+
     async def test_an_answer_naming_another_candidate_is_dropped(self):
         pool = _pool("First launch", "Second launch")
         models = _models(
