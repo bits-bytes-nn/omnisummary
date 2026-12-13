@@ -69,6 +69,9 @@ def invocation_url(runtime_arn: str) -> str:
     return f"https://bedrock-agentcore.{region}.amazonaws.com/runtimes/{quote(runtime_arn, safe='')}/invocations"
 
 
+_REFUSED_BEFORE_RUN = frozenset({400, 401, 402, 403, 404, 413, 429})
+
+
 def invoke_research_runtime(payload: dict[str, Any]) -> tuple[dict[str, Any], int]:
     """(result, exit code) of one research run on the Runtime. Raises RuntimeClientError when there is none."""
     settings = _settings()
@@ -95,8 +98,9 @@ def invoke_research_runtime(payload: dict[str, Any]) -> tuple[dict[str, Any], in
         raise RuntimeClientError(f"invocation failed: {type(e).__name__}") from e
     if response.status_code != 200:
         error = response.headers.get("X-Amzn-Bedrock-AgentCore-Runtime-Error", "")
-        # A 5xx can come after the run started (and posted); a 4xx was refused before it ran.
-        failure = RuntimeRunUnknownError if response.status_code >= 500 else RuntimeClientError
+        # Only a request-level refusal proves the run never started; a 424 (the agent stalled or died), a 408 and
+        # any 5xx can come after it started and posted.
+        failure = RuntimeClientError if response.status_code in _REFUSED_BEFORE_RUN else RuntimeRunUnknownError
         raise failure(f"invocation answered {response.status_code} {error}: {response.text[:300]}".strip())
     try:
         body = response.json()

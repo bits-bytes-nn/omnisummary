@@ -257,6 +257,17 @@ class TestChangeOnlySourceHealth:
         assert call.kwargs["Subject"] == "[omnisummary] Source Health (reddit) — OK"
         assert self._send(healthy, store, DAY + timedelta(days=2)) == []
 
+    def test_a_recovery_beside_an_ongoing_failure_names_both_and_stays_alert(self, monkeypatch):
+        monkeypatch.setenv("ALERT_SNS_TOPIC_ARN", "arn:aws:sns:::topic")
+        store = MemoryStateStore()
+        both = _report_with_failure()
+        both.sources.append(SourceHealth(name="web_search", status=SourceStatus.FAILED, detail="limit reached"))
+        self._send(both, store, DAY)
+        web_back = _report_with_failure()
+        web_back.sources.append(SourceHealth(name="web_search", item_count=6))
+        [call] = self._send(web_back, store, DAY + timedelta(days=1))
+        assert call.kwargs["Subject"] == "[omnisummary] Source Health (web_search, reddit) — ALERT"
+
     def test_a_report_on_one_input_leaves_the_others_alone(self, monkeypatch):
         monkeypatch.setenv("ALERT_SNS_TOPIC_ARN", "arn:aws:sns:::topic")
         store = MemoryStateStore()

@@ -90,15 +90,25 @@ def test_a_failed_call_is_a_client_error_without_the_secret(monkeypatch, token, 
     assert "secret-value" not in str(exc.value)
 
 
-def test_a_5xx_may_have_run_but_a_4xx_did_not(monkeypatch):
+@pytest.mark.parametrize("status", [502, 424, 408])
+def test_an_answer_that_can_come_after_the_run_started_leaves_the_run_unknown(monkeypatch, status):
+    """AgentCore answers 424 when the agent stalls or dies mid-run, after it may have posted."""
     from adapters.agentcore_runtime import RuntimeRunUnknownError
 
     _settings(monkeypatch)
     token = _Response(200, {"access_token": "tok"})
-    with patch.object(httpx, "post", side_effect=[token, _Response(502, "bad gateway")]):
+    with patch.object(httpx, "post", side_effect=[token, _Response(status, "")]):
         with pytest.raises(RuntimeRunUnknownError):
             invoke_research_runtime({"topic": "t"})
-    with patch.object(httpx, "post", side_effect=[token, _Response(424, "")]):
+
+
+@pytest.mark.parametrize("status", [400, 403, 429])
+def test_a_request_level_refusal_did_not_run(monkeypatch, status):
+    from adapters.agentcore_runtime import RuntimeRunUnknownError
+
+    _settings(monkeypatch)
+    token = _Response(200, {"access_token": "tok"})
+    with patch.object(httpx, "post", side_effect=[token, _Response(status, "")]):
         with pytest.raises(RuntimeClientError) as exc:
             invoke_research_runtime({"topic": "t"})
     assert not isinstance(exc.value, RuntimeRunUnknownError)
