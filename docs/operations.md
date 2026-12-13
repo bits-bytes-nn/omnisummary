@@ -243,7 +243,9 @@ aws cognito-idp describe-user-pool-client --profile research --region ap-northea
 - **비용:** 실행 한 번의 Bedrock 비용(약 $1~2)에 Runtime이 실행 중인 몇 분의 vCPU·메모리 과금이 붙는다. 실행하지 않을 때는 과금되지 않는다.
 - **시크릿 교체:** `aws cognito-idp add-user-pool-client-secret`(사용자 풀 id, 클라이언트 id)로 새 시크릿을 더하고, 응답의 새 값을 출력하지 말고 `.env`에 바로 쓴 뒤 한 번 실행해 확인한다. 그다음 `list-user-pool-client-secrets`로 옛 시크릿 id를 찾아 `delete-user-pool-client-secret`으로 지운다. 클라이언트 id는 그대로라 배포할 필요가 없다.
 - **실패 모양:** 다섯 값이 없으면 `not configured: …`, 토큰이 거부되면 `token request answered 400 … invalid_client`, Runtime이 실행 전에 실패하면 `invocation answered 4xx/5xx <X-Amzn-Bedrock-AgentCore-Runtime-Error>`가 `error`에 실린다. 모두 종료 코드 1이다. Runtime 안의 실패(Bedrock 권한, Tavily 키)는 로컬 실행과 같은 JSON으로 온다.
-- **급할 때:** Runtime이 죽었으면 `--local`로 같은 실행을 로컬 AWS 프로필로 돌린다(SSO 로그인이 필요하다).
+- **시간 상한:** 실행 한 번은 `agent.research_max_seconds`(780초)에서 멈춘다. Runtime이 동기 요청을 15분에 끊기 때문이다. Threads 스레드는 그 상한까지 `THREADS_PUBLISH_BUDGET_SEC`(390초)가 남아 있을 때만 게시를 시작하고, 아니면 게시하지 않았다고 `warnings`에 적는다. 클라이언트는 14분 30초까지 기다린다.
+- **답이 없을 때:** 요청을 보냈는데 답 없이 끊기면(시간 초과, 연결 끊김) `error`가 "Runtime에서 아직 끝나는 중일 수 있다"고 말하고, 리포트가 남을 S3 위치를 알려 준다. `--publish threads`였다면 스레드가 아직 올라갈 수 있으니 Threads 계정을 먼저 보고, 다시 실행하거나 `--local`로 돌리지 않는다. 다시 돌리면 같은 스레드가 두 번 올라간다.
+- **급할 때:** Runtime이 죽었으면(`not configured`나 `4xx/5xx`처럼 실행 전에 실패했을 때만) `--local`로 같은 실행을 로컬 AWS 프로필로 돌린다(SSO 로그인이 필요하다).
 
 ## 자주 하는 점검
 

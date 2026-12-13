@@ -142,6 +142,17 @@ class TestResult:
         assert code == research_run.EXIT_OK
         assert any("budget cap" in w for w in result["warnings"])
 
+    def test_a_deadline_stop_after_the_report_is_a_warning(self, tmp_path):
+        result, code, captured = _run(["주제", "--output-dir", str(tmp_path)], stop="cancelled")
+        assert code == research_run.EXIT_OK
+        assert any("deadline" in w for w in result["warnings"])
+        assert captured["kwargs"]["cancel_signal"] is not None
+
+    def test_a_deadline_stop_before_the_report_fails(self, tmp_path):
+        result, code, _ = _run(["주제", "--output-dir", str(tmp_path)], submit=None, stop="cancelled")
+        assert code == research_run.EXIT_FAILED
+        assert "deadline before submitting a report" in result["error"]
+
     def test_an_agent_error_fails_with_the_error(self, tmp_path):
         result, code, _ = _run(["주제", "--output-dir", str(tmp_path)], raises=RuntimeError("bedrock down"))
         assert code == research_run.EXIT_FAILED

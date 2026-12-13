@@ -107,6 +107,9 @@ class _Handler(BaseHTTPRequestHandler):
                 _running -= 1
 
     def log_message(self, format: str, *args: Any) -> None:  # noqa: A002
+        # The Runtime polls /ping every couple of seconds: about 140 lines a run said nothing.
+        if "/ping" in str(args[0] if args else ""):
+            return
         logger.info("%s %s", self.address_string(), format % args)
 
 

@@ -209,3 +209,44 @@ def test_the_runtime_client_needs_no_agent_framework():
     root = Path(__file__).resolve().parent.parent
     done = subprocess.run([sys.executable, "-c", probe], cwd=root, capture_output=True, text=True, timeout=120)
     assert done.returncode == 0, done.stderr[-2000:]
+
+
+def test_the_run_is_stopped_at_its_deadline():
+    """The SDK's limits bound turns and tokens, never time: the run is cancelled at the wall-clock deadline."""
+    import threading
+    import time
+
+    def agent(prompt, limits=None, cancel_signal: threading.Event | None = None):
+        assert cancel_signal is not None and cancel_signal.wait(5), "the deadline never cancelled the run"
+        return type("R", (), {"stop_reason": research_run.CANCELLED})()
+
+    started = time.monotonic()
+    result = research_run._run_until_deadline(agent, "topic", research_run.Config(), time.monotonic() + 0.2)
+    assert result.stop_reason == "cancelled"
+    assert time.monotonic() - started < 3
+
+
+def test_the_client_waits_past_the_server_deadline_and_under_the_quota():
+    from shared.config import AgentConfig
+
+    assert AgentConfig().research_max_seconds < agentcore_runtime._INVOKE_TIMEOUT_SEC < 15 * 60
+
+
+@pytest.mark.parametrize("error", [httpx.ReadTimeout("slow"), httpx.RemoteProtocolError("closed")])
+def test_a_sent_call_without_an_answer_is_a_run_of_unknown_outcome(monkeypatch, error):
+    _settings(monkeypatch)
+    with patch.object(httpx, "post", side_effect=[_Response(200, {"access_token": "tok"}), error]):
+        with pytest.raises(agentcore_runtime.RuntimeRunUnknownError):
+            invoke_research_runtime({"topic": "t"})
+
+
+@pytest.mark.parametrize("publish, warned", [("", False), ("threads", True)])
+def test_an_unanswered_run_says_it_may_still_finish_and_post(tmp_path, publish, warned):
+    argv = ["topic", "--output-dir", str(tmp_path)] + (["--publish", publish] if publish else [])
+    with patch.object(
+        research_cli, "invoke_research_runtime", side_effect=agentcore_runtime.RuntimeRunUnknownError("ReadTimeout")
+    ):
+        result, code = research_cli.run(argv)
+    assert code == 1 and result["status"] == "failed"
+    assert "may still be finishing" in result["error"] and "digest_state/research/" in result["error"]
+    assert ("do NOT re-run" in result["error"]) is warned

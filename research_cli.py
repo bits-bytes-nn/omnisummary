@@ -24,11 +24,29 @@ load_dotenv()
 # the app's own logger (shared.logger), which has its own stderr handler.
 logging.basicConfig(level=logging.WARNING, stream=sys.stderr)
 
-from adapters.agentcore_runtime import RuntimeClientError, invoke_research_runtime  # noqa: E402
+from adapters.agentcore_runtime import (  # noqa: E402
+    RuntimeClientError,
+    RuntimeRunUnknownError,
+    invoke_research_runtime,
+)
 from entrypoints import research_contract  # noqa: E402
 from shared import logger  # noqa: E402
 
 LOCAL = "--local"
+
+
+def run_unknown_message(reason: str, *, publishing: bool) -> str:
+    """The error for a run that was sent but never answered: say it may still finish, and where it lands."""
+    message = (
+        f"The research Runtime did not answer ({reason}); the run may still be finishing there. Its report is "
+        "kept in the state bucket under <edition prefix>/digest_state/research/<date>-<time>-<id>.md."
+    )
+    if publishing:
+        message += (
+            " It may still post the Threads thread: check the account before anything else, and do NOT re-run "
+            "or run with --local, which would post it a second time."
+        )
+    return message
 
 
 def run_remote(argv: list[str]) -> tuple[dict[str, Any], int]:
@@ -42,6 +60,11 @@ def run_remote(argv: list[str]) -> tuple[dict[str, Any], int]:
     payload = {"topic": args.topic.strip(), "publish": args.publish, "edition": args.edition}
     try:
         result, code = invoke_research_runtime(payload)
+    except RuntimeRunUnknownError as e:
+        logger.error("Research Runtime call ended without an answer: %s", e)
+        failed = research_contract.empty_result(args.topic.strip())
+        failed["error"] = run_unknown_message(str(e), publishing=args.publish == "threads")
+        return failed, research_contract.EXIT_FAILED
     except RuntimeClientError as e:
         logger.error("Research Runtime call failed: %s", e)
         failed = research_contract.empty_result(args.topic.strip())

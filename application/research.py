@@ -6,6 +6,7 @@ every outside call goes through the run's ResearchPorts."""
 from __future__ import annotations
 
 import asyncio
+import time
 from collections.abc import Callable
 from contextlib import contextmanager
 from contextvars import ContextVar
@@ -72,6 +73,8 @@ class DeliveryOutcome(Enum):
     FAILED = auto()
     # Nothing was posted: the thread would have lost posts to the channel's limits.
     TOO_LONG = auto()
+    # Nothing was posted: too little of the run's time was left to finish a thread before its deadline.
+    TOO_LATE = auto()
 
 
 @dataclass
@@ -125,6 +128,9 @@ class DeliveryContext:
     threads_stats: DeliveryStats = field(default_factory=DeliveryStats)
     # Whether a Threads post was actually attempted this run.
     threads_attempted: bool = False
+    # The latest time.monotonic() a Threads publish may START, so a started thread finishes inside the run's
+    # deadline (agent.research_max_seconds). None: no deadline (tests, callers that bound nothing).
+    publish_by: float | None = None
     ports: ResearchPorts = field(default_factory=ResearchPorts)
     # The run's config, handed in by the caller.
     config: Config = field(kw_only=True)
@@ -132,6 +138,11 @@ class DeliveryContext:
     @property
     def allowed_channels(self) -> set[str]:
         return {MARKDOWN, THREADS} if self.publish_threads else {MARKDOWN}
+
+    def too_late_to_publish(self) -> bool:
+        """Whether a thread started now could outlive the run: past its deadline the caller has given up
+        and reported a failure, and a thread still landing then got posted a second time on a re-run."""
+        return self.publish_by is not None and time.monotonic() > self.publish_by
 
 
 _request_delivery: ContextVar[DeliveryContext | None] = ContextVar("research_request_delivery", default=None)
@@ -220,6 +231,10 @@ async def deliver_research_report(report: str, *, channel: str, delivery: Delive
     if channel in delivery.delivered_channels | delivery.partial_channels:
         logger.warning("Report already posted to '%s'; the text of this call was NOT published", channel)
         return DeliveryOutcome.NOT_POSTED
+    if delivery.too_late_to_publish():
+        delivery.last_refusal = "out of time"
+        logger.warning("Too little of the run's time is left to post a thread; nothing was posted")
+        return DeliveryOutcome.TOO_LATE
     root_text, replies, dropped, trimmed = render_threads_research(
         report,
         max_posts=delivery.config.agent.research_max_threads_posts,
@@ -518,10 +533,22 @@ async def deliver_report(report: str, channel: str = MARKDOWN) -> str:
         return await deliver_thread(report, delivery)
 
 
+_TOO_LATE_MESSAGE = (
+    "NOT posted: too little of this run's time is left to post a thread safely. Do not call deliver_report "
+    "for Threads again; make sure the Markdown report is delivered and say in your final answer that the "
+    "thread was not posted because the run ran out of time."
+)
+
+
 async def deliver_thread(report: str, delivery: DeliveryContext) -> str:
     """The Threads half of deliver_report, run under the context's Threads lock."""
     target = THREADS
     already = delivery.delivered_channels | delivery.partial_channels
+    if target not in already and delivery.too_late_to_publish():
+        # Before the fact check, which is itself a model call the run no longer has time for.
+        delivery.last_refusal = "out of time"
+        logger.warning("Too little of the run's time is left to post a thread; nothing was posted")
+        return _TOO_LATE_MESSAGE
     # Not for a thread already live, nor one about to be sent back as too long: the check costs a model
     # call over every cited source, and its verdict would be on text that never posts.
     if target not in already and not sends_back_as_too_long(report, delivery):
@@ -566,6 +593,8 @@ async def deliver_thread(report: str, delivery: DeliveryContext) -> str:
             f"{research_post_budget(max_posts) - footer_overhead(delivery.config.pipeline.threads_footer)} characters "
             "each, then call deliver_report again; the new text is checked again before it posts."
         )
+    if outcome is DeliveryOutcome.TOO_LATE:
+        return _TOO_LATE_MESSAGE
     if outcome is DeliveryOutcome.FAILED:
         return f"Failed to deliver the report to {target} ({stats.summary()})."
     if not stats.complete:

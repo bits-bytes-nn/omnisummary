@@ -271,7 +271,8 @@ DEGRADED 사유는 덮어쓰지 않고 이어 붙인다. park 파일이 없다�
 | `model_id` | 에이전트 모델(기본 Opus 5.5) |
 | `market_quotes` | 켜면 `market_quote`(주식·지수·환율·가상자산 시세)와 `analyst_ratings`(컨센서스와 날짜별 의견·목표가 변경) 도구가 생긴다. 투자판이 켠다 |
 | `report_search_domains` | 애널리스트·전략 리포트 발행처 목록. 비어 있지 않으면 `search_reports` 도구가 생긴다 |
-| `research_max_turns`, `research_max_total_tokens`, `research_max_output_tokens` | 툴 루프의 하드 상한(`strands.types.agent.Limits`로 실행마다 전달한다). SDK가 매 턴 경계에서 검사하고 `stop_reason="limit_*"`으로 멈춘다. 사이클마다 대화 전체를 다시 보내므로, 이 값들이 없으면 비용과 벽시계 시간에 상한이 없다 |
+| `research_max_turns`, `research_max_total_tokens`, `research_max_output_tokens` | 툴 루프의 하드 상한(`strands.types.agent.Limits`로 실행마다 전달한다). SDK가 매 턴 경계에서 검사하고 `stop_reason="limit_*"`으로 멈춘다. 사이클마다 대화 전체를 다시 보내므로, 이 값들이 없으면 비용에 상한이 없다 |
+| `research_max_seconds` | 실행 전체(Threads 게시 포함)의 벽시계 상한, 기본 780초. AgentCore Runtime의 동기 요청 15분 할당량 안에 끝나게 한다. 스레드는 `THREADS_PUBLISH_BUDGET_SEC`가 남아 있을 때만 시작한다 |
 | `research_target_words` | Markdown 리포트의 목표 분량(단어) 가이던스(기본 1500) |
 | `research_max_threads_posts` | Threads 게시물(root와 reply) 총수 하드 캡(기본 10). 너무 긴 리포트가 공개 게시물 수십 개로 퍼지지 않게 코드가 트림한다. 이 값이 Threads 리포트의 산문 예산을 정한다([§9의 `<delivery>`](#system_prompt_template) 참조) |
 | `research_content_cap_chars` | `read_url` 한 페이지의 추출 텍스트 상한(기본 50000) |
@@ -1826,7 +1827,12 @@ Cognito 사용자 풀과 M2M 앱 클라이언트(클라이언트 자격증명 �
 `.env`의 `OMNISUMMARY_RESEARCH_*` 다섯 값(Runtime ARN, 토큰 URL, 클라이언트 id, 시크릿, 범위)만 있으면 된다. 컨테이너 서버
 (`entrypoints/research_runtime.py`)는 표준 라이브러리로 HTTP 계약(`POST /invocations`, `GET /ping`, 실행 중에는 `HealthyBusy`)을
 지킨다. AgentCore SDK는 웹 스택을 더 들이고 pydantic을 이 프로젝트보다 낮은 판으로 묶는다. 동기 요청은 15분에서 끝나는데(고정
-할당량), 실행은 `agent.research_max_turns`와 토큰 상한으로 그보다 훨씬 짧게 묶인다. 실행 하나가 세션 하나다. 리포트는 응답에 실리고
+할당량), 턴과 토큰 상한은 비용을 묶을 뿐 시간을 묶지 않는다(출력 10만 토큰은 Opus로 20~30분). 그래서 실행 전체를
+`agent.research_max_seconds`(780초)가 묶는다. 그 시각에 에이전트를 취소하고(`Agent.cancel`, 실행 중인 도구는 끝까지 돈다),
+Threads 스레드는 남은 시간이 `THREADS_PUBLISH_BUDGET_SEC` 이상일 때만 게시를 시작한다(`DeliveryContext.publish_by`). 그보다 늦으면
+사실 확인도 게시도 하지 않고 `warnings`에 적는다. 클라이언트는 14분 30초까지 기다리고, 보낸 요청에 답이 없으면 "아직 끝나는 중일 수
+있다"(게시 요청이면 "아직 올라갈 수 있다, 다시 돌리지 말 것")고 답한다. 상한이 없을 때는 호출자가 실패로 보고한 뒤에도 실행이 계속돼
+스레드를 올렸고, 스킬이 권한 `--local` 재실행이 같은 스레드를 한 번 더 올릴 수 있었다(2026-12-13 최종 검토). 실행 하나가 세션 하나다. 리포트는 응답에 실리고
 그 판의 상태 버킷 `digest_state/research/`에도 남는다. 역할은 상태 버킷을 읽고, 그 아래 `research/`와 Threads 이미지 경로에만
 쓰며, Memory는 읽기만 한다. `--local`은 같은 실행(`entrypoints/research_run.py`)을 로컬 AWS 프로필로 이 프로세스에서 돌린다.
 평가 하네스의 `research` 종류는 이 모드로 지금 체크아웃의 코드를 잰다.
@@ -1885,7 +1891,8 @@ boto 세션은 `config.aws.bedrock_region`과, 해석되는 경우의 `config.aw
 만들고 파이프라인 팩토리와 같은 boto 제한(`BedrockLanguageModelFactory.BOTO_*`, 재시도 모드 `adaptive`)을
 적용한다. 실행마다
 `research_run_limits(config)`가 `Limits`(`research_max_turns`, `research_max_total_tokens`,
-`research_max_output_tokens`)를 넘긴다. 상한에 걸린 실행도 텍스트를 반환하니, CLI가 `stop_reason`으로 경고를 단다.
+`research_max_output_tokens`)를 넘기고, `research_max_seconds`에서 취소한다(`stop_reason="cancelled"`). 상한에 걸린 실행도 텍스트를
+반환하니, CLI가 `stop_reason`으로 경고를 단다.
 
 **도구 목록은 프롬프트에서 파생된다.** `_render_tools_block(tools)`이 실제로 바인딩된 도구의 Strands tool
 spec에서 이름과 인자, 한 줄 요약을 뽑아 `<tools>` 블록을 만든다. 손으로 쓴 목록을 두면 도구 이름을 바꾸는 순간

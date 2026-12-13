@@ -228,3 +228,41 @@ async def test_read_url_refuses_an_excluded_host_and_it_never_becomes_a_source()
         assert sources.read_page.await_count == 0
         assert await dlv.read_url("https://example.com/a") == "article text"
     assert not any("bloomberg" in u for u in delivery.seen_urls)
+
+
+class TestPublishDeadline:
+    """A thread that starts too close to the run's deadline could still be landing after the caller gave up and
+    reported a failure; a re-run then posted it a second time."""
+
+    def _late(self) -> DeliveryContext:
+        import time
+
+        d = DeliveryContext(config=Config(), publish_threads=True, publish_by=time.monotonic() - 1)
+        d.seen_urls.add(normalize_citation_url("https://src/article"))
+        d.ports.threads = FakeThreads()
+        d.ports.threads.post_thread = AsyncMock(return_value=ThreadsDelivery(1, 1))
+        _threads_config(d)
+        return d
+
+    @pytest.mark.asyncio
+    async def test_a_late_publish_posts_nothing(self):
+        d = self._late()
+        outcome = await dlv.deliver_research_report(
+            "리드 문장이다.\nhttps://src/article", channel="threads", delivery=d
+        )
+        assert outcome is dlv.DeliveryOutcome.TOO_LATE
+        d.ports.threads.post_thread.assert_not_awaited()
+        assert d.last_refusal == "out of time" and not d.threads_attempted
+
+    @pytest.mark.asyncio
+    async def test_the_tool_says_out_of_time_before_the_fact_check(self, monkeypatch):
+        d = self._late()
+        check = AsyncMock(return_value=[])
+        monkeypatch.setattr(dlv, "check_thread_facts", check)
+        message = await dlv.deliver_thread("리드 문장이다.\nhttps://src/article", d)
+        assert message.startswith("NOT posted: too little of this run's time is left")
+        check.assert_not_awaited()
+        d.ports.threads.post_thread.assert_not_awaited()
+
+    def test_no_deadline_never_refuses(self):
+        assert not DeliveryContext(config=Config(), publish_threads=True).too_late_to_publish()

@@ -4,11 +4,13 @@ answer with exactly the same object. Exit codes: 0 succeeded, 1 failed, 2 reject
 
 from __future__ import annotations
 
+import threading
+import time
 from typing import Any
 
 from adapters.aws import SecretUnavailableError, resolve_secret
 from adapters.research_agent import create_research_agent, research_run_limits
-from adapters.threads import ThreadsPreview
+from adapters.threads import THREADS_PUBLISH_BUDGET_SEC, ThreadsPreview
 from application.research import MARKDOWN, THREADS, DeliveryContext, request_context
 from domain.formatting import citation_key, extract_urls
 from entrypoints import bootstrap
@@ -96,6 +98,26 @@ def _threads_result(delivery: DeliveryContext) -> dict[str, Any] | None:
     }
 
 
+# Strands' stop_reason for a run ended through Agent.cancel.
+CANCELLED = "cancelled"
+
+
+def _run_until_deadline(agent: Any, prompt: str, config: Config, deadline: float) -> Any:
+    """Run the agent, stopping it at the wall-clock deadline: the SDK's limits bound turns and tokens,
+    never time. The deadline sets the invocation's cancel_signal (Strands' hook for an outside timeout),
+    which stops the loop at its next safe point (mid model response or before the next tool), never inside a
+    running Python tool, so a deliver_report in flight finishes; the run then ends with stop_reason
+    'cancelled'. A thread can only start with THREADS_PUBLISH_BUDGET_SEC left (publish_by)."""
+    cancel = threading.Event()
+    timer = threading.Timer(max(0.0, deadline - time.monotonic()), cancel.set)
+    timer.daemon = True
+    timer.start()
+    try:
+        return agent(prompt, limits=research_run_limits(config), cancel_signal=cancel)
+    finally:
+        timer.cancel()
+
+
 def run(argv: list[str] | None = None) -> tuple[dict[str, Any], int]:
     try:
         args = parse_args(argv)
@@ -113,7 +135,13 @@ def run(argv: list[str] | None = None) -> tuple[dict[str, Any], int]:
         result["error"] = f"Config could not be loaded: {type(e).__name__}: {e}"
         return result, EXIT_FAILED
     result["model"] = config.models.for_stage(ModelStage.RESEARCH)
-    delivery = DeliveryContext(publish_threads=args.publish in (THREADS, PREVIEW), config=config)
+    started = time.monotonic()
+    max_seconds = config.agent.research_max_seconds
+    delivery = DeliveryContext(
+        publish_threads=args.publish in (THREADS, PREVIEW),
+        config=config,
+        publish_by=started + max_seconds - THREADS_PUBLISH_BUDGET_SEC,
+    )
     preview = ThreadsPreview() if args.publish == PREVIEW else None
     allowed = "ALLOWED" if delivery.publish_threads else "NOT allowed"
     prompt = f"{topic}\n\n[DELIVERY] Threads publishing: {allowed}."
@@ -139,7 +167,7 @@ def run(argv: list[str] | None = None) -> tuple[dict[str, Any], int]:
             if preview is not None:
                 delivery.ports.threads = preview
             agent = create_research_agent(config)
-            run_result = agent(prompt, limits=research_run_limits(config))
+            run_result = _run_until_deadline(agent, prompt, config, started + max_seconds)
         except Exception as e:
             # Still report what already happened: a thread posted before the failure is live, and a
             # caller that can't see it re-runs and posts it twice.
@@ -168,6 +196,15 @@ def run(argv: list[str] | None = None) -> tuple[dict[str, Any], int]:
                         run_error or f"The report cites URLs no tool returned: {', '.join(dict.fromkeys(unverified))}"
                     )
 
+    if result["stop_reason"] == CANCELLED:
+        warnings.append(
+            f"The run reached its {max_seconds}-second deadline (agent.research_max_seconds) and was stopped; "
+            "the report may be partial."
+        )
+        if MARKDOWN not in delivery.delivered_channels and run_error is None:
+            run_error = f"The run reached its {max_seconds}-second deadline before submitting a report."
+    if delivery.last_refusal == "out of time":
+        warnings.append("The Threads thread was not posted: too little of the run's time was left to post it safely.")
     if delivery.fact_check_skipped:
         warnings.append("The Threads fact check could not run; the thread went out without it.")
     if result["stop_reason"].startswith("limit_") and run_error is None:

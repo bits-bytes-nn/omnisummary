@@ -20,14 +20,20 @@ CLIENT_ID_ENV = "OMNISUMMARY_RESEARCH_CLIENT_ID"
 CLIENT_SECRET_ENV = "OMNISUMMARY_RESEARCH_CLIENT_SECRET"
 SCOPE_ENV = "OMNISUMMARY_RESEARCH_SCOPE"
 
-# AgentCore Runtime ends a synchronous request at 15 minutes (a fixed quota); a research run is bounded far
-# below it by agent.research_max_turns and its token caps, so waiting the full quota never cuts a run short.
-_INVOKE_TIMEOUT_SEC = 15 * 60
+# AgentCore Runtime ends a synchronous request at 15 minutes (a fixed quota). The turn and token caps bound
+# cost, not time; agent.research_max_seconds (13 minutes, its Threads publish included) bounds the run, and
+# the client waits a little longer than that and still under the quota.
+_INVOKE_TIMEOUT_SEC = 14 * 60 + 30
 _TOKEN_TIMEOUT_SEC = 30
 
 
 class RuntimeClientError(RuntimeError):
     """The Runtime could not be reached or did not answer with a research result."""
+
+
+class RuntimeRunUnknownError(RuntimeClientError):
+    """The invocation was sent but no answer came back (a timeout or a dropped connection): the run may still
+    be finishing on the Runtime, and with Threads publishing it may still post."""
 
 
 def _settings() -> dict[str, str]:
@@ -79,6 +85,9 @@ def invoke_research_runtime(payload: dict[str, Any]) -> tuple[dict[str, Any], in
             },
             timeout=_INVOKE_TIMEOUT_SEC,
         )
+    except (httpx.TimeoutException, httpx.RemoteProtocolError, httpx.ReadError) as e:
+        # Sent, then no answer: unlike a refused connection, the run itself may be going on server-side.
+        raise RuntimeRunUnknownError(f"no answer from the Runtime ({type(e).__name__})") from e
     except httpx.HTTPError as e:
         raise RuntimeClientError(f"invocation failed: {type(e).__name__}") from e
     if response.status_code != 200:

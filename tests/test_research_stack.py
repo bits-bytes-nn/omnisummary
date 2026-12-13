@@ -109,3 +109,12 @@ def test_the_runtime_log_group_is_not_created_by_the_stack(research):
     template, _ = research
     assert template.find_resources("AWS::Logs::LogGroup") == {}
     assert template.find_resources("Custom::LogRetention")
+
+
+def test_the_runtime_role_reads_only_the_research_secrets(research):
+    from shared.constants import RESEARCH_SECRETS
+
+    template, _ = research
+    [ssm] = [s for s in _statements(template) if s["Action"] == "ssm:GetParameter"]
+    names = sorted(json.dumps(r).rsplit("/", 1)[-1].split('"')[0] for r in ssm["Resource"])
+    assert names == sorted(RESEARCH_SECRETS)

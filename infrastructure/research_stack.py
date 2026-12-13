@@ -13,6 +13,7 @@ from constructs import Construct
 
 from infrastructure.foundation_stack import OmniSummaryFoundationStack
 from shared import Config
+from shared.constants import RESEARCH_SECRETS
 
 RESOURCE_SERVER = "omnisummary-research"
 SCOPE = "invoke"
@@ -93,11 +94,15 @@ class OmniSummaryResearchStack(Stack):
                 actions=["bedrock:GetInferenceProfile", "bedrock:ListInferenceProfiles"], resources=["*"]
             )
         )
-        # Its keys (Tavily, OpenAlex, Threads) under the project's SSM path, nothing else.
+        # Only the keys a research run reads (Tavily, OpenAlex, the Threads token and user id); the OpenAI and
+        # YouTube keys under the same path are the digest's.
         role.add_to_policy(
             iam.PolicyStatement(
                 actions=["ssm:GetParameter"],
-                resources=[f"arn:aws:ssm:{Aws.REGION}:{Aws.ACCOUNT_ID}:parameter/{project_name}/{stage}/*"],
+                resources=[
+                    f"arn:aws:ssm:{Aws.REGION}:{Aws.ACCOUNT_ID}:parameter/{project_name}/{stage}/{name}"
+                    for name in RESEARCH_SECRETS
+                ],
             )
         )
         # Reads every edition's state (trends, recall); writes only its reports and the images a

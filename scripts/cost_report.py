@@ -57,8 +57,14 @@ filter @message like /(LLM|Image|Search) usage stage=/
 Key = tuple[str, str]
 
 
+def research_log_prefix(project_name: str, stage: str) -> str:
+    """The research AgentCore Runtime's log groups (one per endpoint), named after the Runtime."""
+    runtime_name = f"{project_name}_{stage}_research".replace("-", "_")  # the stack's agent_runtime_name
+    return f"/aws/bedrock-agentcore/runtimes/{runtime_name}"
+
+
 def tally(
-    rows: list, *, prefix: str, tz: ZoneInfo, by: str
+    rows: list, *, prefix: str, tz: ZoneInfo, by: str, research_prefix: str = ""
 ) -> tuple[dict[Key, float], dict[Key, float], dict[Key, int]]:
     """(usd, Tavily credits, unpriced call count) per (local day, function or kind:stage) over the
     query's result rows."""
@@ -68,7 +74,7 @@ def tally(
     for row in rows:
         f = {c["field"]: c["value"] for c in row}
         day = datetime.fromisoformat(f["@timestamp"].replace(" ", "T") + "+00:00").astimezone(tz).date().isoformat()
-        function = f["@log"].rsplit(prefix, 1)[-1]
+        function = "research" if research_prefix and research_prefix in f["@log"] else f["@log"].rsplit(prefix, 1)[-1]
         key = (day, function if by == "function" else f"{f['s_kind'].lower()}:{f['s_stage']}")
         if "s_credits" in f:
             credits[key] += float(f["s_credits"])
@@ -96,6 +102,13 @@ def main() -> None:
     today = datetime.now(tz).replace(hour=0, minute=0, second=0, microsecond=0)
     existing = {g["logGroupName"] for g in logs.describe_log_groups(logGroupNamePrefix=prefix)["logGroups"]}
     groups = [prefix + name for name in functions() if prefix + name in existing]
+    # The deep-research Runtime logs to its own group (not a Lambda); its runs are billed like the digest's.
+    research_prefix = research_log_prefix(config.aws.project_name, config.aws.stage)
+    groups += [
+        g["logGroupName"]
+        for g in logs.describe_log_groups(logGroupNamePrefix=research_prefix)["logGroups"]
+        if g["logGroupName"].endswith("-DEFAULT")
+    ]
     if not groups:
         sys.exit(f"No log groups under {prefix}")
     rows: list = []
@@ -116,7 +129,7 @@ def main() -> None:
             sys.exit(f"{day_start:%Y-%m-%d} hit the {ROW_LIMIT}-row cap; totals would be low")
         rows += result["results"]
 
-    usd, credits, unpriced = tally(rows, prefix=prefix, tz=tz, by=args.by)
+    usd, credits, unpriced = tally(rows, prefix=prefix, tz=tz, by=args.by, research_prefix=research_prefix)
     keys = sorted(set(usd) | set(credits) | set(unpriced))
     total: dict[str, float] = defaultdict(float)
     for day, name in keys:

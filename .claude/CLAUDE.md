@@ -128,6 +128,9 @@ Ports and adapters (hexagonal). Dependencies point inward only, checked in CI by
   `LLMCostUSD`/`ImageCostUSD`/`TavilyCredits` datapoint. The research CLI reports `usage` (with `usd`) in its JSON.
 
 ## Gotchas
+- **A research run is bounded in wall time, not only tokens** (`agent.research_max_seconds`, 13 min, under the Runtime's
+  15-min sync quota); a Threads thread starts only with THREADS_PUBLISH_BUDGET_SEC left. A client that got no answer
+  says the run may still finish and post: never re-run or `--local` a `--publish threads` call after that.
 - **DigestPrompt's JSON key order is load-bearing**: it asks for `items` FIRST and `lead` LAST so the
   lead comments on stories already written (measured overlap with the headline reply: 0.21-0.41 →
   0.03-0.21). The headline is always `items[0]`. **Do NOT reorder the requested
