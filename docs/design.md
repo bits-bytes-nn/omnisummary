@@ -1816,13 +1816,25 @@ no-op이다.
 ## 9. 딥 리서치 에이전트
 
 자유형 토픽 하나를 열린 웹과 학술 문헌, 커뮤니티로 스스로 리서치해 한국어로 합성한 출처 표기 리포트를 쓰는
-자율 에이전트다. 다이제스트와 분리된 독립 리서치이며 다이제스트 항목에 묶이지 않는다. 로컬 CLI가 Strands로
-실행한다. AWS에 상시 떠 있는 런타임은 없다.
+자율 에이전트다. 다이제스트와 분리된 독립 리서치이며 다이제스트 항목에 묶이지 않는다. 에이전트는 Amazon Bedrock
+AgentCore Runtime에서 Strands로 돈다([결정 기록](decisions.md#2026-12-13-리서치-에이전트를-agentcore-runtime으로-운영자-결정)).
+
+**실행 위치와 인증.** `omnisummary-dev-research` 스택이 Runtime(ARM64 컨테이너, `Dockerfile.research`), 그 IAM 역할,
+Cognito 사용자 풀과 M2M 앱 클라이언트(클라이언트 자격증명 흐름, 범위 `omnisummary-research/invoke`)를 만든다. Runtime은 JWT
+인증기로 그 앱 클라이언트가 받은 토큰만 받는다. `research_cli.py`는 토큰을 받아(`adapters/agentcore_runtime.py`) Runtime을 HTTPS로
+부르고 Runtime의 JSON을 그대로 출력한다. 그래서 호출자(Discord의 OpenClaw)에게는 AWS 자격증명도 SSO 로그인도 필요 없고, 저장소
+`.env`의 `OMNISUMMARY_RESEARCH_*` 다섯 값(Runtime ARN, 토큰 URL, 클라이언트 id, 시크릿, 범위)만 있으면 된다. 컨테이너 서버
+(`entrypoints/research_runtime.py`)는 표준 라이브러리로 HTTP 계약(`POST /invocations`, `GET /ping`, 실행 중에는 `HealthyBusy`)을
+지킨다. AgentCore SDK는 웹 스택을 더 들이고 pydantic을 이 프로젝트보다 낮은 판으로 묶는다. 동기 요청은 15분에서 끝나는데(고정
+할당량), 실행은 `agent.research_max_turns`와 토큰 상한으로 그보다 훨씬 짧게 묶인다. 실행 하나가 세션 하나다. 리포트는 응답에 실리고
+그 판의 상태 버킷 `digest_state/research/`에도 남는다. 역할은 상태 버킷을 읽고, 그 아래 `research/`와 Threads 이미지 경로에만
+쓰며, Memory는 읽기만 한다. `--local`은 같은 실행(`entrypoints/research_run.py`)을 로컬 AWS 프로필로 이 프로세스에서 돌린다.
+평가 하네스의 `research` 종류는 이 모드로 지금 체크아웃의 코드를 잰다.
 
 ### 9.1 CLI 계약 (`research_cli.py`)과 OpenClaw 스킬
 
 ```bash
-uv --directory ~/Projects/omnisummary run python research_cli.py "<토픽>" [--publish threads|threads-preview] [--output-dir PATH]
+uv --directory ~/Projects/omnisummary run python research_cli.py "<토픽>" [--publish threads|threads-preview] [--edition invest] [--output-dir PATH] [--local]
 ```
 
 **stdout에는 JSON 객체 하나만 쓴다.** 로그는 전부 stderr로 간다. 필드는 `status`(`succeeded`, `failed`,
@@ -2351,8 +2363,9 @@ black, YAML/JSON, 파일 끝·공백, private-key 탐지, `uv lock --check`를 �
 ```bash
 uv run python main.py --dry-run --sources web_search   # 부분 dry run(상태 쓰기와 게시 없음)
 uv run python main.py                                   # 전체 파이프라인 + 비주얼 + Threads(config에서 켰을 때)
-uv run --extra research python research_cli.py "<토픽>"                  # 딥 리서치(research extra 필요), JSON을 stdout에(게시 없음)
-uv run --extra research python research_cli.py "<토픽>" --publish threads # 리포트를 Threads에도 게시
+uv run python research_cli.py "<토픽>"                                    # 딥 리서치(AgentCore Runtime), JSON을 stdout에(게시 없음)
+uv run python research_cli.py "<토픽>" --publish threads                  # 리포트를 Threads에도 게시
+uv run --extra research python research_cli.py --local "<토픽>"           # 같은 실행을 이 프로세스에서(로컬 AWS 프로필)
 ./scripts/sync_all_to_s3.sh                             # 로컬 → S3: X(RSSHub, 꺼져 있으면 컨테이너를 켠다) + YouTube
 uv run python scripts/sync_to_s3.py rsshub              # 소스 하나만
 uv run python -m pytest tests/ -v                       # 테스트
@@ -2369,7 +2382,7 @@ uv run pre-commit install                               # 1회 — 커밋 전 �
 
 배포 명령은 README의 [AWS 배포](../README.ko.md#aws-배포)를 따른다. 핵심은 둘이다. 푸시한 이미지의 sha256 digest를
 `DIGEST_IMAGE_REF`로 넘긴다(태그 문자열이 그대로면 CloudFormation이 Lambda를 다시 배포하지 않으니 `deploy.py`는 없으면
-거부한다). `FOUNDATION_ONLY=1`은 bootstrap과 빈 계정의 첫 foundation 배포에만 쓴다(배포된 계정에서 foundation만 synth하면
+거부한다). 리서치 Runtime의 ARM64 이미지(`Dockerfile.research`, `research-<커밋>` 태그)는 `RESEARCH_IMAGE_REF`로 같은 방식으로 넘긴다. `FOUNDATION_ONLY=1`은 bootstrap과 빈 계정의 첫 foundation 배포에만 쓴다(배포된 계정에서 foundation만 synth하면
 application 스택이 쓰는 export가 빠져 업데이트가 실패한다).
 
 **다이어그램.** README가 싣는 두 그림은 관리 방식이 다르다.

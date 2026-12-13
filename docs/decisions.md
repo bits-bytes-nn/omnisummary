@@ -781,6 +781,14 @@
 - 결정: 비례 컷을 쓰고, 랭커는 `pipeline.ranking_text_max_chars`(투자판 1,500자)가 있으면 CountTokens 없이 글자 수로 자른다.
   한국어는 글자당 약 1토큰이라 3,000자에서 평일 랭킹 입력이 118만 토큰이었다.
 
+### 2026-12-13 리서치 에이전트를 AgentCore Runtime으로 (운영자 결정)
+
+- 요청(운영자): Discord의 OpenClaw가 SSO 로그인 없이 딥 리서치를 부를 수 있게, 에이전트를 Mac이 아니라 AgentCore Runtime에서 돌린다.
+- 결정: `omnisummary-dev-research` 스택(Runtime, Cognito M2M 앱 클라이언트, 역할). 인증은 Runtime의 JWT 인증기와 클라이언트 자격증명이다.
+  IAM 서명 방식은 결국 호출자에게 AWS 자격증명을 요구해서 고르지 않았다. 컨테이너 서버는 표준 라이브러리로 쓴다(AgentCore SDK는 pydantic을
+  이 프로젝트보다 낮은 판으로 묶는다). 이미지는 기존 ECR 저장소에 `research-<커밋>` 태그로 올린다(저장소를 하나 더 두지 않는다).
+- `--local`은 남긴다(개발, 평가 하네스, Runtime 장애 때).
+
 ## 장애에서 나온 규칙
 
 측정이나 블라인드 판정이 아니라 운영 중 사고에서 나온 규칙이다. 코드와 설계 문서에는 규칙과 한 줄 이유만 남긴다.

@@ -204,7 +204,7 @@ ECR은 이미지를 30개까지(`latest` 포함) 남긴다. 태그는 다시 빌
    배포 뒤 되살린다. 확인: `uv run python -c "from shared import Config; Config.load()"`(투자판은 `OMNISUMMARY_EDITION=invest`).
 3. `release.sh`의 cdk 단계와 같이 배포한다:
    `eval "$(aws configure export-credentials --profile <aws.profile> --format env)"; unset AWS_PROFILE; export AWS_REGION=<aws.region>`
-   뒤에 `DIGEST_IMAGE_REF=<digest> npx cdk deploy --all -a "uv run python scripts/deploy.py" --require-approval never`.
+   뒤에 `DIGEST_IMAGE_REF=<digest> RESEARCH_IMAGE_REF=<research- 태그 이미지의 digest> npx cdk deploy --all -a "uv run python scripts/deploy.py" --require-approval never`.
 4. main을 고칠 때까지 `release.sh`를 돌리지 않는다.
 
 옛 이미지에는 그때의 운영 설정(`config/*.yaml`, 게시 여부와 소스 목록)이 함께 들어 있다. 되돌리면 그 설정으로 돈다. 11-24
@@ -215,6 +215,35 @@ ECR은 이미지를 30개까지(`latest` 포함) 남긴다. 태그는 다시 빌
 ARG로 지정한 이미지를 갱신하지 않으므로, ECR 스캔(`aws ecr describe-image-scan-findings`)에 HIGH가 쌓이면
 `docker pull public.ecr.aws/docker/library/python:3.12-slim`으로 새 digest를 받아 두 곳을 함께 바꾼다. 그 사이의 OS 보안 패치는
 빌드 때 `apt-get upgrade`가 받는다.
+
+## 딥 리서치 Runtime
+
+딥 리서치는 `omnisummary-dev-research` 스택의 AgentCore Runtime에서 돈다. 호출자(OpenClaw 스킬, 터미널)는 저장소 `.env`의 다섯 값으로
+토큰을 받아 부른다. AWS 자격증명이나 SSO 로그인은 필요 없다.
+
+| `.env` 키 | 값 |
+|------|----|
+| `OMNISUMMARY_RESEARCH_RUNTIME_ARN` | 스택 출력 `ResearchRuntimeArn` |
+| `OMNISUMMARY_RESEARCH_TOKEN_URL` | 스택 출력 `ResearchTokenUrl` |
+| `OMNISUMMARY_RESEARCH_CLIENT_ID` | 스택 출력 `ResearchClientId` |
+| `OMNISUMMARY_RESEARCH_SCOPE` | 스택 출력 `ResearchScope` |
+| `OMNISUMMARY_RESEARCH_CLIENT_SECRET` | 앱 클라이언트 시크릿(아래 명령으로 읽는다. 출력하지 말고 `.env`에 바로 쓴다) |
+
+```bash
+S=omnisummary-dev-research
+aws cloudformation describe-stacks --profile research --region ap-northeast-2 --stack-name $S --query 'Stacks[0].Outputs' --output table
+aws cognito-idp describe-user-pool-client --profile research --region ap-northeast-2 \
+  --user-pool-id <ResearchUserPoolId> --client-id <ResearchClientId> --query 'UserPoolClient.ClientSecret' --output text
+```
+
+확인: `uv run python research_cli.py "<짧은 주제>"`가 `status: succeeded`로 끝나고, Runtime 로그 그룹
+`/aws/bedrock-agentcore/runtimes/<runtime id>-DEFAULT`에 그 실행이 남는다. 리포트 사본은 상태 버킷
+`omnisummary/digest_state/research/`(투자판은 `omnisummary/invest/digest_state/research/`)에 있다.
+
+- **비용:** 실행 한 번의 Bedrock 비용(약 $1~2)에 Runtime이 실행 중인 몇 분의 vCPU·메모리 과금이 붙는다. 실행하지 않을 때는 과금되지 않는다.
+- **시크릿 교체:** `aws cognito-idp add-user-pool-client-secret`(사용자 풀 id, 클라이언트 id)로 새 시크릿을 더하고, 응답의 새 값을 출력하지 말고 `.env`에 바로 쓴 뒤 한 번 실행해 확인한다. 그다음 `list-user-pool-client-secrets`로 옛 시크릿 id를 찾아 `delete-user-pool-client-secret`으로 지운다. 클라이언트 id는 그대로라 배포할 필요가 없다.
+- **실패 모양:** 다섯 값이 없으면 `not configured: …`, 토큰이 거부되면 `token request answered 400 … invalid_client`, Runtime이 실행 전에 실패하면 `invocation answered 4xx/5xx <X-Amzn-Bedrock-AgentCore-Runtime-Error>`가 `error`에 실린다. 모두 종료 코드 1이다. Runtime 안의 실패(Bedrock 권한, Tavily 키)는 로컬 실행과 같은 JSON으로 온다.
+- **급할 때:** Runtime이 죽었으면 `--local`로 같은 실행을 로컬 AWS 프로필로 돌린다(SSO 로그인이 필요하다).
 
 ## 자주 하는 점검
 

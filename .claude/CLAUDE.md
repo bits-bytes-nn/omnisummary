@@ -1,7 +1,7 @@
 # OmniSummary Development Guidelines
 
 ## Project Overview
-Proactive AI/ML digests on Threads: collectors (RSS, Reddit, YouTube, X via RSSHub, Tavily web search; Naver 증권 broker research for investing; AWS What's New for the weekly AWS edition) feed a scored candidate pool, the editor LLM picks the strongest stories and writes a Korean digest, and it is published to Threads (the daily editions with a Korean comic of the headline). A local deep-research CLI (`research_cli.py`, used by the OpenClaw skill at `~/Projects/agent-config/skills/omnisummary-research/SKILL.md`) returns a persona-voiced, cited Markdown report as JSON on stdout and publishes only with `--publish threads`; `recall_cli.py` reads back past digests and trends for free.
+Proactive AI/ML digests on Threads: collectors (RSS, Reddit, YouTube, X via RSSHub, Tavily web search; Naver 증권 broker research for investing; AWS What's New for the weekly AWS edition) feed a scored candidate pool, the editor LLM picks the strongest stories and writes a Korean digest, and it is published to Threads (the daily editions with a Korean comic of the headline). A deep-research agent on Amazon Bedrock AgentCore Runtime, called through `research_cli.py` (used by the OpenClaw skill at `~/Projects/agent-config/skills/omnisummary-research/SKILL.md`; Cognito client credentials, no AWS credentials on the caller), returns a persona-voiced, cited Markdown report as JSON on stdout and publishes only with `--publish threads`; `recall_cli.py` reads back past digests and trends for free.
 
 ## Architecture
 ```
@@ -16,8 +16,8 @@ Proactive AI/ML digests on Threads: collectors (RSS, Reddit, YouTube, X via RSSH
   → AgentCore Memory (digest snapshot) → Daily Visual Lambda (async)
        → Korean comic, form picked per story (gpt-image-2.5-sunburst) + Threads root/reply chain
 
-[OpenClaw skill / terminal] → research_cli.py (local)
-  → Deep Research Strands Agent, Claude Opus 5.5 (web_search, community_search, search_papers,
+[OpenClaw skill / terminal] → research_cli.py (Cognito client-credentials token, HTTPS; --local runs in-process)
+  → [AgentCore Runtime, Dockerfile.research] → Deep Research Strands Agent, Claude Opus 5.5 (web_search, community_search, search_papers,
     read_url, recall_trends, recall_digest, attach_image, deliver_report)
   → JSON on stdout + reports/*.md; Threads only with --publish threads
 ```
@@ -42,7 +42,8 @@ uv run python main.py --pin-url "<url>" [...] --force-republish  # Force URL(s) 
 # {"digest_date": "YYYY-MM-DD"} (+ "force_republish": true only after checking nothing is live); the
 # Threads Delivery alert carries that exact command. docs/operations.md is the operator runbook.
 # main.py exits 1 when nothing was collected, no digest was produced, or the post did not fully land.
-uv run --extra research python research_cli.py "<topic>"  # Deep research (needs the `research` extra; `--extra dev` includes it): one JSON object on stdout, nothing published
+uv run python research_cli.py "<topic>"  # Deep research on the AgentCore Runtime (needs OMNISUMMARY_RESEARCH_* in .env): one JSON object on stdout, nothing published
+uv run --extra research python research_cli.py --local "<topic>"  # The same run in this process on the local AWS profile (dev, evals)
 uv run python research_cli.py "<topic>" --publish threads   # ...and publish a Threads thread
 uv run python recall_cli.py digest 2026-10-11  # Free, read-only: that day's lead + stories (JSON); `recall_cli.py trends` for trends
 uv run python scripts/sample_visual_brief.py 2026-10-17 /tmp/vis [--render]  # A stored day's comic plan + brief (+ image); publishes nothing
@@ -86,8 +87,8 @@ Ports and adapters (hexagonal). Dependencies point inward only, checked in CI by
 - `application/` - `ports.py` + the use cases: `digest_pipeline.py` (collect/rank/write, `persist_digest`, `publish_inline`), ranker, digest_generator, trend_tracker, daily_visual + visual_generator, digest_publisher, `research.py` (citation guard, fact check, delivery), `history.py` (dedup ledger, rolling logs, Threads ledger), `evidence.py` (evidence searches), `availability.py` (region and language facts for an AWS-launch edition), `prompts/` (the prompt classes, and `rules.py`: the Korean rules and comic text no edition sets)
 - `domain/` - models, aggregator (URL normalization + dedup), formatting, renderers (Threads posts), digest_snapshot (`DigestSnapshot` value object)
 - `shared/` - the kernel: config, constants, models (stage names, built-in model flags and prices), logger, naming (names CDK and code share), utils (retry, LLM-JSON parsing)
-- `research_cli.py`, `recall_cli.py`, `main.py` - local CLIs; they get their adapters from `entrypoints/bootstrap.py`
-- `infrastructure/` - CDK stacks (foundation + application)
+- `research_cli.py`, `recall_cli.py`, `main.py` - CLIs; they get their adapters from `entrypoints/bootstrap.py`. `research_cli.py` calls the research Runtime (`adapters/agentcore_runtime.py`) unless `--local`; the run itself is `entrypoints/research_run.py`, served on the Runtime by `entrypoints/research_runtime.py`
+- `infrastructure/` - CDK stacks (foundation + application + research: the AgentCore Runtime, its Cognito app client and role)
 - `scripts/` - release.sh, deploy, put_secrets, put_inference_profiles, ci_synth, sync_to_s3 + sync_all_to_s3.sh, sample_digest, sample_visual_brief, cost_report, eval_harness, render_excalidraw.mjs
 - Tests hand the core fakes (`tests/fakes.py`: FakeThreads, FakeRenderer, FakeSources, MemoryStateStore) instead of patching clients. A new outside dependency goes behind a port in `application/ports.py`, an adapter, and one line in `bootstrap.py`.
 
