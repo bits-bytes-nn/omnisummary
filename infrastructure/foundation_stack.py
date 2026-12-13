@@ -324,26 +324,6 @@ class OmniSummaryFoundationStack(Stack):
         )
         for role in pipeline_roles:
             self.async_dlq.grant_send_messages(role)
-        self._keep_legacy_exports()
-
-    def _keep_legacy_exports(self) -> None:
-        """Phase 1 of retiring the cross-stack exports (docs/operations.md): the deployed application and
-        research stacks still import these, and an export in use cannot be removed, so this release keeps
-        them while the consumers stop importing. Phase 2 deletes this method."""
-        for value in (
-            self.ecr_repo.repository_arn,
-            self.ecr_repo.repository_name,
-            self.memory_id,
-            self.alerts_topic.topic_arn,
-            self.state_bucket.bucket_name,
-            *(role.role_arn for role in self.edition_roles.values()),
-            self.token_refresh_role.role_arn,
-            self.async_dlq.queue_arn,
-            self.async_dlq.queue_name,
-            self.state_bucket.bucket_arn,
-            self.memory.attr_memory_arn,
-        ):
-            self.export_value(value)
 
     def _spend_guards(self, project_name: str, stage: str, monthly_usd: float, email: str) -> None:
         """A budget and an anomaly monitor on everything tagged Project=<project_name>: the account-wide

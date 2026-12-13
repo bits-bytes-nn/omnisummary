@@ -230,18 +230,14 @@ ARG로 지정한 이미지를 갱신하지 않으므로, ECR 스캔(`aws ecr des
 다른 스택이 가져다 쓰는 export는 바꾸거나 지울 수 없어서, 기반 스택을 고치는 배포가 막힌다. 파라미터 값은 배포할 때 읽히므로
 역할을 다시 만들었으면 기반 스택을 먼저 배포한다(`release.sh`는 의존 순서대로 배포한다).
 
-export를 끊는 일은 두 번에 나눠 배포한다. 2026-12 전환은 이렇게 한다.
+새 참조도 export로 만들지 않는다(`tests/test_infrastructure.py`가 `Fn::ImportValue`를 막는다). 2026-12에 export 13개를 두 번에
+나눠 뗐다. 1단계는 소비 스택을 이름과 파라미터로 바꾸면서 기반 스택이 `export_value`로 export를 유지했다. 그 뒤 export마다
+가져다 쓰는 스택이 없는지 확인하고, 2단계에서 export를 지웠다. 확인 명령은 다음과 같다(가져다 쓰는 스택이 없으면
+`list-imports`가 오류를 내고 `0`이 찍힌다).
+`for e in $(aws cloudformation list-exports --profile research --region ap-northeast-2 --query "Exports[?ExportingStackId!=null && contains(ExportingStackId, 'omnisummary-dev-foundation')].Name" --output text); do echo "$e $(aws cloudformation list-imports --export-name "$e" --profile research --region ap-northeast-2 --query 'length(Imports)' --output text 2>/dev/null || echo 0)"; done`
 
-1. 1단계 PR을 머지하고 CI가 통과하면 `scripts/release.sh`. 기반 스택은 SSM 파라미터 5개를 만들고 export 13개를 그대로 둔다
-   (`_keep_legacy_exports`). 이어서 두 소비 스택이 이름과 파라미터로 바뀐다. 리소스 교체는 없다.
-2. 아무 스택도 export를 쓰지 않는지 확인한다. 아래가 export마다 `0`이어야 한다.
-   `for e in $(aws cloudformation list-exports --profile research --region ap-northeast-2 --query "Exports[?ExportingStackId!=null && contains(ExportingStackId, 'omnisummary-dev-foundation')].Name" --output text); do echo "$e $(aws cloudformation list-imports --export-name "$e" --profile research --region ap-northeast-2 --query 'length(Imports)' --output text 2>/dev/null || echo 0)"; done`
-   (가져다 쓰는 스택이 없으면 `list-imports`가 오류를 내고 `0`이 찍힌다.) 배포 뒤 Lambda 하나를 읽기 전용으로 확인한다:
-   `aws lambda get-function-configuration --function-name omnisummary-dev-digest --profile research --region ap-northeast-2 --query '[Role,State,LastUpdateStatus]'`
-3. 2단계 PR(`_keep_legacy_exports` 삭제)을 머지하고 CI가 통과하면 다시 `scripts/release.sh`. 기반 스택에서 export 13개만 빠진다.
-
-1단계를 되돌릴 때는 소비 스택을 옛 커밋으로 되돌려 배포하면 된다. export가 남아 있어서 막히지 않는다. 2단계를 배포한 뒤에는
-옛 커밋의 소비 스택이 export를 찾지 못해 배포가 실패하므로, 2단계 이전 커밋으로 되돌리려면 기반 스택도 함께 되돌린다.
+2단계(#114) 이전 커밋으로 되돌릴 때는 `release.sh`의 cdk 단계처럼 `--all`로 배포한다. 기반 스택이 먼저 export를 다시 만들어야
+옛 소비 스택이 그것을 가져다 쓸 수 있다.
 
 ## 딥 리서치 Runtime
 
