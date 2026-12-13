@@ -63,6 +63,7 @@ async def main() -> None:
         sibling_memory=lambda: bootstrap.sibling_memory_stores(config),
         paid_check=bootstrap.paid_check(),
         note_text=bootstrap.note_text(config),
+        availability=bootstrap.availability_facts(config),
         dry_run=True,
     )
     if run is None:

@@ -12,14 +12,14 @@ from collections import Counter
 from collections.abc import Sequence
 from contextlib import AbstractAsyncContextManager
 from datetime import date, datetime, timedelta
-from typing import Any, Literal, Protocol
+from typing import Any, Literal, NamedTuple, Protocol
 
 from langchain_core.language_models import BaseChatModel
 
 from domain.digest_snapshot import DigestSnapshot
 from domain.models import CollectedItem, ImageAsset, SourceStatus, ThreadsComment, ThreadsDelivery
-from shared.constants import LanguageModelId
 from shared.logger import logger
+from shared.models import ModelStage
 
 
 class StateReadError(RuntimeError):
@@ -152,9 +152,11 @@ class MemoryStore(ABC):
 
 
 class LanguageModels(Protocol):
-    """Chat models by registry id, each tagged with the stage that spends it."""
+    """Chat models by stage: config assigns each stage its model, and the stage tags the spend."""
 
-    def get_model(self, model_id: LanguageModelId, *, stage: str, **kwargs: Any) -> BaseChatModel: ...
+    def get_model(self, stage: ModelStage, **kwargs: Any) -> BaseChatModel: ...
+
+    def model_id(self, stage: ModelStage) -> str: ...
 
     def truncate_to_tokens(self, text: str, max_tokens: int) -> str: ...
 
@@ -242,6 +244,42 @@ class ContentSource(Protocol):
     def health_issue(self) -> tuple[SourceStatus, str] | None: ...
 
     async def collect(self) -> list[CollectedItem]: ...
+
+
+class BedrockModel(NamedTuple):
+    """One foundation model the region's Bedrock lists, with the system inference profiles that serve it there."""
+
+    name: str
+    profiles: tuple[str, ...]
+
+
+class Catalog(NamedTuple):
+    """A region's availability catalog: name -> AWS's status word, and whether every page was read."""
+
+    products: dict[str, str]
+    complete: bool
+
+
+class DocChunk(NamedTuple):
+    title: str
+    url: str
+    text: str
+
+
+class AvailabilityFacts(Protocol):
+    """Where AWS offers what, for one region: its regional availability catalog (name -> status, where status
+    is AWS's own word: isAvailableIn, isPlannedIn, isBeingPlannedIn, isNotExpandingIn), its Bedrock model
+    list, and a documentation search. `catalog_source` and `models_source` name where those answers come
+    from, for the reader."""
+
+    catalog_source: str
+    models_source: str
+
+    async def catalog(self) -> Catalog: ...
+
+    async def bedrock_models(self) -> dict[str, BedrockModel]: ...
+
+    async def search_documentation(self, query: str, limit: int) -> list[DocChunk]: ...
 
 
 class ResearchSources(Protocol):

@@ -1,4 +1,5 @@
 from .prompts import (
+    AvailabilityMatchPrompt,
     BasePrompt,
     CommentReplyPrompt,
     DigestPrompt,
@@ -25,6 +26,7 @@ from .rules import (
 )
 
 __all__ = [
+    "AvailabilityMatchPrompt",
     "DIGEST_LANGUAGE_RULES",
     "KOREAN_PROSE_RULES",
     "KOREAN_STYLE_RULES",

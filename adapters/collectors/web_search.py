@@ -20,6 +20,7 @@ from domain.aggregator import normalize_url, youtube_video_id
 from domain.models import CollectedItem, generate_item_id
 from shared import DOMAIN_TO_SOURCE, PLATFORM_HOSTS, SourceType, logger, parse_json_from_llm_output, retry_async
 from shared.config import WebSearchCollectorConfig, YouTubeCollectorConfig
+from shared.models import ModelStage
 
 from .base import BaseCollector, collection_window_dates, gather_collector_results, in_collection_window
 from .youtube import YOUTUBE_API_BASE, fetch_youtube_transcript
@@ -53,7 +54,7 @@ class WebSearchCollector(BaseCollector):
         self.domain = domain
         self._api_key = ""
         self._client_instance: AsyncTavilyClient | None = None
-        self._llm = models.get_model(config.refine_model, stage="query-refine") if models else None
+        self._llm = models.get_model(ModelStage.QUERY_REFINE) if models else None
 
     @property
     def _client(self) -> AsyncTavilyClient:

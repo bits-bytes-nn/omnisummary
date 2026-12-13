@@ -1,9 +1,9 @@
 from __future__ import annotations
 
 import asyncio
+import functools
 import json
 import math
-import os
 import re
 import time
 from collections import Counter, defaultdict
@@ -27,6 +27,7 @@ from shared.constants import BROWSER_USER_AGENT
 OPENALEX_WORKS_URL = "https://api.openalex.org/works"
 # An optional OpenAlex key, read from the environment only (the local .env; the Lambdas carry none yet).
 OPENALEX_KEY_ENV = "OPENALEX_API_KEY"
+OPENALEX_SECRET = "openalex-api-key"
 
 
 def tavily_client() -> AsyncTavilyClient | None:
@@ -323,6 +324,13 @@ def _openalex_abstract(inverted: dict[str, list[int]] | None) -> str:
     return " ".join(word for _, word in words)
 
 
+@functools.cache
+def _openalex_key() -> str:
+    """The optional OpenAlex key (env locally, SSM on the Lambdas), read once per process: a run makes several
+    paper searches and the key does not change under it."""
+    return resolve_secret(OPENALEX_KEY_ENV, OPENALEX_SECRET).strip()
+
+
 async def paper_search(query: str, *, agent_config: AgentConfig, failures: Counter[str] | None = None) -> str:
     """Scholarly works from OpenAlex (natural-language search). It replaced Semantic Scholar, whose keyless API
     answered 429 to every call from this machine, so papers never reached a report. Keyless calls share a small
@@ -335,7 +343,7 @@ async def paper_search(query: str, *, agent_config: AgentConfig, failures: Count
         "per-page": agent_config.search_result_limit,
         "select": "id,doi,title,publication_date,authorships,cited_by_count,primary_location,abstract_inverted_index",
     }
-    if api_key := os.environ.get(OPENALEX_KEY_ENV, "").strip():
+    if api_key := _openalex_key():
         params["api_key"] = api_key
     async with httpx.AsyncClient(timeout=agent_config.search_request_timeout) as client:
 

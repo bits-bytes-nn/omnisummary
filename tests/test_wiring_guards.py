@@ -228,7 +228,7 @@ def test_put_inference_profiles_creates_stage_and_local_profiles(monkeypatch, tm
         for c in client.create_inference_profile.call_args_list
     }
     stage = config.aws.stage
-    models = script._configured_models(config)
+    models = script._configured_models([config])
     assert len(created) == 2 * len(models)
     assert sorted(set(created.values())) == sorted({stage, f"{stage}-local"})
     assert all(name.split("-", 1)[1].startswith(f"{tag}-") for name, tag in created.items())
@@ -247,7 +247,7 @@ def test_config_defaults():
 
 async def test_the_digest_run_hands_the_pipeline_every_adapter(monkeypatch):
     """The digest Lambda and main.py share bootstrap.digest_run; it must hand run_pipeline the evidence
-    searches and the paid check, which a copied call dropped once."""
+    searches, the paid check and the availability lookup, which a copied call dropped once."""
     from entrypoints import bootstrap
 
     pipeline = AsyncMock(return_value=None)
@@ -255,14 +255,16 @@ async def test_the_digest_run_hands_the_pipeline_every_adapter(monkeypatch):
     monkeypatch.setattr(bootstrap, "research_sources", lambda config: "evidence")
     monkeypatch.setattr(bootstrap, "paid_check", lambda: "paid")
     monkeypatch.setattr(bootstrap, "note_text", lambda config: "notes")
+    monkeypatch.setattr(bootstrap, "availability_facts", lambda config: "availability")
     await bootstrap.digest_run(Config(), MagicMock(), [], date(2026, 6, 3), state_store=MagicMock(), dry_run=True)
     kwargs = pipeline.await_args.kwargs
-    assert (kwargs["research"], kwargs["paid_check"], kwargs["note_text"], kwargs["dry_run"]) == (
-        "evidence",
-        "paid",
-        "notes",
-        True,
-    )
+    assert (
+        kwargs["research"],
+        kwargs["paid_check"],
+        kwargs["note_text"],
+        kwargs["availability"],
+        kwargs["dry_run"],
+    ) == ("evidence", "paid", "notes", "availability", True)
 
 
 def test_the_evidence_searches_are_billed_to_their_own_stage():

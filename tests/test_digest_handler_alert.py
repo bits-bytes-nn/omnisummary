@@ -160,3 +160,32 @@ class TestRankingHealthAlert:
             digest_handler._maybe_alert_ranking(self._digest(ranking_health=clean), date(2026, 8, 18))
             digest_handler._maybe_alert_ranking(None, date(2026, 8, 18))
         client.assert_not_called()
+
+
+class TestAvailabilityHealth:
+    """A degraded availability step is a DEGRADED source in the Source Health alert; a clean one is silent."""
+
+    def test_a_degraded_step_alerts_as_a_degraded_source(self, monkeypatch):
+        from domain.models import DigestResult
+
+        monkeypatch.setenv("ALERT_SNS_TOPIC_ARN", "arn:aws:sns:::topic")
+        digest = DigestResult(digest_text="t")
+        digest.availability_health = SourceHealth(
+            name="availability", status=SourceStatus.DEGRADED, detail="regional catalog could not be read this run"
+        )
+        with patch("adapters.alerts.boto3.client") as mock_client:
+            digest_handler._maybe_alert_availability(digest)
+        message = mock_client.return_value.publish.call_args.kwargs["Message"]
+        assert "availability" in message and "could not be read this run" in message
+
+    def test_a_clean_step_or_no_step_is_silent(self, monkeypatch):
+        from domain.models import DigestResult
+
+        monkeypatch.setenv("ALERT_SNS_TOPIC_ARN", "arn:aws:sns:::topic")
+        clean = DigestResult(digest_text="t")
+        clean.availability_health = SourceHealth(name="availability", item_count=4)
+        with patch("adapters.alerts.boto3.client") as mock_client:
+            digest_handler._maybe_alert_availability(clean)
+            digest_handler._maybe_alert_availability(DigestResult(digest_text="t"))
+            digest_handler._maybe_alert_availability(None)
+        mock_client.return_value.publish.assert_not_called()

@@ -42,6 +42,7 @@ def main() -> None:
         alert_email=os.getenv("ALERT_EMAIL", "ci@example.com"),
         editions=tuple(edition.edition for edition in editions),
         edition_prefixes=tuple(edition.aws.s3_prefix for edition in editions),
+        availability_editions=tuple(edition.edition for edition in editions if edition.pipeline.availability),
         env=env,
     )
     # Pass the SAME arg set as deploy.py (incl. a sha256 image ref) so the synthesized resource

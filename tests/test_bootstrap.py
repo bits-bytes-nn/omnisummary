@@ -15,7 +15,7 @@ class TestDailyVisualWiring:
         assert isinstance(maker.threads, ThreadsGateway)
         renderer = maker.generator.renderer
         assert isinstance(renderer, OpenAIImageRenderer)
-        assert (renderer.image_model, renderer.image_quality) == (config.pipeline.image_model, "high")
+        assert (renderer.image_model, renderer.image_quality) == (config.models.image, "high")
         assert renderer.timeout_sec == config.pipeline.visual_image_timeout_sec
 
     def test_a_state_store_that_cannot_be_built_still_yields_a_maker(self):
@@ -83,7 +83,7 @@ class TestCollectors:
         # silently loses query refinement.
         assert built["web_search"]._llm is models.get_model.return_value
         models.get_model.assert_called_once()
-        assert models.get_model.call_args.kwargs["stage"] == "query-refine"
+        assert models.get_model.call_args.args[0] == "query-refine"
 
     def test_every_collector_gets_the_runs_window_and_web_search_the_editions_domain(self):
         from datetime import UTC, datetime

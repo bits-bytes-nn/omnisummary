@@ -251,6 +251,18 @@ class TestVisualFailureNeverCostsTheDigest:
         assert th.await_args.kwargs["image_bytes"] is None
 
     @pytest.mark.asyncio
+    async def test_an_edition_without_comics_neither_plans_nor_renders_one(self):
+        maker = self._threads_maker()
+        maker.config.pipeline.enable_comic = False
+        maker.threads.post_thread = AsyncMock(return_value=ThreadsDelivery(2, 2))
+        with patch.object(maker, "_write_synopsis", new=AsyncMock()) as write:
+            assert await maker.run(_items(), self._content(), today=date(2026, 6, 10)) is True
+        write.assert_not_awaited()
+        maker.generator.renderer.render.assert_not_called()
+        assert maker.threads.post_thread.await_args.kwargs["image_bytes"] is None
+        assert maker.visual_failure == ""
+
+    @pytest.mark.asyncio
     async def test_editor_failure_still_publishes_the_text_digest(self):
         maker = self._threads_maker()
         with patch.object(maker, "_write_synopsis", new=AsyncMock(side_effect=RuntimeError("bedrock down"))):

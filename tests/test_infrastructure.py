@@ -90,6 +90,8 @@ class TestNoSecretsInTheTemplate:
             "Ssmyoutubeapikey075309A5": "/omnisummary/dev/youtube-api-key",
             "Ssmthreadsaccesstoken0591E7DF": "/omnisummary/dev/threads-access-token",
             "Ssmthreadsuserid67A268F6": "/omnisummary/dev/threads-user-id",
+            # Added 2026-12-13; the five above are unchanged.
+            "Ssmopenalexapikey4BDA7513": "/omnisummary/dev/openalex-api-key",
         }
         params = application.find_resources("AWS::SSM::Parameter")
         assert {logical_id: r["Properties"]["Name"] for logical_id, r in params.items()} == deployed
@@ -211,6 +213,8 @@ class TestFoundationStack:
         assert "ssm:GetParameter" in rendered
         assert "bedrock:InvokeModel" in rendered
         assert "bedrock:ListInferenceProfiles" in rendered
+        # Only an edition with pipeline.availability lists its region's Bedrock models; the daily ones do not.
+        assert "bedrock:ListFoundationModels" not in rendered
 
     def test_sensitive_actions_not_wildcard_resource(self, templates):
         # BOTH templates: inspecting only the foundation's roles missed the four Custom::LogRetention
@@ -606,6 +610,60 @@ class TestAnotherEdition:
         assert {"Edition", "invest"} <= {v for a in empty for d in a["Dimensions"] for v in d.values()}
         assert len(empty) == 2
         assert f"function:{prefix}-invest-visual" in str(foundation.find_resources("AWS::IAM::Policy"))
+
+
+class TestAWeeklyEdition:
+    """A weekly edition's digest runs on its day, and its empty-digest alarm waits out the quiet days."""
+
+    @pytest.fixture(scope="class")
+    @classmethod
+    def weekly(cls):
+        config = Config.from_yaml(str(CONFIG_TEMPLATE))
+        weekly = Config.from_yaml(str(CONFIG_TEMPLATE.parent / "aws-template.yaml"))
+        env = Environment(account="123456789012", region=config.aws.region)
+        app = App()
+        foundation = OmniSummaryFoundationStack(
+            app,
+            "fnd",
+            config=config,
+            editions=(weekly.edition,),
+            availability_editions=(weekly.edition,),
+            env=env,
+        )
+        application = OmniSummaryApplicationStack(
+            app, "app", config=config, foundation=foundation, editions=(weekly,), env=env
+        )
+        return Template.from_stack(application), weekly, Template.from_stack(foundation)
+
+    def test_its_digest_runs_on_its_day(self, weekly):
+        application, edition, _ = weekly
+        prefix = f"{edition.aws.project_name}-{edition.aws.stage}"
+        rules = application.find_resources("AWS::Events::Rule")
+        schedules = {r["Properties"]["Name"]: r["Properties"]["ScheduleExpression"] for r in rules.values()}
+        assert schedules[f"{prefix}-{edition.edition}-digest-fri"] == "cron(0 4 ? * FRI *)"
+        assert schedules[f"{prefix}-daily-digest"] == "cron(0 10 * * ? *)"
+
+    def test_its_empty_digest_alarm_spans_the_week_and_the_daily_one_a_day(self, weekly):
+        application, edition, _ = weekly
+        alarms = [a["Properties"] for a in application.find_resources("AWS::CloudWatch::Alarm").values()]
+        empty = {
+            next((d["Value"] for d in a["Dimensions"] if d["Name"] == "Edition"), ""): a
+            for a in alarms
+            if a.get("MetricName") == DIGEST_ITEMS_METRIC
+        }
+        assert (empty[edition.edition]["EvaluationPeriods"], empty[edition.edition]["DatapointsToAlarm"]) == (7, 7)
+        assert empty[edition.edition]["Period"] * 7 <= 604_800
+        daily = next(a for key, a in empty.items() if key != edition.edition)
+        assert daily["EvaluationPeriods"] == 1 and "DatapointsToAlarm" not in daily
+
+    def test_only_its_role_may_list_the_regions_bedrock_models(self, weekly):
+        _, edition, foundation = weekly
+        granted = [
+            policy["Properties"]["Roles"]
+            for policy in foundation.find_resources("AWS::IAM::Policy").values()
+            if "bedrock:ListFoundationModels" in str(policy["Properties"]["PolicyDocument"])
+        ]
+        assert len(granted) == 1 and edition.edition.capitalize() in str(granted[0])
 
 
 class TestEditionsDoNotReachEachOther:

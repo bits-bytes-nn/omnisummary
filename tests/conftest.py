@@ -20,6 +20,7 @@ LEAKY_ENV_VARS = (
     "TAVILY_API_KEY",
     "OPENAI_API_KEY",
     "YOUTUBE_API_KEY",
+    "OPENALEX_API_KEY",
     "THREADS_ACCESS_TOKEN",
     "THREADS_USER_ID",
     "STATE_BUCKET",
@@ -72,6 +73,16 @@ def clear_config_cache():
     get_config.cache_clear()
     yield
     get_config.cache_clear()
+
+
+@pytest.fixture(autouse=True)
+def clear_openalex_key_cache():
+    """The OpenAlex key is read once per process; a key one test set must not reach the next."""
+    from adapters import research_backends
+
+    research_backends._openalex_key.cache_clear()
+    yield
+    research_backends._openalex_key.cache_clear()
 
 
 @pytest.fixture(autouse=True)

@@ -9,8 +9,7 @@ from adapters.openai_images import OpenAIImageRenderer
 from application.prompts import VISUAL_MODERATION_SOFTENING, VISUAL_STYLE_AESTHETIC, VISUAL_STYLE_GUIDANCE
 from application.visual_generator import VisualGenerator
 from domain.models import VisualBrief
-from shared.config import PipelineConfig
-from shared.constants import LanguageModelId
+from shared.config import ModelsConfig, PipelineConfig
 
 
 class TestVisualBriefValidation:
@@ -41,7 +40,7 @@ def _renderer(image_model: str | None = None, image_quality: str | None = None) 
     """The real OpenAI adapter, configured as production configures it; tests patch the SDK under it."""
     cfg = PipelineConfig()
     return OpenAIImageRenderer(
-        image_model=cfg.image_model if image_model is None else image_model,
+        image_model=ModelsConfig().image if image_model is None else image_model,
         image_quality=cfg.visual_image_quality if image_quality is None else image_quality,
         timeout_sec=cfg.visual_image_timeout_sec,
         max_retries=cfg.visual_image_max_retries,
@@ -70,7 +69,7 @@ def _generator(*, image_model: str | None = None, image_quality: str | None = No
     factory = MagicMock()
     factory.get_model.return_value.with_structured_output.return_value = MagicMock()
     renderer = _renderer(image_model, image_quality)
-    return VisualGenerator(factory, LanguageModelId.CLAUDE_V4_6_SONNET, renderer, **_visual_kwargs(**overrides))
+    return VisualGenerator(factory, renderer, **_visual_kwargs(**overrides))
 
 
 class TestBrief:
@@ -82,7 +81,7 @@ class TestBrief:
         out = VisualBrief(title="T", prompt="draw X", orientation="landscape", alt_text="1컷: X.")
         factory.get_model.return_value.with_structured_output.return_value = RunnableLambda(lambda _: out)
         factory.truncate_to_tokens.side_effect = lambda text, _: text
-        gen = VisualGenerator(factory, LanguageModelId.CLAUDE_V4_6_SONNET, _renderer(), **_visual_kwargs())
+        gen = VisualGenerator(factory, _renderer(), **_visual_kwargs())
         brief = await gen.brief("a 1-page slide", "source text")
         assert brief == out
 
@@ -96,7 +95,7 @@ class TestBrief:
         ]
         factory.get_model.return_value.with_structured_output.return_value = RunnableLambda(lambda _: answers.pop(0))
         factory.truncate_to_tokens.side_effect = lambda text, _: text
-        gen = VisualGenerator(factory, LanguageModelId.CLAUDE_V4_6_SONNET, _renderer(), **_visual_kwargs())
+        gen = VisualGenerator(factory, _renderer(), **_visual_kwargs())
         # One retry, then the second answer ships: the day's visual is never lost to a missing alt text.
         assert (await gen.brief("synopsis", "source")).prompt == "still no alt text"
         assert len(answers) == 1
@@ -115,12 +114,12 @@ class TestBrief:
 
         factory.get_model.return_value.with_structured_output.return_value = RunnableLambda(answer)
         factory.truncate_to_tokens.side_effect = lambda text, _: text
-        gen = VisualGenerator(factory, LanguageModelId.CLAUDE_V4_6_SONNET, _renderer(), **_visual_kwargs())
+        gen = VisualGenerator(factory, _renderer(), **_visual_kwargs())
         assert await gen.brief("synopsis", "source") == first
 
     def test_the_brief_is_asked_for_as_json_schema_constrained_output(self):
         factory = MagicMock()
-        VisualGenerator(factory, LanguageModelId.CLAUDE_V5_5_SONNET, _renderer(), **_visual_kwargs())
+        VisualGenerator(factory, _renderer(), **_visual_kwargs())
         factory.get_model.return_value.with_structured_output.assert_called_once_with(VisualBrief, method="json_schema")
 
 
@@ -394,7 +393,7 @@ class TestVisualGenerator:
         # getting a stale in-code copy (style_aesthetic had already drifted from config).
         factory = MagicMock()
         with pytest.raises(TypeError):
-            VisualGenerator(factory, LanguageModelId.CLAUDE_V4_6_SONNET, _renderer(), image_sizes={})
+            VisualGenerator(factory, _renderer(), image_sizes={})
 
 
 def _image_response(data: bytes = b"IMG") -> MagicMock:

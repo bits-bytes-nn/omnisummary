@@ -5,16 +5,18 @@ from unittest.mock import patch
 import pytest
 from pydantic import ValidationError
 
-from adapters.bedrock import LANGUAGE_MODEL_INFO
 from adapters.collectors.base import degradation_reason
 from shared.config import (
+    AWSConfig,
     CollectorsConfig,
     Config,
+    ModelsConfig,
     PipelineConfig,
     RedditCollectorConfig,
     get_config,
 )
 from shared.constants import COLLECTOR_NAMES
+from shared.models import BUILTIN_MODELS, CLAUDE_OPUS_5_5, CLAUDE_SONNET_4_6, CLAUDE_SONNET_5_5, ModelStage
 
 CONFIG_DIR = Path(__file__).resolve().parent.parent / "config"
 CONFIG_TEMPLATE = CONFIG_DIR / "config-template.yaml"
@@ -83,37 +85,54 @@ class TestGetConfigCache:
         assert get_config() is not first
 
 
-class TestConfiguredModelsAreRegistered:
-    def test_template_models_have_registry_info(self):
-        # The tracked template is what a new deployment ships with, so its models must be
-        # registered too — and unlike config.yaml it always exists (nothing to skip).
-        cfg = Config.from_yaml(str(CONFIG_TEMPLATE))
-        configured = {
-            cfg.pipeline.ranking_model,
-            cfg.pipeline.digest_model,
-            cfg.pipeline.trend_model,
-            cfg.collectors.web_search.refine_model,
-            cfg.agent.model_id,
-        }
-        missing = [m.value for m in configured if m not in LANGUAGE_MODEL_INFO]
-        assert not missing, f"template models missing from LANGUAGE_MODEL_INFO: {missing}"
-
+class TestModels:
     @pytest.mark.parametrize("config_path", CONFIG_FILES, ids=CONFIG_IDS)
-    def test_every_configured_model_has_registry_info(self, config_path):
-        # A model set in config that lacks a LANGUAGE_MODEL_INFO entry passes Pydantic load
-        # (valid enum) but hits the runtime max_tokens/gating fallback with only a warning.
-        # This locks the two in sync so a Sonnet-5-style bump can't half-land. Parametrized over
-        # every config file: gated on config.yaml alone it never ran in CI.
-        cfg = Config.from_yaml(str(config_path))
-        configured = {
-            cfg.pipeline.ranking_model,
-            cfg.pipeline.digest_model,
-            cfg.pipeline.trend_model,
-            cfg.collectors.web_search.refine_model,
-            cfg.agent.model_id,
-        }
-        missing = [m.value for m in configured if m not in LANGUAGE_MODEL_INFO]
-        assert not missing, f"configured models missing from LANGUAGE_MODEL_INFO: {missing}"
+    def test_every_config_file_resolves_each_stage_to_a_registered_model(self, config_path):
+        models = Config.from_yaml(str(config_path)).models
+        for stage in ModelStage:
+            assert models.info(models.for_stage(stage)).max_output_tokens > 0
+
+    def test_an_unlisted_stage_runs_on_its_code_default_or_the_default(self):
+        models = ModelsConfig(default=CLAUDE_OPUS_5_5)
+        assert models.for_stage(ModelStage.DIGEST) == CLAUDE_OPUS_5_5
+        assert models.for_stage(ModelStage.TOKEN_COUNT) == CLAUDE_SONNET_4_6
+
+    def test_a_stage_override_replaces_only_that_stage(self):
+        models = ModelsConfig(stages={"ranking": CLAUDE_OPUS_5_5})
+        assert models.for_stage(ModelStage.RANKING) == CLAUDE_OPUS_5_5
+        assert models.for_stage(ModelStage.DIGEST) == CLAUDE_SONNET_5_5
+        assert models.for_stage(ModelStage.RESEARCH) == CLAUDE_OPUS_5_5
+        assert models.for_stage(ModelStage.TOKEN_COUNT) == CLAUDE_SONNET_4_6
+
+    @pytest.mark.parametrize(
+        "section", [{"default": "anthropic.claude-unknown"}, {"stages": {"digest": "anthropic.claude-unknown"}}]
+    )
+    def test_an_unregistered_model_is_rejected_at_load(self, section):
+        with pytest.raises(ValidationError, match="not registered"):
+            ModelsConfig(**section)
+
+    def test_an_unknown_stage_name_is_rejected_at_load(self):
+        with pytest.raises(ValidationError):
+            ModelsConfig(stages={"digset": CLAUDE_SONNET_5_5})
+
+    def test_a_registry_entry_makes_a_new_model_selectable(self):
+        models = ModelsConfig(
+            stages={"digest": "anthropic.claude-new"},
+            registry={"anthropic.claude-new": {"max_output_tokens": 32000, "effort": "high"}},
+        )
+        assert models.for_stage(ModelStage.DIGEST) == "anthropic.claude-new"
+        assert models.info("anthropic.claude-new").effort == "high"
+
+    def test_a_registry_entry_overrides_a_built_in(self):
+        models = ModelsConfig(registry={CLAUDE_SONNET_5_5: {"max_output_tokens": 8000}})
+        assert models.info(CLAUDE_SONNET_5_5).max_output_tokens == 8000
+        assert BUILTIN_MODELS[CLAUDE_SONNET_5_5].max_output_tokens == 64000
+
+    def test_in_use_lists_each_model_with_its_stages(self):
+        used = ModelsConfig(stages={"ranking": CLAUDE_OPUS_5_5}).in_use()
+        assert ModelStage.RANKING in used[CLAUDE_OPUS_5_5] and ModelStage.RESEARCH in used[CLAUDE_OPUS_5_5]
+        assert ModelStage.DIGEST in used[CLAUDE_SONNET_5_5]
+        assert sum(len(stages) for stages in used.values()) == len(ModelStage)
 
 
 class TestImageSizes:
@@ -227,7 +246,7 @@ class TestParkedSourceTripwires:
     @pytest.mark.parametrize("config_path", CONFIG_FILES, ids=CONFIG_IDS)
     def test_the_empty_rate_tripwire_is_armed_for_the_source_with_a_silent_outage(self, config_path):
         source = Config.from_yaml(str(config_path)).collectors.rsshub
-        assert source.empty_rate_threshold is not None
+        assert source.empty_rate_threshold is not None or not source.enabled
 
     @pytest.mark.parametrize("config_path", CONFIG_FILES, ids=CONFIG_IDS)
     def test_youtube_does_not_alert_on_a_quiet_day(self, config_path):
@@ -241,7 +260,7 @@ class TestParkedSourceTripwires:
     @pytest.mark.parametrize("source_name", _PARKED_SOURCES)
     def test_a_skipped_sync_day_cannot_read_fresh(self, config_path, source_name):
         source = getattr(Config.from_yaml(str(config_path)).collectors, source_name)
-        assert source.park_max_age_hours <= self._ONE_SYNC_CADENCE_HOURS
+        assert source.park_max_age_hours <= self._ONE_SYNC_CADENCE_HOURS or not source.enabled
 
     def test_an_armed_threshold_reports_an_all_empty_source(self):
         reason = degradation_reason(
@@ -335,6 +354,43 @@ class TestCollectionWindowCoversTheGapBetweenRuns:
         with pytest.raises(ValidationError):
             Config(collectors={source_name: {"lookback_hours": 0}})
 
+    def test_a_weekly_run_needs_the_week_plus_the_evening_after_it(self):
+        # Friday 04:00 UTC = 13:00 KST: 7 days back to last Friday's run, plus the 11h from 13:00 to midnight.
+        weekly = {"digest_cron_hour": "4", "digest_cron_weekday": "FRI"}
+        quiet = {name: {"enabled": False} for name in COLLECTOR_NAMES}
+        with pytest.raises(ValidationError, match="179h"):
+            Config(
+                aws=weekly,
+                collectors={**quiet, "rss": {"lookback_hours": 178}},
+                pipeline={"published_url_ttl_days": 14},
+            )
+        assert Config(
+            aws=weekly, collectors={**quiet, "rss": {"lookback_hours": 179}}, pipeline={"published_url_ttl_days": 14}
+        )
+
+    def test_a_disabled_source_needs_no_window(self):
+        # It collects nothing, so its window cannot leave a hole; only an enabled one is held to the floor.
+        assert Config(collectors={"rss": {"enabled": False, "lookback_hours": 1}})
+
+    def test_the_url_ledger_must_outlive_the_gap_between_runs(self):
+        weekly = {"digest_cron_hour": "4", "digest_cron_weekday": "FRI"}
+        quiet = {name: {"enabled": False} for name in COLLECTOR_NAMES}
+        with pytest.raises(ValidationError, match="published_url_ttl_days"):
+            Config(aws=weekly, collectors=quiet, pipeline={"published_url_ttl_days": 7})
+        assert Config(aws=weekly, collectors=quiet, pipeline={"published_url_ttl_days": 8})
+
+    @pytest.mark.parametrize(
+        ("weekday", "days"),
+        [("*", 1), ("FRI", 7), ("6", 7), ("MON,THU", 4), ("MON-FRI", 3), ("SAT-MON", 5)],
+    )
+    def test_the_gap_between_runs_follows_the_day_of_week(self, weekday, days):
+        assert AWSConfig(digest_cron_weekday=weekday).days_between_runs == days
+
+    @pytest.mark.parametrize("weekday", ["?", "L", "6#3", "6L", "FRY", "8", "", "MON,"])
+    def test_a_day_of_week_with_no_fixed_gap_is_refused_at_load(self, weekday):
+        with pytest.raises(ValidationError, match="digest_cron_weekday"):
+            AWSConfig(digest_cron_weekday=weekday)
+
     def test_an_earlier_run_needs_a_wider_window(self):
         # A 06:00 KST run is 42h from the previous run's clock time to this run's reference midnight.
         with pytest.raises(ValidationError, match="42h"):
@@ -345,3 +401,20 @@ class TestCollectionWindowCoversTheGapBetweenRuns:
 def test_a_primary_quota_needs_its_sources_and_leaves_room(quota, types):
     with pytest.raises(ValueError):
         PipelineConfig(primary_quota=quota, primary_source_types=types, top_n=5)
+
+
+class TestMovedModelKeys:
+    """A stale operator config (per-stage model keys from before the models: section) fails with the migration."""
+
+    @pytest.mark.parametrize(
+        ("raw", "named"),
+        [
+            ({"pipeline": {"ranking_model": "anthropic.claude-opus-5-5"}}, "pipeline.ranking_model"),
+            ({"pipeline": {"image_model": "gpt-image-2.5-sunburst"}}, "pipeline.image_model"),
+            ({"collectors": {"web_search": {"refine_model": "x"}}}, "collectors.web_search.refine_model"),
+            ({"agent": {"model_id": "x"}}, "agent.model_id"),
+        ],
+    )
+    def test_each_moved_key_is_named_with_where_it_went(self, raw, named):
+        with pytest.raises(ValidationError, match=f"{named}.*moved to the models: section"):
+            Config(**raw)

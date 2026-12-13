@@ -328,6 +328,18 @@ class TestThreadsOutcomeAlert:
         sns.publish.assert_called_once()
         assert "TEXT-ONLY" in sns.publish.call_args.kwargs["Message"]
 
+    def test_an_edition_without_comics_posts_text_only_silently(self, monkeypatch):
+        monkeypatch.setenv("ALERT_SNS_TOPIC_ARN", "arn:aws:sns:ap-northeast-2:1:alerts")
+        sns = MagicMock()
+        with patch("adapters.alerts.boto3.client", return_value=sns):
+            visual_handler._maybe_alert_threads_outcome(
+                ThreadsDelivery(6, 6, False), date(2026, 8, 18), comic_expected=False
+            )
+            visual_handler._maybe_alert_threads_outcome(ThreadsDelivery(0, 6), date(2026, 8, 18), comic_expected=False)
+        # Only the delivery failure alerts: no comic was owed.
+        sns.publish.assert_called_once()
+        assert "TEXT-ONLY" not in sns.publish.call_args.kwargs["Message"]
+
     def test_the_text_only_alert_names_the_cause(self, monkeypatch):
         monkeypatch.setenv("ALERT_SNS_TOPIC_ARN", "arn:aws:sns:ap-northeast-2:1:alerts")
         sns = MagicMock()

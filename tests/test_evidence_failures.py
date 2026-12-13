@@ -54,3 +54,17 @@ async def test_openalex_counts_its_status_and_never_logs_the_key(monkeypatch):
     assert failures == Counter({"OpenAlex 429": 1}) and len(seen) == 2
     assert seen[0].url.params["api_key"] == "secret-key-value"
     assert all("secret-key-value" not in str(call) for call in warn.call_args_list)
+
+
+def test_the_openalex_key_comes_from_ssm_when_the_env_has_none(monkeypatch):
+    """The Lambdas carry no OPENALEX_API_KEY variable: the key is read from its SSM parameter, once per process."""
+    calls = []
+
+    def fake_resolve(env_var, suffix, **kwargs):
+        calls.append((env_var, suffix))
+        return "from-ssm"
+
+    monkeypatch.setattr(research_backends, "resolve_secret", fake_resolve)
+    assert research_backends._openalex_key() == "from-ssm"
+    assert research_backends._openalex_key() == "from-ssm"
+    assert calls == [("OPENALEX_API_KEY", "openalex-api-key")]

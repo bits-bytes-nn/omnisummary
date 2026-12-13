@@ -26,7 +26,6 @@ load_dotenv()
 logging.basicConfig(level=logging.WARNING, stream=sys.stderr)
 
 from adapters.aws import SecretUnavailableError, resolve_secret  # noqa: E402
-from adapters.bedrock import BedrockLanguageModelFactory  # noqa: E402
 from adapters.research_agent import create_research_agent, research_run_limits  # noqa: E402
 from adapters.threads import ThreadsPreview  # noqa: E402
 from application.research import MARKDOWN, THREADS, DeliveryContext, request_context  # noqa: E402
@@ -35,7 +34,8 @@ from domain.formatting import (
     extract_urls,  # noqa: E402
 )
 from entrypoints import bootstrap  # noqa: E402
-from shared import Config, logger  # noqa: E402
+from shared import Config, ModelStage, logger  # noqa: E402
+from shared.models import LanguageModelInfo  # noqa: E402
 
 DEFAULT_OUTPUT_DIR = Path(__file__).resolve().parent / "reports"
 
@@ -80,7 +80,7 @@ def _parse_args(argv: list[str] | None) -> argparse.Namespace:
     return parser.parse_args(argv)
 
 
-def _usage(result: Any, model_id: Any) -> dict[str, Any]:
+def _usage(result: Any, model_info: LanguageModelInfo) -> dict[str, Any]:
     """Token usage the Strands run accumulated, and its price. `input_tokens` here is UNCACHED input
     (Bedrock's raw count), where the pipeline's `LLM usage input=` includes cache reads and writes."""
     metrics = getattr(result, "metrics", None)
@@ -89,7 +89,7 @@ def _usage(result: Any, model_id: Any) -> dict[str, Any]:
     uncached = usage.get("inputTokens", 0)
     cache_read = usage.get("cacheReadInputTokens", 0)
     cache_write = usage.get("cacheWriteInputTokens", 0)
-    price = BedrockLanguageModelFactory.get_model_info(model_id).price
+    price = model_info.price
     usd = (
         price.usd(
             input_tokens=uncached + cache_read + cache_write,
@@ -175,7 +175,7 @@ def run(argv: list[str] | None = None) -> tuple[dict[str, Any], int]:
         # Still one JSON object on stdout: the caller (the OpenClaw skill) parses it either way.
         result["error"] = f"Config could not be loaded: {type(e).__name__}: {e}"
         return result, EXIT_FAILED
-    result["model"] = config.agent.model_id.value
+    result["model"] = config.models.for_stage(ModelStage.RESEARCH)
     delivery = DeliveryContext(publish_threads=args.publish in (THREADS, PREVIEW), config=config)
     preview = ThreadsPreview() if args.publish == PREVIEW else None
     allowed = "ALLOWED" if delivery.publish_threads else "NOT allowed"
@@ -210,7 +210,7 @@ def run(argv: list[str] | None = None) -> tuple[dict[str, Any], int]:
             run_error = f"{type(e).__name__}: {e}"
             markdown = delivery.report if MARKDOWN in delivery.delivered_channels else ""
         else:
-            result["usage"] = _usage(run_result, config.agent.model_id)
+            result["usage"] = _usage(run_result, config.models.info(config.models.for_stage(ModelStage.RESEARCH)))
             result["stop_reason"] = str(getattr(run_result, "stop_reason", "") or "")
             markdown = delivery.report
             if MARKDOWN not in delivery.delivered_channels:

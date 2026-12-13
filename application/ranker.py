@@ -13,6 +13,7 @@ from domain.formatting import format_collected_item, format_origin_label, format
 from domain.models import CollectedItem, RankedItem, RankingEntry, RankingHealth, Rankings, StoryGroups
 from shared import SourceType, logger, retry_async
 from shared.config import PipelineConfig
+from shared.models import ModelStage
 
 # The grouping call sees the top of the above-threshold list in score order; a candidate below it could
 # not have taken a pool seat ahead of its higher-scored copy anyway.
@@ -41,7 +42,7 @@ class ContentRanker:
         self.paid_check = paid_check
         # include_raw: an answer outside the schema comes back with the model's message, whose stop reason is the
         # only clue to why a batch parsed to nothing (three AI batches in 30 days lost about 19 candidates each).
-        self.llm = models.get_model(config.ranking_model, stage="ranking").with_structured_output(
+        self.llm = models.get_model(ModelStage.RANKING).with_structured_output(
             Rankings, method="json_schema", include_raw=True
         )
         # How complete the last rank() was, for the caller to report/alert on. A digest built from a
@@ -87,7 +88,7 @@ class ContentRanker:
         self._split_batches_lost = 0
         self.story_of, self.paid_urls, self.grouped = {}, set(), False
 
-        logger.info("Ranking %d items with model '%s'", len(items), self.config.ranking_model.value)
+        logger.info("Ranking %d items with model '%s'", len(items), self.models.model_id(ModelStage.RANKING))
 
         # Scores are absolute (fixed 0-1 criteria), so batches run concurrently and merge. Batches are
         # ordered by a hash of item_id: deterministic, and every batch mixes sources (sorting on the
@@ -225,7 +226,7 @@ class ContentRanker:
             f"{n}. {r.item.title.strip()[:160]} ({format_origin_label(r.item)})" for n, r in enumerate(shown, start=1)
         )
         try:
-            llm = self.models.get_model(self.config.digest_model, stage="story-groups").with_structured_output(
+            llm = self.models.get_model(ModelStage.STORY_GROUPS).with_structured_output(
                 StoryGroups, method="json_schema"
             )
             verdict = await (StoryGroupPrompt.get_prompt() | llm).ainvoke({"items_text": items_text})

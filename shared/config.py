@@ -3,7 +3,7 @@ import re
 from datetime import datetime
 from functools import lru_cache
 from pathlib import Path
-from typing import Literal
+from typing import Any, Literal
 from zoneinfo import ZoneInfo
 
 import yaml
@@ -14,10 +14,10 @@ from .constants import (
     COLLECTOR_NAMES,
     RSSHUB_PORT,
     VISUAL_ORIENTATIONS,
-    LanguageModelId,
     SourceType,
 )
 from .logger import is_running_in_aws, logger
+from .models import BUILTIN_MODELS, DEFAULT_MODEL, STAGE_DEFAULTS, LanguageModelInfo, ModelStage
 
 
 class _StrictModel(BaseModel):
@@ -116,6 +116,19 @@ class NaverResearchCollectorConfig(BaseCollectorConfig):
     page_delay_sec: float = Field(default=1.0, ge=0.0)
 
 
+class AWSWhatsNewCollectorConfig(BaseCollectorConfig):
+    """AWS's own release notes, read from the JSON its What's New page loads (public, no key)."""
+
+    enabled: bool = False
+    # Tag ids without the directory prefix ("marketing-marchitecture#artificial-intelligence",
+    # "general-products#amazon-bedrock"): an announcement carrying any of them is kept. Empty keeps none,
+    # so an unconfigured edition cannot ingest every AWS launch.
+    include_tags: list[str] = Field(default_factory=list)
+    # Newest first, 100 a page (the API's maximum); a re:Invent week runs past 400 announcements.
+    max_pages: int = Field(default=10, ge=1)
+    page_delay_sec: float = Field(default=1.0, ge=0.0)
+
+
 class TrendSearch(_StrictModel):
     name: str
     queries: list[str]
@@ -125,7 +138,6 @@ class TrendSearch(_StrictModel):
 class WebSearchCollectorConfig(BaseCollectorConfig):
     trend_searches: list[TrendSearch] = Field(default_factory=list)
     max_results_per_query: int = Field(default=10, ge=1)
-    refine_model: LanguageModelId = LanguageModelId.CLAUDE_V5_5_SONNET
     max_refine_queries: int = Field(default=3, ge=1)
     # The refine step's rules; the field it asks about is the edition's pipeline.domain.
     refine_rules: str = (
@@ -157,6 +169,7 @@ class CollectorsConfig(_StrictModel):
     web_search: WebSearchCollectorConfig = Field(default_factory=WebSearchCollectorConfig)
     rsshub: RSSHubCollectorConfig = Field(default_factory=RSSHubCollectorConfig)
     naver_research: NaverResearchCollectorConfig = Field(default_factory=NaverResearchCollectorConfig)
+    aws_whats_new: AWSWhatsNewCollectorConfig = Field(default_factory=AWSWhatsNewCollectorConfig)
     # Sources whose EMPTY result is an INCIDENT worth an alert, by collector name (e.g.
     # ["rss", "web_search"]). A dark source produces no items, no exception and no stale park file,
     # so nothing else notices it; but reddit/x are legitimately quiet on many days, which is why
@@ -178,6 +191,34 @@ class CollectorsConfig(_StrictModel):
         return self
 
 
+_WEEKDAYS = ("SUN", "MON", "TUE", "WED", "THU", "FRI", "SAT")
+
+
+def _cron_weekdays(expression: str) -> set[int] | None:
+    """The days (0-6, Sunday first) an EventBridge day-of-week field names, or None when it is not a plain
+    list of days and ranges. EventBridge numbers Sunday 1, so "6" and "FRI" are the same day."""
+
+    def day(token: str) -> int:
+        token = token.strip().upper()
+        if token in _WEEKDAYS:
+            return _WEEKDAYS.index(token)
+        if token.isdigit() and 1 <= int(token) <= 7:
+            return int(token) - 1
+        raise ValueError(token)
+
+    if expression.strip() == "*":
+        return set(range(7))
+    days: set[int] = set()
+    try:
+        for part in expression.split(","):
+            start, _, end = part.partition("-")
+            first, last = day(start), day(end) if end else day(start)
+            days.update(range(first, last + 1) if first <= last else [*range(first, 7), *range(0, last + 1)])
+    except ValueError:
+        return None
+    return days
+
+
 def _utc_offset_hours(timezone: str) -> int:
     """Whole-hour UTC offset of `timezone` right now, for turning the UTC cron hour into a local one.
 
@@ -190,6 +231,27 @@ def _utc_offset_hours(timezone: str) -> int:
 # gpt-image sizes are "<width>x<height>"; anything else is rejected at config load rather than
 # surfacing as an OpenAI 400 in the visual Lambda, hours later and only on the day it renders.
 _IMAGE_SIZE_RE = re.compile(r"\d+x\d+")
+
+
+class AvailabilityConfig(_StrictModel):
+    """Where each candidate is offered and in which language, looked up before the editor writes: AWS's
+    regional availability catalog and documentation (the public AWS Knowledge MCP server) and the region's
+    Bedrock model list. An edition about AWS launches sets it; absent, nothing is looked up."""
+
+    # The region the post reports on, as a code and as AWS names it.
+    region: str
+    region_name: str
+    # The language whose support the post reports ("Korean").
+    language: str
+    endpoint: str = "https://knowledge-mcp.global.api.aws"
+    request_timeout: int = Field(default=60, ge=1)
+    # The regional catalog answers one page at a time for a single region; ~1,400 names took 7 pages.
+    catalog_max_pages: int = Field(default=30, ge=1)
+    # Documentation chunks kept per language query, and how much of each the editor reads.
+    docs_results: int = Field(default=2, ge=1)
+    docs_chunk_chars: int = Field(default=1500, ge=100)
+    # How much of each candidate the matcher reads to tell what was announced.
+    candidate_chars: int = Field(default=800, ge=100)
 
 
 class PipelineConfig(_StrictModel):
@@ -212,8 +274,6 @@ class PipelineConfig(_StrictModel):
     # two of story titles, leads and implications join this edition's own, so one account does not run
     # the same story and thesis twice in a day.
     sibling_editions: list[str] = Field(default_factory=list)
-    ranking_model: LanguageModelId = LanguageModelId.CLAUDE_V5_5_SONNET
-    digest_model: LanguageModelId = LanguageModelId.CLAUDE_V5_5_SONNET
     # A digest whose JSON the editor emits malformed is RE-ASKED before it is given up on: regeneration
     # is one Bedrock call, the alternative a day with no stories at all.
     digest_max_retries: int = Field(default=3, ge=1)
@@ -227,6 +287,8 @@ class PipelineConfig(_StrictModel):
     # leaves evidence_remark_chars of each post for it. Measured 2026-11-21 (docs/decisions.md).
     evidence_remarks: bool = False
     evidence_remark_chars: int = Field(default=80, ge=0)
+    # Facts on where each candidate is offered, added to its text before the editor writes (AvailabilityConfig).
+    availability: AvailabilityConfig | None = None
     # Audience/domain the ranking and digest prompts target. Configurable so the pipeline can
     # be reused across domains without forking the prompts.
     # The field this edition covers, as the prompts name it ("AI/ML", "investing (...)").
@@ -347,7 +409,6 @@ class PipelineConfig(_StrictModel):
         "0.9+: field-defining. 0.8-0.89: very important. 0.7-0.79: notable. "
         "0.6-0.69: worth noting (digest bar). <0.6: low value."
     )
-    trend_model: LanguageModelId = LanguageModelId.CLAUDE_V5_5_SONNET
     trend_retention_days: int = Field(default=30, ge=1)
     trend_max_evidence: int = Field(default=5, ge=1)
     trend_max_active_trends: int = Field(default=10, ge=1)
@@ -372,8 +433,9 @@ class PipelineConfig(_StrictModel):
     # The account answers one commenter at most this many times under one post, so a bot that
     # answers every reply cannot hold it in an endless exchange.
     comment_reply_max_per_commenter: int = Field(default=3, ge=1)
-    # Sunburst over flare: the same token price, and it draws brand logos correctly (docs/design.md).
-    image_model: str = "gpt-image-2.5-sunburst"
+    # Whether the visual Lambda draws a comic for the root post. Off: the edition posts text only, by design
+    # (no render, no image cost, no TEXT-ONLY alert).
+    enable_comic: bool = True
     # orientation -> gpt-image size. The art director picks the frame the editor's form needs (a grid
     # is portrait, a stacked strip tall). The KEYS are not free-form: they are the
     # VisualBrief orientation vocabulary, checked below.
@@ -458,7 +520,6 @@ class PipelineConfig(_StrictModel):
 
 
 class AgentConfig(_StrictModel):
-    model_id: LanguageModelId = LanguageModelId.CLAUDE_V5_5_OPUS
     # Publishers of analyst and strategy research; non-empty enables the search_reports tool.
     report_search_domains: list[str] = Field(default_factory=list)
     # Enables the market data tools: market_quote (prices for stocks, indices, FX and crypto) and
@@ -497,6 +558,45 @@ class AgentConfig(_StrictModel):
     research_max_staged_images: int = Field(default=4, ge=1)
 
 
+class ModelsConfig(_StrictModel):
+    """Which model each stage runs on. A stage not named in `stages` runs on its code default
+    (`shared.models.STAGE_DEFAULTS`) or else on `default`. `registry` adds a model the built-ins lack, or
+    overrides a built-in's flags or price; its flags must be verified against Converse like the built-ins'."""
+
+    default: str = DEFAULT_MODEL
+    stages: dict[ModelStage, str] = Field(default_factory=dict)
+    registry: dict[str, LanguageModelInfo] = Field(default_factory=dict)
+    # The comic's image model (OpenAI Images API). Sunburst over flare: the same token price, and it draws
+    # brand logos correctly (docs/design.md).
+    image: str = "gpt-image-2.5-sunburst"
+
+    @model_validator(mode="after")
+    def _every_model_is_registered(self) -> "ModelsConfig":
+        """An unregistered id would fail only when its stage first runs, possibly mid-publish; the
+        factory needs its flags (tool choice, effort, output cap) before it can build the model at all."""
+        known = BUILTIN_MODELS.keys() | self.registry.keys()
+        unknown = sorted({self.default, *self.stages.values()} - known)
+        if unknown:
+            raise ValueError(f"models: {unknown} are not registered; add them under models.registry")
+        return self
+
+    def for_stage(self, stage: ModelStage) -> str:
+        return self.stages.get(stage) or STAGE_DEFAULTS.get(stage) or self.default
+
+    def info(self, model_id: str) -> LanguageModelInfo:
+        info = self.registry.get(model_id) or BUILTIN_MODELS.get(model_id)
+        if info is None:
+            raise KeyError(f"Model '{model_id}' is not registered; add it under models.registry")
+        return info
+
+    def in_use(self) -> dict[str, list[ModelStage]]:
+        """Each model some stage runs on, with those stages."""
+        used: dict[str, list[ModelStage]] = {}
+        for stage in ModelStage:
+            used.setdefault(self.for_stage(stage), []).append(stage)
+        return used
+
+
 class AWSConfig(_StrictModel):
     # The templates' region: every resource (state, memory, Lambdas) lives in one region, and the old
     # us-east-1 default sent a config without the key to look for the memory and the state there.
@@ -511,6 +611,28 @@ class AWSConfig(_StrictModel):
     # EventBridge cron is UTC. 10:00 UTC = 19:00 KST (daily 7pm).
     digest_cron_hour: str = "10"
     digest_cron_minute: str = "0"
+    # EventBridge cron day-of-week, in UTC like the hour: "*" runs every day; "FRI" (or "6") once a week,
+    # "MON,THU" twice. The collection window, the URL ledger and the empty-digest alarm follow the gap.
+    digest_cron_weekday: str = "*"
+
+    @model_validator(mode="after")
+    def _weekday_is_days_or_every_day(self) -> "AWSConfig":
+        """Only "*", day names or numbers, lists and ranges: those have a fixed gap between runs, which the
+        collection window, the URL ledger and the empty-digest alarm are sized from. "?", "L" and "#" do not."""
+        if _cron_weekdays(self.digest_cron_weekday) is None:
+            raise ValueError(
+                f"aws.digest_cron_weekday '{self.digest_cron_weekday}' must be '*' or days such as 'FRI', '6', "
+                "'MON,THU' or 'MON-FRI'"
+            )
+        return self
+
+    @property
+    def days_between_runs(self) -> int:
+        """The longest gap, in days, between two scheduled digest runs: 1 for a daily edition, 7 for a weekly
+        one (the validator above admits only expressions that have one)."""
+        ordered = sorted(_cron_weekdays(self.digest_cron_weekday) or range(7))
+        return max((b - a) % 7 or 7 for a, b in zip(ordered, ordered[1:] + ordered[:1], strict=True))
+
     # Threads long-lived tokens expire after 60 days and can be refreshed once a day old. Weekly, so a
     # failed refresh is retried well inside the window: at 50 days one failure left the token to die
     # before the next attempt, and the rate counts from the rule's creation, not the token's issue.
@@ -530,6 +652,21 @@ class AWSConfig(_StrictModel):
 EDITION_ENV = "OMNISUMMARY_EDITION"
 
 
+# Keys that selected a model before the `models:` section, by the section that held them.
+_MOVED_MODEL_KEYS: dict[str, tuple[str, ...]] = {
+    "pipeline": ("ranking_model", "digest_model", "trend_model", "image_model"),
+    "collectors.web_search": ("refine_model",),
+    "agent": ("model_id",),
+}
+
+
+def _section(data: dict, path: str) -> Any:
+    found: Any = data
+    for key in path.split("."):
+        found = found.get(key) if isinstance(found, dict) else None
+    return found
+
+
 class Config(_StrictModel):
     # Which edition this config is ("" is the AI/ML digest). One codebase runs several editions, each
     # from its own config/<edition>.yaml with its own state prefix and memory sessions.
@@ -537,7 +674,29 @@ class Config(_StrictModel):
     collectors: CollectorsConfig = Field(default_factory=CollectorsConfig)
     pipeline: PipelineConfig = Field(default_factory=PipelineConfig)
     agent: AgentConfig = Field(default_factory=AgentConfig)
+    models: ModelsConfig = Field(default_factory=ModelsConfig)
     aws: AWSConfig = Field(default_factory=AWSConfig)
+
+    @model_validator(mode="before")
+    @classmethod
+    def _model_keys_moved_to_models(cls, data: Any) -> Any:
+        """The per-stage model keys moved into one `models:` section (2026-12-13). An operator config that still
+        carries them fails with the migration rather than extra="forbid"'s bare "extra inputs" message."""
+        if not isinstance(data, dict):
+            return data
+        moved = [
+            f"{section}.{key}"
+            for section, keys in _MOVED_MODEL_KEYS.items()
+            for key in keys
+            if isinstance(block := _section(data, section), dict) and key in block
+        ]
+        if moved:
+            raise ValueError(
+                f"{', '.join(moved)} moved to the models: section. Delete them and set models.default, "
+                "models.stages.<stage> (ranking, query-refine, trends, research, ...) and models.image instead "
+                "(config/config-template.yaml shows the section)"
+            )
+        return data
 
     @model_validator(mode="after")
     def _lookback_reaches_the_previous_run(self) -> "Config":
@@ -548,8 +707,8 @@ class Config(_StrictModel):
         but the run happens hours BEFORE that midnight. With `lookback_hours: 24` on all six sources
         (COLLECTOR_NAMES) against a 19:00 KST cron, everything published 19:00-24:00 KST was still
         unpublished when that day's run collected and already before the next run's cutoff. The
-        required minimum is therefore `48 - <run hour, local>`: the span from the previous run's
-        clock time to this run's reference time.
+        required minimum is therefore `24 * <days between runs> + 24 - <run hour, local>` (48 - the hour
+        for a daily edition): the span from the previous run's clock time to this run's reference time.
 
         Widening is safe rather than duplicative because cross-day repeats are excluded by identity,
         not by the window (`PublishedUrlLedger` plus recent AgentCore snapshots), and it restores the
@@ -557,20 +716,33 @@ class Config(_StrictModel):
         were all older than the cutoff, so the source reported STALE carrying zero items.
 
         Skipped when the cron hour is not a single integer: a multi-run expression has no one gap."""
+        days = self.aws.days_between_runs
         if not self.aws.digest_cron_hour.isdigit():
             return self
         run_hour_local = (int(self.aws.digest_cron_hour) + _utc_offset_hours(self.aws.timezone)) % 24
-        minimum = 48 - run_hour_local
+        minimum = 24 * days + 24 - run_hour_local
         short = {
             name: hours
             for name in sorted(COLLECTOR_NAMES)
-            if (hours := getattr(self.collectors, name).lookback_hours) < minimum
+            if (source := getattr(self.collectors, name)).enabled and (hours := source.lookback_hours) < minimum
         }
         if short:
             raise ValueError(
                 f"collectors {short} look back less than the {minimum}h between the "
                 f"{run_hour_local:02d}:00 {self.aws.timezone} run and the previous one; items published "
                 "after a run and before the next cutoff would appear in no digest at all"
+            )
+        return self
+
+    @model_validator(mode="after")
+    def _url_ledger_outlives_the_gap_between_runs(self) -> "Config":
+        """The published-URL ledger must still hold the previous run's stories when the next run collects: the
+        window reaches back past that run (see above), so a story it shipped would otherwise ship again."""
+        days = self.aws.days_between_runs
+        if self.pipeline.published_url_ttl_days - 1 < days:
+            raise ValueError(
+                f"pipeline.published_url_ttl_days ({self.pipeline.published_url_ttl_days}) must exceed the "
+                f"{days} day(s) between runs, or the previous run's stories ship again"
             )
         return self
 

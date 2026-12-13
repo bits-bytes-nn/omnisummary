@@ -8,7 +8,7 @@ from application.ports import ImageRenderer, LanguageModels
 from application.prompts import VisualSynopsisPrompt
 from domain.models import VisualBrief
 from shared import logger
-from shared.config import LanguageModelId
+from shared.models import ModelStage
 
 # Prepended to the image prompt when the narrator's reference sheet rides along as an input image.
 REFERENCE_NOTE = (
@@ -32,7 +32,6 @@ class VisualGenerator:
     def __init__(
         self,
         models: LanguageModels,
-        brief_model: LanguageModelId,
         renderer: ImageRenderer,
         *,
         image_sizes: dict[str, str],
@@ -45,11 +44,10 @@ class VisualGenerator:
     ) -> None:
         self.models = models
         self.renderer = renderer
-        self.brief_model = brief_model
         # Bedrock's json_schema constrained output, as every schema-shaped answer here: the brief's `prompt`
         # is thousands of characters of free-form copy that broke hand-parsed JSON, and under the tool
         # binding's "auto" choice Sonnet 5.5 may answer in prose.
-        self.llm = models.get_model(brief_model, stage="visual-synopsis").with_structured_output(
+        self.llm = models.get_model(ModelStage.VISUAL_SYNOPSIS).with_structured_output(
             VisualBrief, method="json_schema"
         )
         # orientation -> gpt-image size; the brief picks the orientation that fits the visual.

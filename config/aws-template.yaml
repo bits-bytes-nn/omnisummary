@@ -1,0 +1,121 @@
+# Weekly AWS AI/ML edition (OMNISUMMARY_EDITION=aws): the week's AI/ML launches from AWS What's New,
+# each with whether it is offered in the Seoul Region and supports Korean, posted Fridays 13:00 KST on the
+# same Threads account, text only. Copy to aws.yaml and fill in your values.
+edition: "aws"
+
+collectors:
+  aws_whats_new:
+    enabled: true
+    # Announcements carrying any of these tags (tag ids without the "whats-new-v2#" prefix). The AI
+    # category tag covers most; the product tags catch AI launches filed without it (2026-11-20..12-11:
+    # SageMaker, Transcribe and Ops Agent posts carried only their product tag).
+    include_tags:
+      - "marketing-marchitecture#artificial-intelligence"
+      - "general-products#aiml"
+      - "general-products#amazon-bedrock"
+      - "general-products#amazon-sagemaker"
+      - "general-products#amazon-sagemaker-hyperpod"
+      - "general-products#amazon-sagemaker-studio"
+      - "general-products#amazon-sagemaker-jumpstart"
+      - "general-products#amazon-transcribe"
+      - "general-products#aws-devops-agent"
+      - "general-products#amazon-quicksuite0"
+    # The Friday 13:00 KST run back to the previous one (24 * 7 + 24 - 13 = 179h), plus an hour.
+    lookback_hours: 180
+    max_pages: 10
+  # The daily editions' sources stay off: this edition reads AWS's own announcements only.
+  youtube:
+    enabled: false
+  reddit:
+    enabled: false
+  rss:
+    enabled: false
+  web_search:
+    enabled: false
+  rsshub:
+    enabled: false
+  alert_on_empty: ["aws_whats_new"]
+
+pipeline:
+  domain: "AWS AI/ML services (Amazon Bedrock, SageMaker AI, AI agents and the AI features of other AWS services)"
+  domain_rules: |
+    - Write from the announcement itself: what launched, who it is for, and its limits, prices or quotas
+      when the announcement states them. Never speculate about roadmaps or launch dates AWS has not announced.
+    - Each candidate ends with AVAILABILITY FACTS: AWS's regional catalog status, the Seoul Bedrock model list
+      and documentation on Korean support. Each story's body carries one plain sentence on whether it is
+      offered in the Asia Pacific (Seoul) Region and whether it supports Korean, written only from that
+      candidate's own facts and its announcement (a planned launch with AWS's quarter; "AWS does not plan to
+      offer it in Seoul" for isNotExpandingIn). A parent service's status is the parent's: it never says the
+      announced feature is offered in Seoul. A language statement comes only from a documentation page about
+      the same service or feature. When the facts give no answer, or say a lookup could not be read, say
+      plainly that it is not confirmed (for example "서울 리전 제공 여부는 확인되지 않는다"); never guess.
+    - Name every AWS service by its official name and explain it in a few plain words the first time.
+      No marketing adjectives ("혁신적인", "강력한").
+    - This is one person's reading of public announcements: never speak for AWS.
+  ranking_audience_description: "a weekly Korean digest of AWS AI/ML launches for developers and IT decision-makers in Korea"
+  digest_audience_description: "a Korean developer or IT decision-maker who uses or evaluates AWS, not an AWS specialist"
+  digest_voice_guidance: |-
+    WHO YOU ARE — the same narrator as the daily digests: a technologist sure that AGI is coming soon, a
+    lifelong science geek, an engineer at heart who is allergic to noise. Here you brief Korean builders on
+    the week's AWS AI/ML launches.
+    HOW YOU SOUND — explain first: say plainly what launched, who it is for and what it lets them do that
+    they could not do before, then why it matters. Dry and well-informed, with wit only where it costs no
+    clarity; no hype. A routine Region expansion earns one plain line, a genuinely new capability the
+    explanation.
+    CRAFT — Plain words over jargon and short sentences over dense ones. Never state an inference as a
+    reported fact. Plain declarative '~다' register. Ground every sentence in the supplied announcement and
+    its availability facts.
+  ranking_criteria: |-
+    1. New Capability — a new service, model or feature that lets a builder do what they could not before scores highest; a new foundation model on Amazon Bedrock next; a Region expansion, a console change or a quota change lowest.
+    2. Builder Value — would a Korean developer or IT decision-maker change how they build, or what they evaluate?
+    3. Reach — generally available over preview; broadly available over one Region or AWS GovCloud only.
+    4. Korea Relevance — offered in the Asia Pacific (Seoul) Region or supporting Korean is a plus.
+    5. Novelty — a story already in a recent digest (listed below) is a rehash unless the item reports a real new development on it.
+  ranking_scoring_rubric: "0.9+: a new service or a shift in what AI/ML on AWS can do. 0.8-0.89: a major model or feature launch. 0.7-0.79: a useful feature or a notable model availability. 0.5-0.69: worth a line (digest bar 0.5). <0.5: minor (one Region, a console tweak, a GovCloud-only change)."
+  top_n: 6
+  # A week carries about a dozen tagged launches: 0.6 shipped one story (2026-12-13 dry run).
+  min_score: 0.5
+  # Every announcement is one publisher's: the product is the origin, two per product in the pool.
+  source_slots: {}
+  max_per_origin: 2
+  # The previous week's stories must still be in the ledger when this week's window reaches back past that run.
+  published_url_ttl_days: 14
+  # Not the daily editions' recent stories: the weekly AWS angle differs from the daily AI story, and with them the
+  # ranker scored this week's biggest Bedrock launch a rehash (0.55 vs 0.84 without). Trade-off: a Bedrock launch
+  # can appear in the AI edition and in Friday's AWS post.
+  sibling_editions: []
+  # Seoul-Region and Korean-language facts from AWS's own sources, added to each candidate before the editor
+  # writes (application/availability.py); the closing remark stays the narrator's.
+  availability:
+    region: "ap-northeast-2"
+    region_name: "Asia Pacific (Seoul)"
+    language: "Korean"
+  evidence_remarks: false
+  implication_label: "내 생각: "
+  # No countdown gag: a weekly briefing opens on the week.
+  countdown_date: ""
+  threads_topic_tag: "AWS"
+  threads_footer: "개인이 정리한 내용이며 AWS의 공식 입장이 아닙니다."
+  enable_comic: false
+  enable_threads_post: false
+  enable_comment_replies: false
+
+models:
+  default: "anthropic.claude-sonnet-5-5"
+  stages:
+    ranking: "anthropic.claude-sonnet-5-5"
+  image: "gpt-image-2.5-sunburst"
+
+aws:
+  # 04:00 UTC Friday = 13:00 KST Friday.
+  digest_cron_hour: "4"
+  digest_cron_minute: "0"
+  digest_cron_weekday: "FRI"
+  region: "ap-northeast-2"
+  bedrock_region: "us-west-2"
+  timezone: "Asia/Seoul"
+  profile: ""
+  project_name: "omnisummary"
+  stage: "dev"
+  state_bucket_name: ""    # MUST equal config.yaml's: the stack is built from that one (deploy.py refuses a mismatch)
+  s3_prefix: "aws"              # its own prefix UNDER config.yaml's s3_prefix (deploy.py checks)

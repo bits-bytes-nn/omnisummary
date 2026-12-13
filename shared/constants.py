@@ -3,6 +3,8 @@ from typing import Literal, get_args
 
 
 class SourceType(str, Enum):
+    # A vendor's own release notes (adapters/collectors/aws_whats_new.py): one origin per product.
+    ANNOUNCEMENT = "announcement"
     REDDIT = "reddit"
     # Broker research notes (adapters/collectors/naver_research.py): their own pool seat and one origin per broker.
     RESEARCH = "research"
@@ -10,15 +12,6 @@ class SourceType(str, Enum):
     WEB = "web"
     X = "x"
     YOUTUBE = "youtube"
-
-
-class LanguageModelId(str, Enum):
-    CLAUDE_V4_6_SONNET = "anthropic.claude-sonnet-4-6"
-    CLAUDE_V5_5_HAIKU = "anthropic.claude-haiku-5-5"
-    CLAUDE_V5_5_SONNET = "anthropic.claude-sonnet-5-5"
-    CLAUDE_V5_5_OPUS = "anthropic.claude-opus-5-5"
-    GPT_V6_1_TERRA = "openai.gpt-6.1-terra"
-    GPT_V6_1_SOL = "openai.gpt-6.1-sol"
 
 
 class LocalPaths(str, Enum):
@@ -63,6 +56,8 @@ SSM_SECRET_ENV_VARS: dict[str, str] = {
     "tavily-api-key": "TAVILY_API_KEY",
     "openai-api-key": "OPENAI_API_KEY",
     "youtube-api-key": "YOUTUBE_API_KEY",
+    # Optional: keyless OpenAlex calls share a small daily budget per IP and answer 429 past it.
+    "openalex-api-key": "OPENALEX_API_KEY",
     THREADS_TOKEN_SECRET: "THREADS_ACCESS_TOKEN",
     THREADS_USER_SECRET: "THREADS_USER_ID",
 }
@@ -76,7 +71,15 @@ SSM_PLACEHOLDER: str = "PLACEHOLDER-run-scripts/put_secrets.py"
 # per-source fields of CollectorsConfig, and the vocabulary `collectors.alert_on_empty` is validated
 # against. ONE definition, because a typo'd alert_on_empty entry never matches a source name — the
 # dark source it was meant to watch simply stays dark, with no signal anywhere.
-COLLECTOR_NAMES: tuple[str, ...] = ("naver_research", "reddit", "rss", "rsshub", "web_search", "youtube")
+COLLECTOR_NAMES: tuple[str, ...] = (
+    "aws_whats_new",
+    "naver_research",
+    "reddit",
+    "rss",
+    "rsshub",
+    "web_search",
+    "youtube",
+)
 
 # CloudWatch namespace every EMF record and every metric-backed alarm uses. ONE definition: the
 # emitting code and the CDK alarm must agree, and a drifting literal makes an alarm watch a

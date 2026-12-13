@@ -228,7 +228,20 @@ def _rss_name(item: CollectedItem) -> str:
     return clean_rss_feed_name(item.metadata.get("feed_title", ""), item.metadata.get("feed_url", ""))
 
 
+def _first_product(item: CollectedItem) -> str:
+    products = item.metadata.get("products") or []
+    return str(products[0]) if products else ""
+
+
 SOURCE_DESCRIPTORS: dict[SourceType, SourceDescriptor] = {
+    SourceType.ANNOUNCEMENT: SourceDescriptor(
+        # One vendor posts every announcement, so its host would make the whole source one origin: the
+        # product is the origin, and an untagged announcement is its own.
+        origin_key=lambda item: _first_product(item) or item.url,
+        label=lambda item: " · ".join(filter(None, (item.metadata.get("publisher", ""), _first_product(item)))),
+        tag=lambda item: item.metadata.get("publisher", ""),
+        metrics=_no_metrics,
+    ),
     SourceType.REDDIT: SourceDescriptor(
         origin_key=lambda item: item.metadata.get("subreddit", ""),
         label=lambda item: f"r/{item.metadata['subreddit']}" if item.metadata.get("subreddit") else "",

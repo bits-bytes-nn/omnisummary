@@ -877,7 +877,7 @@ class TestGroundingStageAttribution:
         factory = MagicMock()
         factory.get_model.return_value = MagicMock()
         DigestGenerator(PipelineConfig(), factory)
-        stages = [call.kwargs["stage"] for call in factory.get_model.call_args_list]
+        stages = [call.args[0] for call in factory.get_model.call_args_list]
         assert stages == ["digest", "grounding"]
 
 

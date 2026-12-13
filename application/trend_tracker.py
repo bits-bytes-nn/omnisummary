@@ -13,6 +13,7 @@ from application.prompts import TrendClassifyPrompt
 from domain.models import Trend, TrendEvidence, TrendMemory
 from shared import TRENDS_KEY, logger, parse_json_from_llm_output
 from shared.config import PipelineConfig
+from shared.models import ModelStage
 
 __all__ = ["TRENDS_KEY", "TrendTracker"]
 
@@ -27,7 +28,7 @@ class TrendTracker:
         state_store: StateStore,
     ) -> None:
         self.config = config
-        self.llm = models.get_model(config.trend_model, stage="trends")
+        self.llm = models.get_model(ModelStage.TRENDS)
         self.state_store = state_store
         self._memory: TrendMemory | None = None
         # Set when trends.json could not be READ this run: history is unknown, so the merge must

@@ -4,7 +4,8 @@ from pathlib import Path
 
 import pytest
 
-from shared.constants import LanguageModelId
+from shared.config import Config, ModelsConfig
+from shared.models import CLAUDE_OPUS_5_5, CLAUDE_SONNET_4_6, CLAUDE_SONNET_5_5, GPT_6_1_SOL, GPT_6_1_TERRA, ModelStage
 
 _SCRIPT = Path(__file__).resolve().parent.parent / "scripts" / "put_inference_profiles.py"
 _REGION = "us-west-2"
@@ -25,23 +26,44 @@ def _no_account() -> str:
 
 
 class TestCopyFromArn:
-    @pytest.mark.parametrize("model", [LanguageModelId.GPT_V6_1_SOL, LanguageModelId.GPT_V6_1_TERRA])
+    @pytest.mark.parametrize("model", [GPT_6_1_SOL, GPT_6_1_TERRA])
     def test_a_bare_model_id_becomes_a_foundation_model_arn(self, script, model):
         # The resolver falls back to the bare id when no system-defined profile exists; an
         # inference-profile ARN around a bare id names nothing and CreateInferenceProfile rejects it.
-        arn = script._copy_from_arn(model.value, model, _REGION, _no_account)
-        assert arn == f"arn:aws:bedrock:{_REGION}::foundation-model/{model.value}"
+        arn = script._copy_from_arn(model, model, _REGION, _no_account)
+        assert arn == f"arn:aws:bedrock:{_REGION}::foundation-model/{model}"
 
     @pytest.mark.parametrize("prefix", ["global", "us"])
     def test_a_system_defined_profile_id_becomes_an_inference_profile_arn(self, script, prefix):
-        model = LanguageModelId.GPT_V6_1_SOL
-        arn = script._copy_from_arn(f"{prefix}.{model.value}", model, _REGION, lambda: _ACCOUNT)
-        assert arn == f"arn:aws:bedrock:{_REGION}:{_ACCOUNT}:inference-profile/{prefix}.{model.value}"
+        model = GPT_6_1_SOL
+        arn = script._copy_from_arn(f"{prefix}.{model}", model, _REGION, lambda: _ACCOUNT)
+        assert arn == f"arn:aws:bedrock:{_REGION}:{_ACCOUNT}:inference-profile/{prefix}.{model}"
 
     def test_an_arn_is_passed_through(self, script):
-        model = LanguageModelId.GPT_V6_1_TERRA
-        source = f"arn:aws:bedrock:{_REGION}:{_ACCOUNT}:inference-profile/global.{model.value}"
+        model = GPT_6_1_TERRA
+        source = f"arn:aws:bedrock:{_REGION}:{_ACCOUNT}:inference-profile/global.{model}"
         assert script._copy_from_arn(source, model, _REGION, _no_account) == source
+
+
+class TestConfiguredModels:
+    def test_both_editions_models_are_listed_with_their_stages(self, script):
+        ai = Config(models=ModelsConfig(stages={"ranking": CLAUDE_OPUS_5_5}))
+        invest = Config(edition="invest", models=ModelsConfig(stages={"digest": GPT_6_1_SOL}))
+        models = script._configured_models([ai, invest])
+        assert set(models) == {CLAUDE_OPUS_5_5, CLAUDE_SONNET_5_5, GPT_6_1_SOL}
+        assert "ai: ranking, research, eval-judge" in models[CLAUDE_OPUS_5_5]
+        assert models[GPT_6_1_SOL] == "invest: digest"
+
+    def test_the_token_count_model_gets_no_profile(self, script):
+        assert CLAUDE_SONNET_4_6 not in script._configured_models([Config()])
+
+    def test_every_edition_file_is_loaded_and_templates_are_not(self, script, tmp_path, monkeypatch):
+        for name in ("config.yaml", "invest.yaml", "config-template.yaml", "invest-template.yaml"):
+            (tmp_path / name).write_text("")
+        loaded: list[str] = []
+        monkeypatch.setattr(script.Config, "load", lambda edition=None: loaded.append(edition) or Config())
+        assert len(script._edition_configs(tmp_path)) == 2
+        assert loaded == ["", "invest"]
 
 
 class TestMain:
@@ -52,13 +74,12 @@ class TestMain:
         from unittest.mock import MagicMock, patch
 
         from adapters.bedrock import BedrockCrossRegionModelHelper
-        from shared.config import Config
 
         config = Config()
         config.aws.project_name, config.aws.stage = "omnisummary", "dev"
         monkeypatch.setattr(script, "CONFIG_PATH", _SCRIPT)
         live = BedrockCrossRegionModelHelper.application_profile_name(
-            config.pipeline.digest_model, config.aws.project_name, config.aws.stage
+            config.models.for_stage(ModelStage.DIGEST), config.aws.project_name, config.aws.stage
         )
         client = MagicMock()
         client.get_paginator.return_value.paginate.return_value = [

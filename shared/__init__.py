@@ -7,12 +7,12 @@ from .constants import (
     THREADS_POST_SEPARATOR,
     TRENDS_KEY,
     VISUAL_ORIENTATIONS,
-    LanguageModelId,
     LocalPaths,
     SourceType,
     VisualOrientation,
 )
 from .logger import get_correlation_id, is_running_in_aws, logger, set_correlation_id
+from .models import ModelStage
 from .utils import (
     parse_json_from_llm_output,
     retry_async,
@@ -26,8 +26,8 @@ __all__ = [
     "VISUAL_ORIENTATIONS",
     "VisualOrientation",
     "THREADS_POST_SEPARATOR",
-    "LanguageModelId",
     "Config",
+    "ModelStage",
     "get_config",
     "LocalPaths",
     "SourceType",
