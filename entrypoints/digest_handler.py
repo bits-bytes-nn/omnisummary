@@ -71,8 +71,9 @@ def _maybe_alert(
             f"{name} since {decision.state.sources[name].since.isoformat()}" for name in decision.ongoing
         )
     fields["Report"] = health.summary()
-    # The sources ride in the subject, so a new failure never hides under a known one's subject.
-    named = decision.changed or decision.recovered or decision.ongoing or list(unhealthy_now)
+    # The sources ride in the subject, so a new failure never hides under a known one's subject, and a recovery
+    # email that is still ALERT names the sources that keep it so.
+    named = decision.changed or (decision.recovered + decision.ongoing) or decision.ongoing or list(unhealthy_now)
     kind = "Source Health reminder" if decision.reminder else "Source Health"
     if publish_alert(
         f"{kind} ({', '.join(named)})",
