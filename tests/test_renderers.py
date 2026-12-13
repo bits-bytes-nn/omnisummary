@@ -688,3 +688,16 @@ def test_no_title_template_leaves_the_root_unchanged():
 
     assert root_title("", date(2026, 12, 18), 1) == ""
     assert render_threads_posts(_content(3), title="")[0] == render_threads_posts(_content(3))[0]
+
+
+def test_the_aws_template_title_carries_its_marker_and_dates():
+    from datetime import date
+    from pathlib import Path
+
+    from domain.renderers import root_title
+    from shared import Config
+
+    template = Path(__file__).resolve().parent.parent / "config" / "aws-template.yaml"
+    config = Config.from_yaml(str(template))
+    title = root_title(config.pipeline.threads_root_title, date(2026, 12, 18), 7)
+    assert title == "☁️ AWS AI/ML 새소식 (12/12~12/18)"
