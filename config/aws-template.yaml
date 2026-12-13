@@ -97,6 +97,8 @@ pipeline:
   digest_lead_guidance: "ONE plain Korean sentence under {lead_budget} characters naming the week's most significant launch, items[0], as its announcement states it. No thesis, no interpretation, no opinion."
   # The root opens with the week it covers: "☁️ AWS AI/ML 새소식 (12/12~12/18)" (the cloud marks this edition in a feed shared with the daily ones).
   threads_root_title: "☁️ AWS AI/ML 새소식 ({start}~{end})"
+  # Every story comes from AWS What's New, so "(AWS What's New)" after each title would only repeat (owner 2026-12-13).
+  threads_source_line: false
   # No countdown gag: a weekly briefing opens on the week.
   countdown_date: ""
   threads_topic_tag: "AWS"

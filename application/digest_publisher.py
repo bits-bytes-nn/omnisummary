@@ -93,6 +93,7 @@ class DigestPublisher:
             self.config.pipeline.threads_footer,
             self.config.pipeline.implication_label,
             root_title(self.config.pipeline.threads_root_title, post_date, self.config.aws.days_between_runs),
+            self.config.pipeline.threads_source_line,
         )
 
         # Idempotency: a dated ledger marker, claimed BEFORE the multi-minute post so a concurrent

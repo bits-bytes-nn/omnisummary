@@ -37,7 +37,9 @@ def run_remote(argv: list[str]) -> tuple[dict[str, Any], int]:
 
 
 def main() -> None:
-    argv = sys.argv[1:]
+    from entrypoints.research_contract import with_env_edition
+
+    argv = with_env_edition(sys.argv[1:])
     if LOCAL in argv:
         from entrypoints import recall_run
 

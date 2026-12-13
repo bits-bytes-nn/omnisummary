@@ -439,6 +439,7 @@ def _threads_view(content, config: Config, day: date) -> str:
         config.pipeline.threads_footer,
         config.pipeline.implication_label,
         root_title(config.pipeline.threads_root_title, day, config.aws.days_between_runs),
+        config.pipeline.threads_source_line,
     )
     return "\n\n".join([f"ROOT POST:\n{root}", *(f"REPLY {i}:\n{r}" for i, r in enumerate(replies, 1))])
 

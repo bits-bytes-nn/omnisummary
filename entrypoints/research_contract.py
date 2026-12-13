@@ -6,12 +6,14 @@ from __future__ import annotations
 
 import argparse
 import hashlib
+import os
 from datetime import datetime
 from pathlib import Path
 from typing import Any
 from zoneinfo import ZoneInfo
 
 from application.research import THREADS
+from shared.config import EDITION_ENV
 
 DEFAULT_OUTPUT_DIR = Path(__file__).resolve().parent.parent / "reports"
 
@@ -92,3 +94,11 @@ def rejected(error: str, topic: str = "") -> tuple[dict[str, Any], int]:
     result = empty_result(topic)
     result.update(status="rejected", error=error)
     return result, EXIT_REJECTED
+
+
+def with_env_edition(argv: list[str]) -> list[str]:
+    """`argv` with `--edition` taken from OMNISUMMARY_EDITION when the caller gave none. The Runtime has no such
+    variable, so a client that only set it in its own environment silently read the AI/ML edition."""
+    edition = os.environ.get(EDITION_ENV, "").strip()
+    given = any(a == "--edition" or a.startswith("--edition=") for a in argv)
+    return [*argv, "--edition", edition] if edition and not given else list(argv)
