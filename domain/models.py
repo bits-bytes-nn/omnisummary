@@ -301,6 +301,9 @@ class ThreadsDelivery(NamedTuple):
     # operator's alert names them, because only they can delete one or reply the story by hand.
     root_id: str = ""
     detached: tuple[str, ...] = ()
+    # Meta's error for a post set that failed ("code 190, subcode 463, OAuthException"): an expired or revoked
+    # token reads the same as any failure otherwise, and its replay fails the same way every time.
+    error: str = ""
 
     @property
     def published(self) -> bool:

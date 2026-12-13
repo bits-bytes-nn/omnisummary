@@ -201,7 +201,7 @@ digest로 돌고(`ResolvedImageUri`), `State`가 `Active`, `LastUpdateStatus`가
 실패로 끝난다.
 
 되돌리기는 보통 되돌리는 커밋을 main에 올리고 CI를 거쳐 다시 `release.sh`를 돌린다. 급하면 이전 이미지로 바로 되돌린다.
-ECR은 이미지를 30개까지(`latest` 포함) 남긴다. 태그는 다시 빌드하면 옮겨질 수 있으니 digest로 고른다.
+ECR은 이미지를 60개까지(`latest` 포함) 남긴다. 배포마다 Lambda 이미지와 리서치 Runtime 이미지(`research-<커밋>`) 두 개가 올라가므로 최근 배포 30번까지 되돌릴 수 있다. 태그는 다시 빌드하면 옮겨질 수 있으니 digest로 고른다.
 
 1. 이전 이미지의 digest를 찾는다: `aws ecr describe-images --profile <aws.profile> --region <aws.region> --repository-name <project>-<stage>-agent --query 'sort_by(imageDetails,&imagePushedAt)[].[imageTags[0],imageDigest]' --output text`
 2. 그 이미지의 커밋을 체크아웃한다(`git checkout <커밋>`). 스택과 설정이 지금 checkout에서 합성되므로, 다른 커밋에서 배포하면
@@ -239,8 +239,11 @@ ARG로 지정한 이미지를 갱신하지 않으므로, ECR 스캔(`aws ecr des
 ```bash
 S=omnisummary-dev-research
 aws cloudformation describe-stacks --profile research --region ap-northeast-2 --stack-name $S --query 'Stacks[0].Outputs' --output table
-aws cognito-idp describe-user-pool-client --profile research --region ap-northeast-2 \
-  --user-pool-id <ResearchUserPoolId> --client-id <ResearchClientId> --query 'UserPoolClient.ClientSecret' --output text
+# The secret goes straight into .env, never to the screen (replaces an existing line).
+SECRET=$(aws cognito-idp describe-user-pool-client --profile research --region ap-northeast-2 \
+  --user-pool-id <ResearchUserPoolId> --client-id <ResearchClientId> --query 'UserPoolClient.ClientSecret' --output text)
+grep -v '^OMNISUMMARY_RESEARCH_CLIENT_SECRET=' .env > .env.new && echo "OMNISUMMARY_RESEARCH_CLIENT_SECRET=$SECRET" >> .env.new \
+  && mv .env.new .env && chmod 600 .env; unset SECRET
 ```
 
 확인: `uv run python research_cli.py "<짧은 주제>"`가 `status: succeeded`로 끝나고, Runtime 로그 그룹
@@ -286,4 +289,15 @@ filter @message like /Evidence rewrote|Evidence queries failed|Evidence implicat
 - 배포된 계정에서 `FOUNDATION_ONLY=1`을 쓰지 않는다.
 - `aws.state_bucket_name`은 스택이 만들고 보존하는 상태 버킷이다(버전 관리, 이전 버전 30일 보관). 이름을 바꾸면 새 버킷이 생기고 기존 버킷은 남으니, 바꿀 때는 `config.yaml`과 판마다의 `invest.yaml`, `aws.yaml`을 함께 바꾸고(deploy.py가 불일치를 거부한다) 배포한 뒤 `aws s3 sync`로 `omnisummary/` 접두사를 옮기고 객체 수를 확인한다. 로컬 동기화 사용자(`aws.s3_sync_user`)의 쓰기 권한은 스택이 새 버킷으로 옮긴다.
 - SSM 비밀값 파라미터의 템플릿 속성(태그 포함)을 바꾸지 않는다. CloudFormation이 실제 비밀값을 자리표시자로 덮는다.
-- `put_secrets.py --force`로 Threads 토큰을 덮어쓰지 않는다. Lambda가 갱신한 토큰이 오래된 로컬 값으로 돌아간다.
+- `put_secrets.py --force`로 Threads 토큰을 덮어쓰지 않는다. Lambda가 갱신한 토큰이 오래된 로컬 값으로 돌아간다. 예외는 토큰이 무효가 된 때다(아래).
+
+### Threads 토큰이 무효가 됐을 때
+
+Threads Delivery 알림의 `Threads error`가 `code 190`(OAuthException)이면 토큰이 만료되거나 취소됐다. 다시 게시해도 같은 오류로
+실패하니 먼저 토큰을 새로 받는다.
+
+1. Meta 개발자 앱에서 Threads 계정을 다시 인증해 장기 토큰을 받는다(앱 설정의 권한 범위는 그대로).
+2. 로컬 `.env`의 `THREADS_ACCESS_TOKEN`만 새 값으로 바꾼다(출력하지 않는다).
+3. 그 키 하나만 덮어쓴다: `uv run python scripts/put_secrets.py --force --only threads-access-token`(먼저 `--dry-run`을 붙여
+   바뀌는 키가 그것 하나인지 본다).
+4. 확인: `uv run python scripts/put_secrets.py --verify`가 모두 SecureString이고, 알림에 적힌 재게시 명령을 실행한다.

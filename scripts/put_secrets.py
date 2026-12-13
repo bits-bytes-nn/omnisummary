@@ -58,6 +58,11 @@ def main() -> int:
         action="store_true",
         help="read-only: report each parameter's type and whether it still holds the placeholder",
     )
+    parser.add_argument(
+        "--only",
+        choices=sorted(SSM_SECRET_ENV_VARS),
+        help="write just this one parameter (with --force: replace an invalid Threads token, docs/operations.md)",
+    )
     args = parser.parse_args()
 
     # Same guard as scripts/deploy.py: Config.load()'s template fallback names the template's
@@ -74,6 +79,8 @@ def main() -> int:
 
     written, skipped, unchanged, failed = [], [], [], []
     for name, env_var in SSM_SECRET_ENV_VARS.items():
+        if args.only and name != args.only:
+            continue
         value = os.getenv(env_var, "").strip()
         path = f"/{project}/{stage}/{name}"
         if not value:

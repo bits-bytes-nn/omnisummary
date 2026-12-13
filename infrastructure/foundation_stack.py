@@ -61,7 +61,9 @@ class OmniSummaryFoundationStack(Stack):
             repository_name=f"{project_name}-{stage}-agent",
             removal_policy=RemovalPolicy.DESTROY,
             # Headroom over the pushes between deploys: an expired image is the digest the Lambdas run on.
-            lifecycle_rules=[ecr.LifecycleRule(max_image_count=30)],
+            # Each release pushes two images (the Lambda image and the research Runtime's), so 60 keeps the
+            # last 30 releases for a rollback.
+            lifecycle_rules=[ecr.LifecycleRule(max_image_count=60)],
             # Basic scanning (no charge): an OS package CVE in the base image is otherwise invisible.
             image_scan_on_push=True,
         )

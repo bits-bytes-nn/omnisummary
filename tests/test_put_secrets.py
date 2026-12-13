@@ -225,6 +225,14 @@ class TestTheLiveValueIsKept:
         assert len(client.put_parameter.call_args_list) == len(SSM_SECRET_ENV_VARS)
         assert all(c.kwargs["Value"] == "local-value" for c in client.put_parameter.call_args_list)
 
+    def test_only_force_writes_just_the_named_parameter(self, put_secrets):
+        # Replacing an invalid Threads token must not reassert every other secret from .env.
+        client = _ssm()
+        client.get_parameter.return_value = {"Parameter": {"Type": "SecureString", "Value": "rotated-value"}}
+        assert _run_main(put_secrets, client, ["--force", "--only", "threads-access-token"]) == 0
+        [call] = client.put_parameter.call_args_list
+        assert call.kwargs["Name"] == "/omnisummary/dev/threads-access-token"
+
     def test_dry_run_writes_and_deletes_nothing(self, put_secrets, capsys):
         client = _ssm()
         client.get_parameter.return_value = {"Parameter": {"Type": "String", "Value": SSM_PLACEHOLDER}}
