@@ -22,9 +22,9 @@ COMMENT_REPLIES_KEY = "comment_replies.json"
 
 class ThreadsPostLedger:
     """Idempotency marker for the daily Threads post. Records the dates a digest has already
-    been published to Threads so a re-run — a same-day manual `main.py`, or an automatic
-    async retry of the visual Lambda after a timeout — doesn't post the whole root+replies
-    set again. Persisted as a capped {date: owner_run_id} map in the StateStore.
+    been published to Threads so a re-run — a same-day manual `main.py`, or a replay of the
+    visual Lambda (it is invoked with retry_attempts=0, so only an operator replays it) — doesn't
+    post the whole root+replies set again. Persisted as a capped {date: owner_run_id} map in the StateStore.
 
     The caller marks the date BEFORE starting the (multi-minute) post and rolls back via
     unmark() if the post fails, so concurrent invocations racing the same date don't all

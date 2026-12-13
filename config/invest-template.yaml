@@ -136,6 +136,9 @@ collectors:
         queries:
           - "stock market today S&P 500 Nasdaq earnings Fed"
           - "analyst upgrade downgrade price target"
+        # Unscoped, the edition's web search scored 246 results in 31 days, 139 of them npr.org briefs and sports
+        # pages, and shipped none (2026-11-12..12-12). These readable market hosts scored highest among them.
+        domains: ["finance.yahoo.com", "cnbc.com", "think.ing.com"]
       # Korean housing policy and statistics from outlets with no real-estate feed; unscoped, these
       # queries returned foreign news and social posts.
       - name: korea_realestate
@@ -146,6 +149,8 @@ collectors:
       - name: crypto
         queries:
           - "bitcoin ethereum crypto market ETF flows regulation"
+        # cointelegraph and decrypt come through RSS; these readable market hosts carry the ETF-flow and policy side.
+        domains: ["finance.yahoo.com", "cnbc.com"]
       # Global IB and asset-manager research pages (no RSS). UBS is not here: its pages answer an
       # ordinary browser with an Akamai 403.
       - name: ib_research
@@ -217,7 +222,10 @@ pipeline:
     - Look at a story from the sides it really has for someone who invests: earnings and valuation as
       others assess them, macro and rates, flows and positioning, regulation, and sentiment.
   ranking_audience_description: "a daily Korean investing digest for individual investors who follow Korean, US and global markets and crypto"
-  digest_audience_description: "Korean individual investors who follow stocks, macro and crypto, from beginners to experienced traders"
+  # One reader, and the body carried by the two or three figures that matter (2026-12-13 blind eval, 18:4 both
+  # orders; the same wording lost 9:13 for AI, which keeps the code defaults).
+  digest_audience_description: "Korean retail investors who know stock prices, interest rates and exchange rates, but not terms like bp, PER or the dot plot"
+  digest_body_guidance: ": the context they need (who this is, what problem it is about), what happened, carried by the two or three figures that matter said in words they could repeat, and why it matters."
   visual_audience_description: "a daily Korean investing digest read by individual investors, beginners and experienced alike"
   # The editor reads its five as one set (measured 3-0 on the stored investing days), and a named reader of
   # the market comes before the event report (2026-11-06: 7-5 blind in both orders on 6 days, with an

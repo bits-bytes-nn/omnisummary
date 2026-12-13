@@ -13,7 +13,14 @@ from pydantic import ValidationError
 from application.digest_publisher import DigestPublisher
 from application.history import RECENT_COMICS_KEY, RollingLog, ThreadsPostLedger
 from application.ports import ImageRenderer, LanguageModels, StateStore, ThreadsPublisher
-from application.prompts import VisualEditorPrompt
+from application.prompts import (
+    VISUAL_CHARACTER_SHEET,
+    VISUAL_GUARDRAILS,
+    VISUAL_MODERATION_SOFTENING,
+    VISUAL_STYLE_AESTHETIC,
+    VISUAL_STYLE_GUIDANCE,
+    VisualEditorPrompt,
+)
 from application.visual_generator import VisualGenerator
 from domain.aggregator import normalize_url
 from domain.models import DigestContent, DigestItem, RankedItem, RecentComic, ThreadsDelivery, VisualBrief, VisualPlan
@@ -62,9 +69,9 @@ class DailyVisualMaker:
             image_sizes=config.pipeline.image_sizes,
             source_max_tokens=config.pipeline.visual_synopsis_source_max_tokens,
             on_image_language=config.pipeline.visual_on_image_language,
-            moderation_softening_instruction=config.pipeline.visual_moderation_softening_instruction,
-            style_guidance=config.pipeline.visual_synopsis_style_guidance,
-            style_aesthetic=config.pipeline.visual_synopsis_style_aesthetic,
+            moderation_softening_instruction=VISUAL_MODERATION_SOFTENING,
+            style_guidance=VISUAL_STYLE_GUIDANCE,
+            style_aesthetic=VISUAL_STYLE_AESTHETIC,
             image_timeout_sec=config.pipeline.visual_image_timeout_sec,
         )
         self.character_reference = self._load_character_reference(config)
@@ -229,14 +236,12 @@ class DailyVisualMaker:
     def _build_instruction(self, plan: VisualPlan) -> str:
         """The editor's synopsis plus what the art director must keep: the guardrails and, when the
         narrator appears, his sheet."""
-        instruction = plan.instruction
-        if self.config.pipeline.visual_guardrails:
-            instruction += f"\n\nGUARDRAILS: {self.config.pipeline.visual_guardrails}"
+        instruction = f"{plan.instruction}\n\nGUARDRAILS: {VISUAL_GUARDRAILS}"
         # The sheet is written into the brief; his exact look rides along as the reference image.
         if self._features_character(plan):
             instruction += (
                 "\n\nTHE NARRATOR, in the panels the synopsis puts him in: "
-                f"{self.config.pipeline.visual_character_sheet} Every other character looks clearly different "
+                f"{VISUAL_CHARACTER_SHEET} Every other character looks clearly different "
                 "from him (hair, glasses, clothes)."
             )
         return instruction

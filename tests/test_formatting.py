@@ -229,6 +229,13 @@ class TestFormatAlarm:
         subject, _ = self._alarm(project="omnisummary", stage="prod")
         assert subject == "[omnisummary/prod] Source Health — ALERT"
 
+    def test_a_subject_over_the_sns_limit_is_cut_not_rejected(self):
+        from domain.formatting import SNS_SUBJECT_MAX_CHARS, format_alarm
+
+        event = "Source Health (" + ", ".join(f"source_{n}" for n in range(20)) + ")"
+        subject, _ = format_alarm(event=event, status="ALERT", fields={}, stage="dev/invest")
+        assert len(subject) == SNS_SUBJECT_MAX_CHARS < 100 and subject.endswith("…")
+
     def test_correlation_id_is_the_last_field(self):
         _, message = self._alarm(correlation_id="abc123def456")
         lines = [line for line in message.splitlines() if line.strip()]

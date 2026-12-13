@@ -212,7 +212,7 @@ X and YouTube transcripts block datacenter IPs, so sync them from your machine s
 # crontab, in the machine's local time: 30 minutes before the 19:00 KST digest
 30 18 * * * AWS_PROFILE=<profile> /path/to/omnisummary/scripts/sync_all_to_s3.sh >> /path/to/omnisummary/logs/sync.log 2>&1
 # The investing edition (07:30 KST run)
-0 7 * * * OMNISUMMARY_EDITION=invest AWS_PROFILE=<profile> /path/to/omnisummary/scripts/sync_all_to_s3.sh >> /path/to/omnisummary/logs/sync.log 2>&1
+30 6 * * * OMNISUMMARY_EDITION=invest AWS_PROFILE=<profile> /path/to/omnisummary/scripts/sync_all_to_s3.sh >> /path/to/omnisummary/logs/sync.log 2>&1
 ```
 
 A park file older than `park_max_age_hours` (12h) reports `STALE`, so a stopped cron can't look healthy.

@@ -11,7 +11,6 @@ from application.digest_pipeline import (
     publish_inline,
     resolve_digest_window,
     run_collectors_with_health,
-    run_pipeline,
 )
 from domain.aggregator import normalize_url
 from entrypoints import bootstrap
@@ -93,18 +92,8 @@ async def main() -> int:
         logger.error("No items collected. Exiting.")
         return 1
 
-    run = await run_pipeline(
-        config,
-        models,
-        collected_items,
-        digest_date,
-        state_store=state_store,
-        memory_store=lambda: bootstrap.memory_store(config),
-        sibling_memory=lambda: bootstrap.sibling_memory_stores(config),
-        paid_check=bootstrap.paid_check(),
-        note_text=bootstrap.note_text(config),
-        research=bootstrap.research_sources(config),
-        dry_run=args.dry_run,
+    run = await bootstrap.digest_run(
+        config, models, collected_items, digest_date, state_store=state_store, dry_run=args.dry_run
     )
     if run is None:
         logger.error("No digest was produced")

@@ -16,7 +16,6 @@ from application.digest_pipeline import (
     persist_digest,
     resolve_digest_window,
     run_collectors_with_health,
-    run_pipeline,
 )
 from domain.models import DigestResult, HealthReport
 from entrypoints import bootstrap
@@ -56,7 +55,10 @@ def _maybe_alert(health: HealthReport, alert_on_empty: list[str] | None = None) 
     if empty:
         fields["Empty sources"] = ", ".join(empty)
     fields["Report"] = health.summary()
-    publish_alert("Source Health", "ALERT", fields)
+    # The sources ride in the subject: a new failure (Tavily's spend limit, 11-25..11-30) arrived under the
+    # same subject as the daily Reddit 404 and went unread for six days.
+    affected = ", ".join(dict.fromkeys([*failed, *stale, *degraded, *empty]))
+    publish_alert(f"Source Health ({affected})", "ALERT", fields)
 
 
 def _maybe_alert_ranking(digest: DigestResult | None, digest_date: date) -> None:
@@ -140,18 +142,7 @@ async def _run(event: dict[str, Any] | None = None) -> None:
         _emit_digest_items_metric(0)
         return
 
-    result = await run_pipeline(
-        config,
-        models,
-        collected_items,
-        digest_date,
-        state_store=state_store,
-        memory_store=lambda: bootstrap.memory_store(config),
-        sibling_memory=lambda: bootstrap.sibling_memory_stores(config),
-        paid_check=bootstrap.paid_check(),
-        note_text=bootstrap.note_text(config),
-        research=bootstrap.research_sources(config),
-    )
+    result = await bootstrap.digest_run(config, models, collected_items, digest_date, state_store=state_store)
 
     digest = result.digest if result else None
     # Count the STORIES the digest carries, not the ranker's candidates: a digest whose stories were all

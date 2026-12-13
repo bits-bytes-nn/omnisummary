@@ -52,6 +52,7 @@ class _Pipeline:
         self.ranked = ranked
         self.digest = digest
         self.ranker = MagicMock()
+        self.ranker.story_of, self.ranker.paid_urls, self.ranker.grouped = {}, set(), False
         self.generator = MagicMock()
         self.tracker = MagicMock()
         self.tracker.get_trends_context.return_value = "trends"
@@ -204,8 +205,10 @@ class TestRunPipelineHappyPath:
     async def test_every_scored_item_is_kept_for_replays(self):
         items = [_item("https://a.example/1", "A"), _item("https://b.example/2", "B")]
         with tempfile.TemporaryDirectory() as tmpdir:
-            with _Pipeline(tmpdir) as p:
+            with _Pipeline(tmpdir, ranked=_ranked(items[:1])) as p:
                 p.ranker.scored = [RankedItem(item=it, score=0.4, reasoning="thin") for it in items]
+                p.ranker.story_of, p.ranker.grouped = {items[1].item_id: 3}, True
+                p.ranker.paid_urls = {"https://b.example/2"}
                 await _run(p, _config(), items)
                 kept = p.store.read_json(f"{runner.SCORED_ITEMS_PREFIX}{DIGEST_DATE.isoformat()}.json")
         assert [(k["url"], k["score"], k["reasoning"]) for k in kept] == [
@@ -214,6 +217,8 @@ class TestRunPipelineHappyPath:
         ]
         # What a replay of the slots and caps needs besides the score.
         assert all(k["source"] and k["origin"] for k in kept)
+        assert [(k["story"], k["grouped"], k["paid"]) for k in kept] == [(None, True, False), (3, True, True)]
+        assert [k["in_pool"] for k in kept] == [True, False]
 
     @pytest.mark.asyncio
     async def test_the_pool_is_kept_as_the_editor_read_it(self):
@@ -393,8 +398,10 @@ class TestResolveDigestWindow:
 
         config = Config()
         config.aws.timezone = "Asia/Seoul"
+        before = datetime.now(ZoneInfo("Asia/Seoul")).date()
         digest_date, reference_time = runner.resolve_digest_window(config)
-        assert digest_date == datetime.now(ZoneInfo("Asia/Seoul")).date()
+        # Read around the call: a run straddling midnight KST saw two different "todays".
+        assert digest_date in {before, datetime.now(ZoneInfo("Asia/Seoul")).date()}
         assert reference_time.tzinfo == ZoneInfo("Asia/Seoul")
 
     def test_explicit_date_gets_that_days_own_window(self):

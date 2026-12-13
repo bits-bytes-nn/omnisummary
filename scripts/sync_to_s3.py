@@ -31,7 +31,7 @@ os.environ.pop("STATE_BUCKET", None)
 
 from adapters.collectors.base import PARK_META_PREVIOUS_SYNC_AT, dump_items_envelope, park_file_key
 from adapters.collectors.rsshub import RSSHubCollector
-from adapters.collectors.youtube import YouTubeCollector
+from adapters.collectors.youtube import TRANSCRIPT_FLAG, YouTubeCollector
 from shared import Config, LocalPaths, logger
 from shared.config import EDITION_ENV
 from shared.constants import DIGEST_PERIOD_HOURS
@@ -122,8 +122,13 @@ async def main(source: str) -> None:
     # neither file.
     started_at = datetime.now(UTC)
     items = await collector.collect()
-    with_body = sum(1 for item in items if item.text and item.text.strip())
-    logger.info("Collected %d '%s' items (%d with body text)", len(items), source, with_body)
+    with_body = sum(1 for item in items if item.text.strip())
+    # A YouTube item always carries its description, so "with body text" read 100% and hid how many
+    # transcripts actually arrived.
+    transcripts = sum(1 for item in items if item.metadata.get(TRANSCRIPT_FLAG))
+    logger.info(
+        "Collected %d '%s' items (%d with body text, %d with a transcript)", len(items), source, with_body, transcripts
+    )
 
     if not items:
         # Park an EMPTY envelope rather than returning early: its `generated_at` stamp is the only

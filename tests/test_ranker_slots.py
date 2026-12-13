@@ -313,9 +313,30 @@ def test_a_story_takes_its_seat_with_its_best_copy_not_an_earlier_sources_weaker
 def test_a_quiet_day_relaxes_the_origin_cap_only_up_to_top_n():
     ranker = _ranker(source_slots={}, max_per_origin=1, top_n=3)
     items = [_ranked(0.9 - i / 100, SourceType.REDDIT, item_id=f"r{i}", sub="LocalLLaMA") for i in range(8)]
-    items += [_ranked(0.7, SourceType.WEB, item_id="w", url="http://w.com/x")]
+    items += [_ranked(0.95, SourceType.WEB, item_id="w", url="http://w.com/x")]
     picked = ranker._apply_source_slots(items, 12, [])
-    assert [r.item.item_id for r in picked] == ["r0", "r1", "w"]
+    assert [r.item.item_id for r in picked] == ["w", "r0", "r1"]
+
+
+def test_an_over_cap_story_outscoring_the_capped_pool_takes_an_empty_seat():
+    """11-15: "OpenAI disbands robotics team" (0.73) sat behind another item from its origin while a 0.62 story
+    shipped from a pool of 6. A seat the cap left empty goes to ONE more item of that origin, and only to one
+    scoring strictly above the lowest score the capped pass admitted."""
+    ranker = _ranker(source_slots={}, max_per_origin=1, top_n=2)
+    hada = [_ranked(0.8 - i / 100, SourceType.RSS, item_id=f"h{i}", url=f"http://hada.io/{i}") for i in range(4)]
+    low = _ranked(0.62, SourceType.WEB, item_id="low", url="http://low.com/x")
+    picked = [r.item.item_id for r in ranker._apply_source_slots([*hada, low], 12, [])]
+    assert picked == ["h0", "h1", "low"]
+
+
+def test_the_relaxed_pass_never_lets_one_origin_fill_the_buffer():
+    """The 2026-11-03 failure: high-volume origins took 27 seats when the cap was relaxed to fill the buffer."""
+    ranker = _ranker(source_slots={}, max_per_origin=1, top_n=3)
+    hada = [_ranked(0.9 - i / 100, SourceType.RSS, item_id=f"h{i}", url=f"http://hada.io/{i}") for i in range(8)]
+    others = [_ranked(0.6, SourceType.WEB, item_id=f"o{i}", url=f"http://o{i}.com/x") for i in range(2)]
+    picked = {r.item.item_id for r in ranker._apply_source_slots([*hada, *others], 12, [])}
+    # Capped pass: h0, o0, o1 (floor 0.6). All seven other hada items score above it, but only one more gets in.
+    assert picked == {"h0", "h1", "o0", "o1"}
 
 
 def test_another_outlets_copy_of_a_pinned_story_takes_no_seat():

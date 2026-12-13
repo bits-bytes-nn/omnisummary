@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+from collections import Counter
 from datetime import UTC, datetime, timedelta, tzinfo
 from email.utils import parsedate_to_datetime
 from urllib.parse import urlparse
@@ -15,9 +16,9 @@ from adapters.aws import resolve_secret
 from adapters.research_backends import access_controlled, record_tavily_usage, tavily_client
 from application.ports import LanguageModels
 from application.prompts import RefineQueryPrompt
-from domain.aggregator import youtube_video_id
+from domain.aggregator import normalize_url, youtube_video_id
 from domain.models import CollectedItem, generate_item_id
-from shared import DOMAIN_TO_SOURCE, SourceType, logger, parse_json_from_llm_output, retry_async
+from shared import DOMAIN_TO_SOURCE, PLATFORM_HOSTS, SourceType, logger, parse_json_from_llm_output, retry_async
 from shared.config import WebSearchCollectorConfig, YouTubeCollectorConfig
 
 from .base import BaseCollector, collection_window_dates, gather_collector_results, in_collection_window
@@ -113,7 +114,17 @@ class WebSearchCollector(BaseCollector):
         # Tavily reads results from its own servers: a page that is paid or bot-checked for a reader
         # would reach the digest around its control. Exclude lists only learned of each such host
         # after a story from it shipped.
-        blocked = await access_controlled([it.url for it in all_items])
+        # Platform pages (X, Reddit, YouTube) are not a publisher's control to respect or get around.
+        checked = [it.url for it in all_items if urlparse(normalize_url(it.url)).netloc not in PLATFORM_HOSTS]
+        blocked = await access_controlled(checked)
+        if blocked:
+            refused = Counter(it.metadata.get("trend_name") or "" for it in all_items if it.url in blocked)
+            logger.info(
+                "Web search: the page check refused %d of %d results (%s)",
+                len(blocked),
+                len(checked),
+                ", ".join(f"'{name}' {count}" for name, count in sorted(refused.items())),
+            )
         all_items = [it for it in all_items if it.url not in blocked]
         logger.info("Web search collector gathered %d items total (after refinement)", len(all_items))
 
@@ -220,14 +231,16 @@ class WebSearchCollector(BaseCollector):
             async with semaphore:
                 response = await _search_with_retries()
         record_tavily_usage("web-search", "search", response)
-        items = self._parse_results(response, trend_name=trend_name)
+        dropped: Counter[str] = Counter()
+        items = self._parse_results(response, trend_name=trend_name, dropped=dropped)
         # Per query, so a group that returns nothing useful shows up (investing's IB and Korea groups did for weeks
-        # with no trace): what Tavily returned and what survived the window and parsing.
+        # with no trace): what Tavily returned, what survived, and why the rest did not.
         logger.info(
-            "Trend '%s' query returned %d result(s), %d kept: '%s'",
+            "Trend '%s' query returned %d result(s), %d kept%s: '%s'",
             trend_name,
             len(response.get("results") or []),
             len(items),
+            f" (dropped: {', '.join(f'{reason} {n}' for reason, n in sorted(dropped.items()))})" if dropped else "",
             query,
         )
         return items
@@ -240,8 +253,11 @@ class WebSearchCollector(BaseCollector):
         self,
         response: dict,
         trend_name: str | None = None,
+        dropped: Counter[str] | None = None,
     ) -> list[CollectedItem]:
+        """The results inside the collection window; `dropped` counts the others by reason."""
         items: list[CollectedItem] = []
+        dropped = Counter() if dropped is None else dropped
 
         for result in response.get("results", []):
             try:
@@ -251,18 +267,19 @@ class WebSearchCollector(BaseCollector):
                 published_date_str = result.get("published_date")
 
                 if not published_date_str:
-                    logger.debug("Skipping item without published_date: '%s'", title[:60])
+                    dropped["no date"] += 1
                     continue
 
                 published_at = _parse_date(published_date_str, self._date_only_tz())
                 if not published_at:
-                    logger.debug("Unparseable date for: '%s'", title[:60])
+                    dropped["unparseable date"] += 1
                     continue
                 if not in_collection_window(
                     published_at,
                     lookback_hours=self.config.lookback_hours,
                     reference_time=self.reference_time,
                 ):
+                    dropped["outside the window"] += 1
                     continue
 
                 source_type = self._detect_source_type(url)

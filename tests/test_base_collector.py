@@ -501,8 +501,8 @@ class TestLoadItemsFromS3:
         monkeypatch.setenv("STATE_BUCKET", "b")
         monkeypatch.setenv("S3_PREFIX", "omnisummary/digest_state")
         body = MagicMock()
-        body.read.return_value = json.dumps(
-            [{"item_id": "v1", "source_type": "youtube", "title": "T", "url": "https://y/v1", "text": "x"}]
+        body.read.return_value = dump_items_envelope(
+            [CollectedItem(item_id="v1", source_type=SourceType.YOUTUBE, title="T", url="https://y/v1", text="x")]
         ).encode("utf-8")
         client = MagicMock()
         client.get_object.return_value = {"Body": body}
@@ -514,7 +514,7 @@ class TestLoadItemsFromS3:
 
     def test_the_s3_read_is_bounded_by_the_given_timeout(self, monkeypatch):
         monkeypatch.setenv("STATE_BUCKET", "b")
-        client = _s3_client_returning(b"[]")
+        client = _s3_client_returning(dump_items_envelope([]).encode())
         with _patched_s3(client) as session:
             load_items_from_s3("youtube_items.json", max_age_hours=36, timeout=7)
         config = session.return_value.client.call_args.kwargs["config"]
@@ -526,7 +526,7 @@ class TestLoadItemsFromS3:
         # 'digest_state/<file>' and never found it, silently falling back to live collection.
         monkeypatch.setenv("STATE_BUCKET", "b")
         monkeypatch.setenv("S3_PREFIX", "digest_state")
-        client = _s3_client_returning(b"[]")
+        client = _s3_client_returning(dump_items_envelope([]).encode())
         with _patched_s3(client):
             load_items_from_s3("youtube_items.json", max_age_hours=36, timeout=30)
         assert client.get_object.call_args.kwargs["Key"] == "youtube_items.json"
@@ -585,7 +585,6 @@ class TestLoadItemsFromS3:
         assert parked.usable is False and parked.degraded is True
 
     def test_reads_envelope_shape(self, monkeypatch):
-        # The newer {"generated_at", "items"} envelope must load like the legacy bare list.
         monkeypatch.setenv("STATE_BUCKET", "b")
         monkeypatch.setenv("S3_PREFIX", "omnisummary/digest_state")
         fresh = datetime.now(UTC).isoformat()
@@ -668,14 +667,13 @@ class TestLoadItemsFromS3:
         assert parked.usable is True and parked.items == []
         assert parked.degraded is False  # a quiet sync day is not a stale sync
 
-    def test_unstamped_empty_list_is_returned_not_absent(self, monkeypatch):
-        # Legacy bare list carries no age, so it can't be proven stale → keep prior behavior.
+    def test_a_bare_list_is_not_a_sync_envelope(self, monkeypatch):
+        # Every sync writes the envelope (an empty one included), so a bare list is unreadable, not fresh.
         monkeypatch.setenv("STATE_BUCKET", "b")
         monkeypatch.setenv("S3_PREFIX", "omnisummary/digest_state")
         with _patched_s3(_s3_client_returning(b"[]")):
             parked = load_items_from_s3("rsshub_items.json", max_age_hours=36, timeout=30)
-        assert parked.outcome == ParkOutcome.FRESH
-        assert parked.items == []
+        assert parked.outcome == ParkOutcome.ERROR
 
     def test_malformed_json_is_error(self, monkeypatch):
         monkeypatch.setenv("STATE_BUCKET", "b")
@@ -712,17 +710,9 @@ class TestDumpItemsEnvelope:
         with _patched_s3(_s3_client_returning(without_meta)):
             assert load_items_from_s3("rsshub_items.json", max_age_hours=36, timeout=30).meta == {}
 
-    def test_legacy_shapes_still_load_with_an_empty_meta(self, monkeypatch):
+    def test_an_envelope_without_meta_loads_with_an_empty_meta(self, monkeypatch):
         monkeypatch.setenv("STATE_BUCKET", "b")
         monkeypatch.setenv("S3_PREFIX", "omnisummary/digest_state")
-        legacy_list = json.dumps(
-            [{"item_id": "v1", "source_type": "youtube", "title": "T", "url": "https://y/v1"}]
-        ).encode()
-        with _patched_s3(_s3_client_returning(legacy_list)):
-            parked = load_items_from_s3("youtube_items.json", max_age_hours=36, timeout=30)
-        assert [i.item_id for i in parked.items] == ["v1"]
-        assert parked.meta == {}
-
         stamped_no_meta = json.dumps(
             {
                 "generated_at": datetime.now(UTC).isoformat(),

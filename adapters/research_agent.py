@@ -15,8 +15,9 @@ from adapters import research_tools
 from adapters.aws import available_boto_profile
 from adapters.bedrock import LANGUAGE_MODEL_INFO, BedrockCrossRegionModelHelper, BedrockLanguageModelFactory
 from adapters.research_tools import RESEARCH_TOOLS
+from application.prompts import KOREAN_STYLE_RULES
 from domain.renderers import footer_overhead, research_post_budget
-from shared import KOREAN_STYLE_RULES, Config, logger
+from shared import Config, logger
 
 
 def research_run_limits(config: Config) -> Limits:

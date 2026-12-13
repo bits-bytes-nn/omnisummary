@@ -211,7 +211,7 @@ X와 YouTube 자막은 데이터센터 IP를 막으므로 다이제스트 직전
 # crontab, 그 컴퓨터의 시간대 기준: 19:00 KST 다이제스트 30분 전
 30 18 * * * AWS_PROFILE=<profile> /path/to/omnisummary/scripts/sync_all_to_s3.sh >> /path/to/omnisummary/logs/sync.log 2>&1
 # 투자판(07:30 KST 실행)
-0 7 * * * OMNISUMMARY_EDITION=invest AWS_PROFILE=<profile> /path/to/omnisummary/scripts/sync_all_to_s3.sh >> /path/to/omnisummary/logs/sync.log 2>&1
+30 6 * * * OMNISUMMARY_EDITION=invest AWS_PROFILE=<profile> /path/to/omnisummary/scripts/sync_all_to_s3.sh >> /path/to/omnisummary/logs/sync.log 2>&1
 ```
 
 적재 파일이 `park_max_age_hours`(12시간)보다 오래되면 `STALE`을 보고하므로, cron이 멈춰도 정상처럼 보이지 않는다.

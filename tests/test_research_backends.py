@@ -241,8 +241,9 @@ class TestWebResearchSources:
             time_range="week",
             include_domains=["x.com"],
             stage="research-search",
+            failures=sources.failures,
         )
-        papers.assert_awaited_once_with("p", agent_config=agent)
+        papers.assert_awaited_once_with("p", agent_config=agent, failures=sources.failures)
         page.assert_awaited_once_with("https://a", cap=agent.research_content_cap_chars)
         image.assert_awaited_once_with(
             "https://b", timeout=agent.og_image_timeout_sec, max_bytes=agent.og_image_max_bytes

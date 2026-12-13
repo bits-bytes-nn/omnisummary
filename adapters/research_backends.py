@@ -3,9 +3,10 @@ from __future__ import annotations
 import asyncio
 import json
 import math
+import os
 import re
 import time
-from collections import defaultdict
+from collections import Counter, defaultdict
 from datetime import UTC, datetime, timedelta, timezone, tzinfo
 from urllib.parse import urljoin, urlsplit
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
@@ -24,6 +25,8 @@ from shared.config import AgentConfig
 from shared.constants import BROWSER_USER_AGENT
 
 OPENALEX_WORKS_URL = "https://api.openalex.org/works"
+# An optional OpenAlex key, read from the environment only (the local .env; the Lambdas carry none yet).
+OPENALEX_KEY_ENV = "OPENALEX_API_KEY"
 
 
 def tavily_client() -> AsyncTavilyClient | None:
@@ -85,7 +88,10 @@ async def tavily_search(
     time_range: str | None = None,
     include_domains: list[str] | None = None,
     stage: str = "research-search",
+    failures: Counter[str] | None = None,
 ) -> str:
+    """Formatted results, one "URL:" line each. A failed search answers a message and, with `failures`, is
+    counted there as "Tavily <error type>"."""
     client = tavily_client()
     if not client:
         return "TAVILY_API_KEY not configured."
@@ -111,6 +117,8 @@ async def tavily_search(
         return _format_search_results(results, agent.search_content_preview_chars)
     except Exception as e:
         logger.warning("Tavily search failed: %s", e)
+        if failures is not None:
+            failures[f"Tavily {type(e).__name__}"] += 1
         # The exception text is logged, not returned: it can carry the request URL, which the agent
         # would then be allowed to cite.
         return f"Search failed ({type(e).__name__})."
@@ -315,9 +323,11 @@ def _openalex_abstract(inverted: dict[str, list[int]] | None) -> str:
     return " ".join(word for _, word in words)
 
 
-async def paper_search(query: str, *, agent_config: AgentConfig) -> str:
-    """Scholarly works from OpenAlex (keyless, natural-language search). It replaced Semantic Scholar,
-    whose keyless API answered 429 to every call from this machine, so papers never reached a report."""
+async def paper_search(query: str, *, agent_config: AgentConfig, failures: Counter[str] | None = None) -> str:
+    """Scholarly works from OpenAlex (natural-language search). It replaced Semantic Scholar, whose keyless API
+    answered 429 to every call from this machine, so papers never reached a report. Keyless calls share a small
+    daily budget per IP and answer 429 past it; OPENALEX_API_KEY, when set, is sent as `api_key`. A failed
+    search answers a message and, with `failures`, is counted there as "OpenAlex <status or error type>"."""
     params: dict[str, str | int] = {
         "search": query,
         # A work without an abstract gives the agent a title and nothing to judge it by.
@@ -325,12 +335,18 @@ async def paper_search(query: str, *, agent_config: AgentConfig) -> str:
         "per-page": agent_config.search_result_limit,
         "select": "id,doi,title,publication_date,authorships,cited_by_count,primary_location,abstract_inverted_index",
     }
+    if api_key := os.environ.get(OPENALEX_KEY_ENV, "").strip():
+        params["api_key"] = api_key
     async with httpx.AsyncClient(timeout=agent_config.search_request_timeout) as client:
 
         async def _fetch() -> httpx.Response:
             resp = await client.get(OPENALEX_WORKS_URL, params=params)
             if resp.status_code == 429 or resp.status_code >= 500:
-                resp.raise_for_status()
+                # Its own message: raise_for_status() writes the request URL, and with it any api_key, into the
+                # error text the retry logs.
+                raise httpx.HTTPStatusError(
+                    f"OpenAlex answered {resp.status_code}", request=resp.request, response=resp
+                )
             return resp
 
         try:
@@ -342,11 +358,17 @@ async def paper_search(query: str, *, agent_config: AgentConfig) -> str:
                 description="OpenAlex paper search",
             )
         except httpx.HTTPError as e:
-            logger.warning("OpenAlex paper search failed: %s", e)
+            # The status or the error type only: the error text carries the request URL, and with it the key.
+            status = str(e.response.status_code) if isinstance(e, httpx.HTTPStatusError) else type(e).__name__
+            logger.warning("OpenAlex paper search failed (%s)", status)
+            if failures is not None:
+                failures[f"OpenAlex {status}"] += 1
             return f"Search failed: paper search unavailable ({type(e).__name__})."
 
         if response.status_code != 200:
             logger.warning("OpenAlex returned status %d", response.status_code)
+            if failures is not None:
+                failures[f"OpenAlex {response.status_code}"] += 1
             return f"Search failed: paper search returned status {response.status_code}."
         try:
             works = response.json().get("results", [])
@@ -384,6 +406,9 @@ class WebResearchSources:
         self.exclude_domains = config.collectors.web_search.exclude_domains
         # The stage Tavily credits are logged under: the digest's evidence searches are not research spend.
         self.usage_stage = usage_stage
+        # Failed searches since this instance was made, by "<backend> <status>": a search that fails answers
+        # text like a search that found nothing, so without the count the caller cannot tell the two apart.
+        self.failures: Counter[str] = Counter()
 
     async def web_search(
         self,
@@ -401,10 +426,11 @@ class WebResearchSources:
             time_range=time_range,
             include_domains=include_domains,
             stage=self.usage_stage,
+            failures=self.failures,
         )
 
     async def paper_search(self, query: str) -> str:
-        return await paper_search(query, agent_config=self.agent)
+        return await paper_search(query, agent_config=self.agent, failures=self.failures)
 
     async def read_page(self, url: str) -> str:
         if await access_controlled([url]):

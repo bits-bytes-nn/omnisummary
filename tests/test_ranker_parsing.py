@@ -27,13 +27,13 @@ class TestRankingsToItems:
         assert result[1].reasoning == "Moderate"
 
     def test_omitted_items_are_silently_absent(self):
-        # The root cause _rank_batch's coverage reconciliation exists for: a response that simply
-        # omits items is valid, so those candidates vanish unless the caller reconciles.
+        # A response that simply omits items is valid, so those candidates vanish unless the caller
+        # counts them (_rank_batch logs them and rank() reports them as lost).
         assert [r.item.item_id for r in _convert([{"item": 1, "score": 0.9}])] == ["item_1"]
 
     def test_repeated_item_collapsed_to_the_first_entry(self):
         # A repeat used to make len(ranked) == len(items) even though item_3 was never scored, so
-        # the coverage reconciliation saw 1.0 and the editor got the same story twice.
+        # the loss was invisible and the editor got the same story twice.
         result = _convert(
             [
                 {"item": 1, "score": 0.9, "reasoning": "first"},
@@ -45,7 +45,7 @@ class TestRankingsToItems:
         assert result[0].reasoning == "first"
 
     def test_a_zero_based_answer_is_discarded_whole(self):
-        # Zero-based shifts every score onto the item before; the re-ask scores the batch again.
+        # Zero-based shifts every score onto the item before; the batch then scores its halves.
         assert _convert([{"item": 0, "score": 0.9}, {"item": 1, "score": 0.5}, {"item": 2, "score": 0.1}]) == []
 
     @pytest.mark.parametrize("bad", [-1, 4, 99])

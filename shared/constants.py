@@ -32,6 +32,10 @@ DOMAIN_TO_SOURCE: dict[str, SourceType] = {
     "twitter.com": SourceType.X,
 }
 
+# Platform hosts (after domain.aggregator.normalize_url): their pages are the platform's, not a publisher's
+# that could be paid or bot-checked, so the per-page access check skips them (docs/design.md, 수집 원칙).
+PLATFORM_HOSTS: frozenset[str] = frozenset({"x.com", "reddit.com", "youtube.com"})
+
 # User-Agent for every server-side fetch of a third-party page or feed. ONE definition: several
 # hosts (Reddit's public .rss above all) answer a bare library UA with 403/429, and the feed fetch
 # and the OG-image fetch used to carry their own literal — which drifted.

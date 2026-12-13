@@ -160,36 +160,12 @@ jobs:
       # Runs on the loaded image regardless of how much of the build was cached, so layer caching
       # cannot skip this check. --network none + no credentials: importing a handler must be pure,
       # so an import-time AWS call or HTTP fetch fails here instead of at cold start.
-      - name: Import-check digest image
-        run: >
-          docker run --rm --network none --entrypoint python omnisummary-digest:ci -c
-          "import entrypoints.digest_handler, entrypoints.visual_handler,
-          entrypoints.threads_refresh_handler, entrypoints.comment_reply_handler;
-          print('digest image imports OK')"
-      # Importing the handlers never loads a config, so green CI did not imply a DEPLOYABLE image:
-      # config/config.yaml is gitignored and the Dockerfile COPYs config/, so the image CI validates
-      # resolved to bare code defaults — empty source lists, region us-east-1 — and started up
-      # happily. Loading the config here fails the BUILD instead, on a missing COPY, a config the
-      # image cannot validate, or a Config.load() that has nothing to fall back to.
-      #
-      # trend_searches, NOT rss.feeds: the AI template ships no live source lists (the investing
-      # template does carry real feeds), but both carry the trend searches, and their code default
-      # is empty. So this is non-vacuous on a clean checkout and
-      # still fails the moment the image resolves to bare defaults. The remaining gap — proving the
-      # image carries the OPERATOR's feeds — cannot be closed while config.yaml is untracked.
-      - name: Config-check digest image
-        run: >
-          docker run --rm --network none --entrypoint python omnisummary-digest:ci -c
-          "from shared import Config; c = Config.load();
-          assert c.collectors.web_search.trend_searches, 'the image resolved to bare code defaults';
-          assert __import__('pathlib').Path(c.pipeline.visual_character_reference).is_file(), 'persona sheet missing';
-          print('digest image config loads OK:', c.aws.region, c.pipeline.digest_model.value)"
+      - name: Import- and config-check digest image
+        run: docker run --rm --network none --entrypoint python omnisummary-digest:ci -m entrypoints.image_check
       - name: Config-check the investing edition in the image
         run: >
-          docker run --rm --network none -e OMNISUMMARY_EDITION=invest --entrypoint python omnisummary-digest:ci -c
-          "from shared import Config; c = Config.load();
-          assert c.edition == 'invest' and c.pipeline.threads_footer and c.pipeline.domain_rules, 'investing edition config';
-          print('investing edition config loads OK:', c.aws.digest_cron_hour, c.aws.digest_cron_minute)"
+          docker run --rm --network none -e OMNISUMMARY_EDITION=invest --entrypoint python omnisummary-digest:ci
+          -m entrypoints.image_check
 
   security:
     name: Dependency & secret scan

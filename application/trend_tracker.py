@@ -100,7 +100,7 @@ class TrendTracker:
         )
         return TrendMemory(trends=recovered), lost
 
-    def get_trends_context(self, today: date | None = None) -> str:
+    def get_trends_context(self, today: date) -> str:
         """The DIGEST-facing trend context: the highest-momentum visible trends, each with its latest note.
 
         Capped at trend_max_active_trends. The CLASSIFIER's view
@@ -109,9 +109,8 @@ class TrendTracker:
 
         Only evidence dated BEFORE today counts: on a same-day re-run the first run's stories are
         already in trends.json, and showing them as "recent days" fed today's news back in as history."""
-        # The run's digest date (KST) is the single clock, matching the KST-stamped evidence;
-        # date.today() would be UTC and off by a day at the 19:00-KST boundary.
-        today = today or date.today()
+        # The run's digest date (KST) is the single clock, matching the KST-stamped evidence: required,
+        # because a date.today() default is UTC and off by a day at the 19:00-KST boundary.
         cutoff = today.isoformat()
         visible = []
         for t in self._load_memory().trends:

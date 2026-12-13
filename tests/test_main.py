@@ -60,7 +60,7 @@ async def test_no_digest_exits_nonzero():
             with patch.object(main, "resolve_digest_window", return_value=window):
                 collect = AsyncMock(return_value=([MagicMock()], MagicMock()))
                 with patch.object(main, "run_collectors_with_health", new=collect):
-                    with patch.object(main, "run_pipeline", new=AsyncMock(return_value=None)):
+                    with patch.object(main.bootstrap, "digest_run", new=AsyncMock(return_value=None)):
                         assert await main.main() == 1
 
 
@@ -77,7 +77,7 @@ async def test_a_local_run_stores_the_digest_before_posting_it_inline():
                 collect = AsyncMock(return_value=([MagicMock()], MagicMock()))
                 with patch.object(main, "run_collectors_with_health", new=collect):
                     with patch.object(
-                        main, "run_pipeline", new=AsyncMock(return_value=PipelineRun([], [MagicMock()], digest))
+                        main.bootstrap, "digest_run", new=AsyncMock(return_value=PipelineRun([], [MagicMock()], digest))
                     ):
                         with patch.object(main, "persist_digest", side_effect=lambda *a: order.append("persist")):
                             publish = AsyncMock(side_effect=lambda *a, **k: order.append("publish"))
@@ -100,8 +100,8 @@ async def test_an_incomplete_local_post_exits_nonzero():
                     collect = AsyncMock(return_value=([MagicMock()], MagicMock()))
                     with patch.object(main, "run_collectors_with_health", new=collect):
                         with patch.object(
-                            main,
-                            "run_pipeline",
+                            main.bootstrap,
+                            "digest_run",
                             new=AsyncMock(return_value=PipelineRun([], [MagicMock()], MagicMock())),
                         ):
                             with patch.object(main, "persist_digest"), patch.object(main, "publish_inline", new=failed):
@@ -118,12 +118,14 @@ async def test_a_dry_run_stores_and_posts_nothing():
                 collect = AsyncMock(return_value=([MagicMock()], MagicMock()))
                 with patch.object(main, "run_collectors_with_health", new=collect):
                     with patch.object(
-                        main, "run_pipeline", new=AsyncMock(return_value=PipelineRun([], [MagicMock()], MagicMock()))
+                        main.bootstrap,
+                        "digest_run",
+                        new=AsyncMock(return_value=PipelineRun([], [MagicMock()], MagicMock())),
                     ):
                         with patch.object(main, "persist_digest") as persist:
                             with patch.object(main, "publish_inline", new=AsyncMock()) as publish:
                                 assert await main.main() == 0
-                        assert main.run_pipeline.await_args.kwargs["dry_run"] is True
+                        assert main.bootstrap.digest_run.await_args.kwargs["dry_run"] is True
     persist.assert_not_called()
     publish.assert_not_awaited()
 
@@ -140,7 +142,7 @@ async def test_a_pin_that_could_not_be_fetched_writes_and_posts_nothing():
                     collect = AsyncMock(return_value=([MagicMock()], MagicMock()))
                     with patch.object(main, "run_collectors_with_health", new=collect):
                         with patch("adapters.collectors.web_search.fetch_pinned_items", new=AsyncMock(return_value=[])):
-                            with patch.object(main, "run_pipeline", new=AsyncMock()) as pipeline:
+                            with patch.object(main.bootstrap, "digest_run", new=AsyncMock()) as pipeline:
                                 assert await main.main() == 1
     pipeline.assert_not_awaited()
 
@@ -160,6 +162,6 @@ async def test_a_pin_fetched_under_its_canonical_url_is_not_reported_missing(mon
                         with patch(
                             "adapters.collectors.web_search.fetch_pinned_items", new=AsyncMock(return_value=[fetched])
                         ):
-                            with patch.object(main, "run_pipeline", new=AsyncMock(side_effect=SystemExit(7))):
+                            with patch.object(main.bootstrap, "digest_run", new=AsyncMock(side_effect=SystemExit(7))):
                                 with pytest.raises(SystemExit):
                                     await main.main()

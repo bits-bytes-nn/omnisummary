@@ -35,8 +35,9 @@ class TestMaybeAlert:
         sns.publish.assert_called_once()
         kwargs = sns.publish.call_args.kwargs
         assert kwargs["TopicArn"] == "arn:aws:sns:::topic"
-        # Unified project alarm format: "[omnisummary] Source Health — ALERT".
-        assert kwargs["Subject"] == "[omnisummary] Source Health — ALERT"
+        # Unified project alarm format, with the affected sources in the subject: a new failure arrived under
+        # the same subject as the daily Reddit 404 and went unread for six days.
+        assert kwargs["Subject"] == "[omnisummary] Source Health (reddit) — ALERT"
         assert "reddit" in kwargs["Message"]
         assert "[FAILED] reddit" in kwargs["Message"]
 
@@ -49,7 +50,7 @@ class TestMaybeAlert:
         sns = MagicMock()
         with patch("entrypoints.digest_handler.boto3.client", return_value=sns):
             digest_handler._maybe_alert(_report_with_failure())
-        assert sns.publish.call_args.kwargs["Subject"] == "[omnisummary/prod] Source Health — ALERT"
+        assert sns.publish.call_args.kwargs["Subject"] == "[omnisummary/prod] Source Health (reddit) — ALERT"
 
     def test_message_carries_the_correlation_id(self, monkeypatch):
         # The id is set on every invocation but appeared in no alert, so an operator could not get

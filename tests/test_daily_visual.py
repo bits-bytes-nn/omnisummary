@@ -59,8 +59,6 @@ class TestTheArtDirectorInstruction:
         assert "GUARDRAILS:" in instruction
         assert "Recognisable depictions of real people are fine" in instruction
         assert "ethnically-coded human" in instruction
-        maker.config.pipeline.visual_guardrails = ""
-        assert "GUARDRAILS:" not in maker._build_instruction(VisualPlan.model_validate({"instruction": "x"}))
 
 
 class TestRecentComics:
@@ -438,11 +436,11 @@ class TestDailyVisualMaker:
             maker.threads.post_thread = AsyncMock(return_value=ThreadsDelivery(2, 2))
             th = maker.threads.post_thread
             await maker.run(_items(), content, today=date(2026, 6, 10), deadline=deadline)
-        from adapters.threads import THREADS_INDEXING_BUDGET_SEC, THREADS_PUBLISH_RESERVE_SEC
+        from adapters.threads import THREADS_PUBLISH_BUDGET_SEC
 
         assert th.await_args.kwargs["deadline"] == deadline
         # The image work must finish early enough to leave the Threads publish its full budget.
-        assert gen.await_args.kwargs["deadline"] == deadline - THREADS_INDEXING_BUDGET_SEC - THREADS_PUBLISH_RESERVE_SEC
+        assert gen.await_args.kwargs["deadline"] == deadline - THREADS_PUBLISH_BUDGET_SEC
 
     @pytest.mark.asyncio
     async def test_a_hung_editor_past_the_deadline_still_posts_the_text(self):
@@ -452,7 +450,7 @@ class TestDailyVisualMaker:
         import time
         from datetime import date
 
-        from adapters.threads import THREADS_INDEXING_BUDGET_SEC, THREADS_PUBLISH_RESERVE_SEC
+        from adapters.threads import THREADS_PUBLISH_BUDGET_SEC
         from domain.models import DigestContent, DigestItem
 
         maker = _maker()
@@ -462,7 +460,7 @@ class TestDailyVisualMaker:
         async def _hang(*_a, **_k):
             await asyncio.sleep(60)
 
-        deadline = time.monotonic() + THREADS_INDEXING_BUDGET_SEC + THREADS_PUBLISH_RESERVE_SEC + 0.05
+        deadline = time.monotonic() + THREADS_PUBLISH_BUDGET_SEC + 0.05
         with patch.object(maker, "_write_synopsis", new=_hang):
             maker.threads.post_thread = AsyncMock(return_value=ThreadsDelivery(2, 2))
             th = maker.threads.post_thread

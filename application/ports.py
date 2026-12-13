@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import json
 from abc import ABC, abstractmethod
+from collections import Counter
 from collections.abc import Sequence
 from contextlib import AbstractAsyncContextManager
 from datetime import date, datetime, timedelta
@@ -198,8 +199,8 @@ class ThreadsComments(Protocol):
 
 
 class ThreadsPublisher(Protocol):
-    # Seconds a post set may still need once its image is ready (the root's indexing wait plus the
-    # reply chain's reserve), so a caller under a deadline stops the image work in time.
+    # Seconds a post set may still need once its image is ready (the root and the reply chain), so a caller
+    # under a deadline stops the image work in time.
     publish_budget_sec: float
     # Seconds one reply's publish may take at worst (its full retry ladder).
     reply_publish_reserve_sec: float
@@ -245,6 +246,9 @@ class ContentSource(Protocol):
 
 class ResearchSources(Protocol):
     """What the research agent reads. Each search answers formatted text, one "URL:" line per result."""
+
+    # Failed searches so far, by "<backend> <status>" (counts only): a failure answers text like an empty search.
+    failures: Counter[str]
 
     async def web_search(
         self,

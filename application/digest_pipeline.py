@@ -235,9 +235,11 @@ async def run_pipeline(
         logger.error("Trend update failed (non-fatal; today's digest still ships)", exc_info=True)
 
     try:
-        # Every scored item's score and origin, not just the pool: enough to replay a change to the slots,
-        # the caps or the threshold on a past day without re-ranking. A changed prompt, criteria or model
-        # still needs the ranking re-run (the items' text is not kept).
+        # Every scored item's score and origin, not just the pool, with its same-story group, the paid-check
+        # verdict and whether it took a seat: enough to replay a change to the slots, the caps or the threshold
+        # on a past day without re-ranking. A changed prompt, criteria or model still needs the ranking re-run
+        # (the items' text is not kept).
+        pooled = {r.item.url for r in ranked_items}
         state_store.write_json(
             f"{SCORED_ITEMS_PREFIX}{digest_date.isoformat()}.json",
             [
@@ -248,6 +250,11 @@ async def run_pipeline(
                     "origin": resolve_origin_key(r.item),
                     "score": r.score,
                     "reasoning": r.reasoning,
+                    # None with grouped=True: a story no other candidate told; with grouped=False: not grouped.
+                    "story": ranker.story_of.get(r.item.item_id),
+                    "grouped": ranker.grouped,
+                    "paid": r.item.url in ranker.paid_urls,
+                    "in_pool": r.item.url in pooled,
                 }
                 for r in ranker.scored
             ],

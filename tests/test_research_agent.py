@@ -251,10 +251,9 @@ class TestVoiceInjection:
         # The same KOREAN_STYLE_RULES block must back BOTH the research prompt and the digest
         # language rules, so the two features can't drift on register / colon-ban / translationese.
         from adapters.research_agent import SYSTEM_PROMPT_TEMPLATE
-        from shared import KOREAN_STYLE_RULES, Config
+        from application.prompts import DIGEST_LANGUAGE_RULES, KOREAN_STYLE_RULES
 
-        cfg = Config.load()
-        assert KOREAN_STYLE_RULES in cfg.pipeline.digest_language_rules
+        assert KOREAN_STYLE_RULES in DIGEST_LANGUAGE_RULES
         assert "{korean_style_rules}" in SYSTEM_PROMPT_TEMPLATE
 
 

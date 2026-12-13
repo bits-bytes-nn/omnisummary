@@ -4,8 +4,9 @@ OpenAI or AWS whatever it does."""
 
 from __future__ import annotations
 
+from collections import Counter
 from contextlib import asynccontextmanager
-from unittest.mock import AsyncMock, MagicMock
+from unittest.mock import AsyncMock, MagicMock, create_autospec
 
 from adapters.threads import ThreadsGateway
 from application.ports import StateStore
@@ -37,7 +38,11 @@ class FakeThreads:
     reply_publish_reserve_sec = ThreadsGateway.reply_publish_reserve_sec
 
     def __init__(self, outcome: ThreadsDelivery | None = None, *, side_effect=None, session=None) -> None:
-        self.post_thread = AsyncMock(return_value=outcome or ThreadsDelivery(2, 2), side_effect=side_effect)
+        # Specced on the port: a bare AsyncMock accepted any arguments, so a caller passing a renamed or
+        # missing keyword still passed every test.
+        self.post_thread = create_autospec(ThreadsGateway, instance=True).post_thread
+        self.post_thread.return_value = outcome or ThreadsDelivery(2, 2)
+        self.post_thread.side_effect = side_effect
         self.session = session or FakeComments()
 
     @asynccontextmanager
@@ -72,6 +77,7 @@ class FakeSources:
     """ResearchSources answering canned text; each method is an AsyncMock to assert on."""
 
     def __init__(self, *, search: str = "", papers: str = "", page: str = "", image=None, quote: str = "") -> None:
+        self.failures: Counter[str] = Counter()
         self.web_search = AsyncMock(return_value=search)
         self.market_quote = AsyncMock(return_value=quote)
         self.analyst_ratings = AsyncMock(return_value=quote)
@@ -96,10 +102,23 @@ def StructuredLambda(runnable):  # noqa: N802 - reads as the wrapper it stands i
     from langchain_core.output_parsers import JsonOutputParser, PydanticOutputParser
     from pydantic import BaseModel
 
-    def structured(schema, **kwargs):
-        if isinstance(schema, type) and issubclass(schema, BaseModel):
-            return runnable | PydanticOutputParser(pydantic_object=schema)
-        return runnable | JsonOutputParser()
+    def structured(schema, include_raw=False, **kwargs):
+        from langchain_core.exceptions import OutputParserException
+        from langchain_core.runnables import RunnableLambda
+
+        is_model = isinstance(schema, type) and issubclass(schema, BaseModel)
+        parser = PydanticOutputParser(pydantic_object=schema) if is_model else JsonOutputParser()
+        if not include_raw:
+            return runnable | parser
+
+        def with_raw(message):
+            # langchain's include_raw shape: the parse failure is returned, not raised.
+            try:
+                return {"raw": message, "parsed": parser.invoke(message), "parsing_error": None}
+            except OutputParserException as e:
+                return {"raw": message, "parsed": None, "parsing_error": e}
+
+        return runnable | RunnableLambda(with_raw)
 
     runnable.with_structured_output = structured
     return runnable

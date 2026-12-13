@@ -81,7 +81,7 @@ async def test_nothing_above_min_score():
     assert pool == [] and not ranker.health.degraded and ranker.health.items_scored == 5
 
 
-async def test_unparseable_batch_of_one_item_fails_after_one_reask():
+async def test_unparseable_batch_of_one_item_fails_without_a_reask():
     ranker, models = _ranker(_cfg(), {"ranking": prose})
     try:
         await ranker.rank([_item(0)], select_count=12)
@@ -89,7 +89,7 @@ async def test_unparseable_batch_of_one_item_fails_after_one_reask():
         assert "ranking batches failed" in str(e)
     else:
         raise AssertionError("expected the single-batch failure to raise")
-    assert models.calls["ranking"] == 2
+    assert models.calls["ranking"] == 1
 
 
 async def test_split_batch_that_loses_one_half_reads_degraded():
@@ -112,7 +112,7 @@ async def test_split_batch_that_loses_one_half_reads_degraded():
 
 async def test_split_half_that_merely_omits_one_item_marks_the_run_degraded():
     """A split half that omitted ONE item is DEGRADED (alerts), while an unsplit batch that omits the same
-    item after its coverage re-ask is not: inconsistent alerting for the same loss."""
+    item is not: inconsistent alerting for the same loss."""
     items = [_item(k) for k in range(40)]
     calls = {"n": 0}
 
@@ -190,3 +190,24 @@ async def test_best_copy_at_origin_cap_slot_pass_skips_the_story_entirely():
     assert "i1" in ids
     # Documented trade-off (quality-first), recorded here: the x slot goes unfilled for that story.
     assert ("i3" in ids) or ("i2" in ids)
+
+
+async def test_a_quiet_day_with_seats_to_spare_still_groups_copies_of_one_story():
+    """11-22: one AP story on two NPR stations took two of six seats because grouping ran only when the
+    candidates outnumbered the pool's seats."""
+    items = [_item(k) for k in range(7)]
+    groups = {"same_story": [[1, 2]]}
+    ranker, models = _ranker(_cfg(top_n=5), {"ranking": score_by_title({}, 0.8), "story-groups": lambda _t: groups})
+    pool = await ranker.rank(items, select_count=12)
+    assert models.calls["story-groups"] == 1
+    assert len(pool) == 6
+
+
+async def test_the_ranker_says_whether_the_grouping_ran():
+    """A stored item with no story number is ambiguous unless the day says whether grouping ran."""
+    ranker, _ = _ranker(_cfg(top_n=5), {"ranking": score_by_title({}, 0.8), "story-groups": lambda _t: {}})
+    await ranker.rank([_item(k) for k in range(7)], select_count=12)
+    assert ranker.grouped is True
+    quiet, _ = _ranker(_cfg(top_n=5), {"ranking": score_by_title({}, 0.8)})
+    await quiet.rank([_item(k) for k in range(3)], select_count=12)
+    assert quiet.grouped is False

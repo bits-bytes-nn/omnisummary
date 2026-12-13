@@ -33,6 +33,9 @@ YOUTUBE_API_BASE = "https://www.googleapis.com/youtube/v3"
 # Canonical YouTube channel ID: "UC" + 22 base64url chars. The uploads playlist is the
 # same ID with the "UC" prefix swapped to "UU", so a valid UC id is required.
 _CHANNEL_ID_PATTERN = re.compile(r'"channelId":"(UC[a-zA-Z0-9_-]{22})"')
+# Metadata flag on an item whose text is the video's transcript rather than its description.
+TRANSCRIPT_FLAG = "transcript"
+
 # Extract the @handle from a channel URL (e.g. https://www.youtube.com/@AndrejKarpathy).
 # Handles may be non-Latin (@김단테), written raw or percent-encoded.
 _HANDLE_PATTERN = re.compile(r"/@([^/?#\s]+)")
@@ -310,6 +313,7 @@ class YouTubeCollector(BaseCollector):
                 transcript = await self._fetch_transcript(video_id)
                 if transcript:
                     item.text = transcript
+                    item.metadata = {**item.metadata, TRANSCRIPT_FLAG: True}
                 logger.info("Collected YouTube video: '%s'", item.title)
                 items.append(item)
 
@@ -361,6 +365,7 @@ class YouTubeCollector(BaseCollector):
             transcript = await self._fetch_transcript(item.item_id)
             if transcript:
                 item.text = transcript
+                item.metadata = {**item.metadata, TRANSCRIPT_FLAG: True}
             logger.info("Collected YouTube video: '%s'", item.title)
             items.append(item)
 

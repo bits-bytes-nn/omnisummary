@@ -29,35 +29,6 @@ class _StrictModel(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
 
-# Korean prose conventions shared by EVERY Korean-output surface (daily digest + deep research).
-# Kept in one place so the two features can't drift apart on register, anti-
-# translationese, or the colon-enumeration ban. Composed into digest_language_rules and the
-# research agent's <language> block.
-KOREAN_PROSE_RULES: str = (
-    "- Write it in Korean first, not English thought put into Korean words. A Korean sentence has a "
-    "concrete subject that does something: the company, the person, the model, with a verb. "
-    "Machine-written Korean instead makes abstract nouns the actors ('관심이 성능에서 청구서로 옮겨 간다', "
-    "'승부는 소유권에서 갈린다', '~가 변수가 된다', '~의 비용을 정한다') and ends on a maxim; say the plain "
-    "thing a Korean reporter would say out loud. Drop redundant pronouns (그것은/이것은), passive voice "
-    "and '~에 대해/~에 의해/~을 통해'.\n"
-    "- Say what IS, directly. Do not build a sentence on the 'A가 아니라 B' / 'A보다 B' contrast "
-    "unless someone actually claimed A; it is the most worn formula in machine-written commentary.\n"
-    "- Do NOT glue two complete sentences together with punctuation Korean does not use that way. "
-    "Not with a colon to introduce an enumeration ('핵심은 세 가지다: ...'), and not with a comma "
-    "after a finished predicate ('성립한다, 그 순간이 오지 않으면 ...' / '시대다, 토큰이 곧 ...'). "
-    "Once a clause ends in a final verb form the sentence is over: put a period and start a new "
-    "one ('핵심은 세 가지다. 첫째는 ...'), or restructure so the first clause connects properly. "
-    "A comma is fine INSIDE one sentence. "
-    "Keep colons out of mid-prose entirely."
-)
-# The columnist register of the digest and the research report. Kept out of KOREAN_PROSE_RULES
-# because a comment reply talks TO a person, where the '~다' column voice reads as a lecture.
-KOREAN_STYLE_RULES: str = (
-    KOREAN_PROSE_RULES + "\n- Use the plain declarative '~다' columnist register consistently (e.g. '~했다', '~이다'); "
-    "NEVER the honorific '~입니다/~습니다'. Do not mix the two registers."
-)
-
-
 class BaseCollectorConfig(_StrictModel):
     enabled: bool = True
     # Must reach back to the PREVIOUS run (floor 48 - run's local hour, checked by
@@ -256,25 +227,6 @@ class PipelineConfig(_StrictModel):
     # leaves evidence_remark_chars of each post for it. Measured 2026-11-21 (docs/decisions.md).
     evidence_remarks: bool = False
     evidence_remark_chars: int = Field(default=80, ge=0)
-    # Korean editorial rules + translation glossary, injected into the digest prompt's *Language*
-    # block so the glossary can be tuned without editing the prompt. NOT a language switch: the
-    # digest prompt states the Korean requirement itself, so overriding this alone cannot move the digest to another language.
-    # Korean-only is the intended product.
-    digest_language_rules: str = (
-        "- Write in Korean (95%+); English ONLY for proper nouns and untranslatable technical terms. "
-        "Use ONE form per proper noun: company, product, model and person names keep their official "
-        "Latin-script form (Anthropic, OpenAI, SoftBank, Simon Willison) even when the source "
-        "transliterates them; a term not in the glossary below stays in Latin script. Make the particle after it agree with that "
-        "written form (OpenAI는, GPT-5가).\n"
-        "- Translate terms that have established Korean equivalents: architecture → 아키텍처, "
-        "benchmark → 벤치마크, inference → 추론, training → 학습, deployment → 배포, "
-        "weight → 가중치, parameter → 파라미터, token → 토큰, open-source → 오픈소스, "
-        "pipeline → 파이프라인, optimization → 최적화, compression → 압축, memory → 메모리.\n"
-        "- General words MUST be Korean: practitioner → 실무자, implication → 시사점, "
-        "release → 출시/공개, breakthrough → 돌파구, approach → 접근법, ecosystem → 생태계.\n"
-        "- If the original item title is in English, translate it to Korean for the display text.\n"
-        + KOREAN_STYLE_RULES
-    )
     # Audience/domain the ranking and digest prompts target. Configurable so the pipeline can
     # be reused across domains without forking the prompts.
     # The field this edition covers, as the prompts name it ("AI/ML", "investing (...)").
@@ -291,6 +243,13 @@ class PipelineConfig(_StrictModel):
     implication_label: str = ""
     ranking_audience_description: str = "a daily digest aimed at practicing ML engineers"
     digest_audience_description: str = "Korean readers who follow AI news, engineers and curious non-specialists alike"
+    # What a story's body covers, continuing "explain this story the way you would to a smart friend outside
+    # the field". An edition knob: the investing wording (two or three figures said in words) won 18:4 both
+    # orders and the same wording lost 9:13 for AI (docs/decisions.md 2026-12-13).
+    digest_body_guidance: str = (
+        ", using the room its PROSE BUDGET leaves: the context they need (who this is, what problem it is about), "
+        "what happened, and why it matters."
+    )
     # Editorial voice for the digest lead/implications: a recurring narrator persona (a singularity-
     # believing, science-geek/sci-fi technologist) written in a dry Gruber register — opinionated,
     # evidence-obsessed, watching who captures AI's upside; critiques ideas/decisions, never a
@@ -446,41 +405,6 @@ class PipelineConfig(_StrictModel):
     visual_audience_description: str = "a daily AI news digest read by engineers and curious non-specialists alike"
     # The language of every line rendered INSIDE the image.
     visual_on_image_language: str = "short, natural Korean"
-    # Style/humor guidance injected into the visual synopsis prompt. Configurable so the
-    # visual pipeline's tone can be retuned (or reused for non-AI domains) without forking.
-    visual_synopsis_style_guidance: str = (
-        "Multi-panel: the same characters, outfits and art style in every panel; each panel "
-        "follows from the previous so the sequence reads in order without explanation, and every speech bubble's "
-        "tail points at the character who says it."
-    )
-    # Default aesthetic injected into the image-generation prompt. Configurable so the visual
-    # pipeline's look can be retuned (or reused for non-AI domains) without editing the prompt.
-    # The physical half is what rendered comics got wrong (a robot seated on a ledge above the desks,
-    # a sign hanging in mid-air, a hand that does not hold its prop), so it is stated as a concrete
-    # rule set rather than "correct perspective".
-    visual_synopsis_style_aesthetic: str = (
-        "a clean, modern, polished Korean webtoon style with confident linework, soft cel shading and a "
-        "harmonious palette. Physically plausible staging in every panel: one eye level and floor "
-        "plane, every person and object resting on a surface or held in a hand that actually grips it, "
-        "sizes consistent with distance, no floating signs or props, no impossible stacking, nothing "
-        "passing through anything else, natural anatomy with five-fingered hands, and a drawn face with "
-        "eyes and an expression on every person, background figures included"
-    )
-    # Appended to every art-director instruction. Real people may be drawn (editorial-cartoon
-    # practice), but a company or country is never an ethnically-coded human. Empty disables it.
-    visual_guardrails: str = (
-        "Recognisable depictions of real people are fine. Do NOT, however, personify a company or "
-        "a country as an ethnically-coded human; use the real people involved, or the company's "
-        "logo or product instead."
-    )
-    # Appended to the instruction when the image model's moderation blocks the first render,
-    # to soften tone before a single retry. Configurable so ops can retune the safe-for-work
-    # guidance without editing code.
-    visual_moderation_softening_instruction: str = (
-        "IMPORTANT: keep it clearly safe-for-work and good-natured. "
-        "Keep the real people, drawn as friendly caricatures in neutral, everyday actions; "
-        "nothing violent, sexual or humiliating, and nothing that could read as defamatory."
-    )
     # Recurring mascot = the visual embodiment of the digest's narrator persona (the singularity-
     # believing science-geek technologist). He appears only when the editor sets use_character.
     # Identity rides on a FEW signature cues (hair cowlick, retro glasses, two-tone cardigan),
@@ -491,18 +415,6 @@ class PipelineConfig(_StrictModel):
     # image model with every render that features the narrator so he looks the same every day. A path
     # relative to the project root; the Dockerfile copies assets/.
     visual_character_reference: str = "assets/persona.jpg"
-    # Kept deliberately LEAN: an over-specified sheet (fixed outfit down to the socks, a repeated
-    # "glasses pushed up on the forehead" gag) made every render converge on the same overfit image.
-    # We fix only a small identity core and explicitly invite daily variation; framing favors a
-    # waist-up shot because full-body figures are where gpt-image proportions/hands break most.
-    visual_character_sheet: str = (
-        "A recurring Korean man in his late 20s — a cute, earnest tech nerd, the narrator made "
-        "visible. Keep him recognizable by just a FEW identity cues, drawn naturally: messy black "
-        "hair with an upward cowlick; chunky rounded retro glasses worn normally ON HIS EYES; and a "
-        "two-tone color-blocked knit cardigan (mustard + sage green) over a plain tee. Warm, bright, "
-        "charming — never a dark-room hacker. Prefer a waist-up or medium shot so "
-        "his face carries the moment; a full figure only when the composition needs it."
-    )
 
     @model_validator(mode="after")
     def _a_primary_quota_names_its_sources(self) -> "PipelineConfig":

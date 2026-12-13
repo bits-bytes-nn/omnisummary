@@ -68,7 +68,7 @@ class TestRun:
                 new=AsyncMock(return_value=([], health)),
             ):
                 with patch("entrypoints.digest_handler._maybe_alert") as alert:
-                    with patch("entrypoints.digest_handler.run_pipeline", new=AsyncMock()) as pipeline:
+                    with patch("entrypoints.digest_handler.bootstrap.digest_run", new=AsyncMock()) as pipeline:
                         await digest_handler._run()
         alert.assert_called_once_with(health, config.collectors.alert_on_empty)
         pipeline.assert_not_called()
@@ -98,7 +98,7 @@ class TestRun:
                 new=AsyncMock(return_value=(items, health)),
             ):
                 with patch("entrypoints.digest_handler._maybe_alert"):
-                    with patch("entrypoints.digest_handler.run_pipeline", new=AsyncMock(return_value=result)):
+                    with patch("entrypoints.digest_handler.bootstrap.digest_run", new=AsyncMock(return_value=result)):
                         with patch("entrypoints.digest_handler.persist_digest") as persist:
                             with patch("entrypoints.digest_handler._trigger_visual") as trigger:
                                 with patch(
@@ -130,7 +130,7 @@ class TestRun:
                 new=AsyncMock(return_value=(items, health)),
             ):
                 with patch("entrypoints.digest_handler._maybe_alert"):
-                    with patch("entrypoints.digest_handler.run_pipeline", new=AsyncMock(return_value=result)):
+                    with patch("entrypoints.digest_handler.bootstrap.digest_run", new=AsyncMock(return_value=result)):
                         with patch("entrypoints.digest_handler.persist_digest"):
                             with patch("entrypoints.digest_handler._trigger_visual"):
                                 with patch("entrypoints.digest_handler._emit_digest_items_metric") as emit:
@@ -150,7 +150,7 @@ class TestRun:
                 new=AsyncMock(return_value=(items, health)),
             ):
                 with patch("entrypoints.digest_handler._maybe_alert"):
-                    with patch("entrypoints.digest_handler.run_pipeline", new=AsyncMock(return_value=result)):
+                    with patch("entrypoints.digest_handler.bootstrap.digest_run", new=AsyncMock(return_value=result)):
                         with patch("entrypoints.digest_handler.persist_digest"):
                             with patch("entrypoints.digest_handler._trigger_visual"):
                                 with patch("entrypoints.digest_handler._emit_digest_items_metric") as emit:
@@ -171,7 +171,7 @@ class TestRun:
                 new=AsyncMock(return_value=(items, health)),
             ):
                 with patch("entrypoints.digest_handler._maybe_alert"):
-                    with patch("entrypoints.digest_handler.run_pipeline", new=AsyncMock(return_value=result)):
+                    with patch("entrypoints.digest_handler.bootstrap.digest_run", new=AsyncMock(return_value=result)):
                         with patch(
                             "entrypoints.digest_handler.persist_digest",
                             side_effect=RuntimeError("memory full"),

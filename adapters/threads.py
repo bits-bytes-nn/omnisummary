@@ -27,19 +27,18 @@ THREADS_API_BASE = "https://graph.threads.net/v1.0"
 # reads FINISHED answers code 24 for that container. Longest wait for FINISHED before publishing anyway.
 THREADS_MEDIA_PROCESS_WAIT_SEC = 30
 THREADS_CONTAINER_POLL_SEC = 3
-# One digest's shared window for retrying a reply's code 24; a caller's deadline only shortens it.
-THREADS_INDEXING_BUDGET_SEC = 270
 # Retry cap on a reply's transient container-processing 400/429/5xx. A genuine content rejection burns
 # these attempts too, but is logged with its body.
 THREADS_REPLY_RETRY_ATTEMPTS = 3
 THREADS_REPLY_RETRY_BACKOFF_SEC = 10
-# Seconds the publish path still needs AFTER the indexing wait: one reply's full retry ladder, each
-# attempt waiting for its container. Derived from the constants above — never a second hand-written
-# number that could drift from them — and used only to shorten the indexing budget when the caller
-# supplied a deadline that cannot cover the full 270s.
+# Seconds one reply may take at worst: its full retry ladder, each attempt waiting for its container.
+# Derived from the constants above, never a second hand-written number that could drift from them.
 THREADS_PUBLISH_RESERVE_SEC = THREADS_REPLY_RETRY_ATTEMPTS * (
     THREADS_MEDIA_PROCESS_WAIT_SEC + THREADS_REPLY_RETRY_BACKOFF_SEC
 )
+# Seconds a digest's post set may still need once its image is ready, so the image work stops in time. The
+# value the image deadline has run on since 11-06; the longest visual run in 30 days took 229 s of 900.
+THREADS_PUBLISH_BUDGET_SEC = 390
 # How long the hosted-image presigned URL stays valid — must outlast the
 # create-container + media-processing window with margin.
 THREADS_IMAGE_URL_TTL_SEC = 900
@@ -78,16 +77,12 @@ async def _publish_container(client: httpx.AsyncClient, user_id: str, token: str
     return resp.json()["id"]
 
 
-async def _await_container(
-    client: httpx.AsyncClient, token: str, creation_id: str, wait_until: float | None = None
-) -> None:
+async def _await_container(client: httpx.AsyncClient, token: str, creation_id: str) -> None:
     """Until the container's status (GET /{container-id}?fields=status) leaves IN_PROGRESS, at most
-    THREADS_MEDIA_PROCESS_WAIT_SEC and never past `wait_until`. A container not visible yet answers 400;
+    THREADS_MEDIA_PROCESS_WAIT_SEC. A container not visible yet answers 400;
     that is IN_PROGRESS too. The check only times the publish: when it cannot be read at all, the publish
     goes ahead as it used to."""
     deadline = time.monotonic() + THREADS_MEDIA_PROCESS_WAIT_SEC
-    if wait_until is not None:
-        deadline = min(deadline, wait_until)
     while True:
         try:
             resp = await client.get(
@@ -114,7 +109,6 @@ async def _publish_post(
     image_alt: str = "",
     topic_tag: str = "",
     reply_to_id: str = "",
-    wait_until: float | None = None,
 ) -> str:
     params: dict[str, Any] = {"media_type": "IMAGE" if image_url else "TEXT"}
     if text:
@@ -128,7 +122,7 @@ async def _publish_post(
     if reply_to_id:
         params["reply_to_id"] = reply_to_id
     creation_id = await _create_container(client, user_id, token, **params)
-    await _await_container(client, token, creation_id, wait_until)
+    await _await_container(client, token, creation_id)
     return await _publish_container(client, user_id, token, creation_id)
 
 
@@ -177,55 +171,33 @@ def error_detail(exc: httpx.HTTPStatusError) -> str:
         return "<no response body>"
 
 
-def _indexing_budget_sec(deadline: float | None) -> float:
-    """How long this run may wait for the image root to index.
-
-    THREADS_INDEXING_BUDGET_SEC unless the caller handed over a hard deadline that cannot cover it:
-    then wait for whatever is left minus the publish reserve, so a root that never indexes can't eat
-    the time the reply chain still needs. The budget is NEVER shortened while the remaining time
-    allows the full 270s — too little indexing patience is what dropped stories in the first place.
-    A None deadline (local runs, research reports) keeps the fixed budget, exactly as before."""
-    if deadline is None:
-        return float(THREADS_INDEXING_BUDGET_SEC)
-    left = deadline - time.monotonic() - THREADS_PUBLISH_RESERVE_SEC
-    return max(0.0, min(float(THREADS_INDEXING_BUDGET_SEC), left))
-
-
 async def _publish_reply_with_retry(
-    client: httpx.AsyncClient, user_id: str, token: str, text: str, reply_to_id: str, *, indexing_deadline: float = 0.0
+    client: httpx.AsyncClient, user_id: str, token: str, text: str, reply_to_id: str, *, deadline: float | None = None
 ) -> str:
-    """Publish one reply. A code-24 'media not found' (the container not visible yet) keeps retrying
-    until the SHARED indexing deadline;
-    other transient 400/429/5xx errors cap at THREADS_REPLY_RETRY_ATTEMPTS, and a non-transient error
-    (e.g. auth) raises immediately. The response body is logged on each retry."""
+    """Publish one reply. A transient 400/429/5xx (code 24 'media not found' included: the container is not
+    visible yet) is retried up to THREADS_REPLY_RETRY_ATTEMPTS times; a non-transient error (e.g. auth)
+    raises immediately. The response body is logged on each retry. With a `deadline` (monotonic), a retry
+    that would not finish before it is not started, as for the root.
+
+    No longer a separate code-24 window: since each container is waited on until FINISHED (11-06), code 24
+    on a reply did not recur (1 reply retry in 61 runs, a 500), so it shares the attempt cap."""
     attempt = 0
     while True:
         attempt += 1
         try:
-            # Past a digest's indexing deadline a reply no longer waits for its container: five replies
-            # each waiting 30 s past it could run the visual Lambda past its timeout.
-            wait_until = indexing_deadline if indexing_deadline > 0 else None
-            return await _publish_post(
-                client, user_id, token, text=text, reply_to_id=reply_to_id, wait_until=wait_until
-            )
+            return await _publish_post(client, user_id, token, text=text, reply_to_id=reply_to_id)
         except httpx.HTTPStatusError as e:
-            # code 24 rides the shared deadline; other transient errors keep the attempt cap.
-            budget_left = indexing_deadline - time.monotonic()
-            keep_for_indexing = is_media_not_found(e) and budget_left > THREADS_REPLY_RETRY_BACKOFF_SEC
             # A 5xx from the publish step may come back for a reply that went live, and a retry
             # creates a new container: the same story would post twice. A 4xx there is retried, which
             # has never doubled a reply (docs/decisions.md, rules from incidents).
-            maybe_live = publish_may_be_live(e)
-            # Past a digest's indexing deadline a further code 24 retry only pushes the chain past the
-            # Lambda's time.
-            indexing_over = indexing_deadline > 0 and is_media_not_found(e) and not keep_for_indexing
-            capped = (
-                maybe_live
-                or indexing_over
+            attempt_cost = THREADS_REPLY_RETRY_BACKOFF_SEC + THREADS_MEDIA_PROCESS_WAIT_SEC
+            out_of_time = deadline is not None and deadline - time.monotonic() <= attempt_cost
+            if (
+                publish_may_be_live(e)
                 or not is_transient_reply_error(e)
                 or attempt >= THREADS_REPLY_RETRY_ATTEMPTS
-            )
-            if maybe_live or (capped and not keep_for_indexing):
+                or out_of_time
+            ):
                 raise
             logger.info(
                 "Reply attempt %d failed (%s), retrying: %s",
@@ -358,8 +330,7 @@ async def post_to_threads(
     caller.
 
     `deadline` is an optional monotonic timestamp bounding this call (the visual Lambda's remaining
-    time); it only ever SHORTENS the root-indexing wait and stops a root retry that would eat the reply
-    chain's reserve; None behaves exactly as before.
+    time); it stops a root retry that would eat the reply chain's reserve; None never stops one.
 
     Returns a ThreadsDelivery (posted, expected) count — NOT a bool, so a partial reply chain is
     distinguishable from a complete post. Branch on `.published`, never on the value itself."""
@@ -398,10 +369,6 @@ async def post_to_threads(
                 deadline=deadline,
             )
             logger.info("Posted Threads root '%s'", root_id)
-            # An image root needs time to become addressable as a reply target, so every reply
-            # carries this deadline and retries its own create-container against it (code 24 names the
-            # reply's own container, so polling the root cannot gate this delay).
-            indexing_deadline = time.monotonic() + _indexing_budget_sec(deadline)
             # All replies hang off the ROOT (a flat thread), not off each other — otherwise
             # they nest as reply-of-reply and only the first shows under the root. Each reply is
             # best-effort: a single failure must not abandon the rest, so the digest never posts a
@@ -410,9 +377,7 @@ async def post_to_threads(
             detached: list[str] = []
             for i, post in enumerate(posts, start=1):
                 try:
-                    reply_id = await _publish_reply_with_retry(
-                        client, user_id, token, post, root_id, indexing_deadline=indexing_deadline
-                    )
+                    reply_id = await _publish_reply_with_retry(client, user_id, token, post, root_id, deadline=deadline)
                     if await _landed_detached(client, token, reply_id):
                         # A reply retried after code 24 can publish as a standalone post while Meta answers success.
                         logger.error(
@@ -540,7 +505,7 @@ class ThreadsGateway:
     """The account on Threads: posts a thread, hosting its image on the state bucket, and opens comment
     sessions. Credentials are read per call, so a token the refresh Lambda rotated is picked up."""
 
-    publish_budget_sec = float(THREADS_INDEXING_BUDGET_SEC + THREADS_PUBLISH_RESERVE_SEC)
+    publish_budget_sec = float(THREADS_PUBLISH_BUDGET_SEC)
     reply_publish_reserve_sec = float(THREADS_PUBLISH_RESERVE_SEC)
 
     def __init__(self, config: Config) -> None:

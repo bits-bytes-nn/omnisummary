@@ -14,7 +14,7 @@
 | 18:30 | X와 YouTube 자막을 모아 S3에 올린다 | 로컬 cron(`scripts/sync_all_to_s3.sh`) |
 | 19:00 | 수집, 랭킹, 다이제스트 작성, 스냅샷 저장 | digest Lambda |
 | 19:0x | 만화를 그리고 Threads에 첫 글과 답글 5개를 올린다 | visual Lambda |
-| 07:00 | 투자판의 X와 YouTube 자막을 모아 S3(`omnisummary/invest/`)에 올린다 | 로컬 cron(`OMNISUMMARY_EDITION=invest scripts/sync_all_to_s3.sh`) |
+| 06:30 | 투자판의 X와 YouTube 자막을 모아 S3(`omnisummary/invest/`)에 올린다 | 로컬 cron(`OMNISUMMARY_EDITION=invest scripts/sync_all_to_s3.sh`) |
 | 07:30 | 투자판: 수집, 랭킹, 다이제스트 작성, 스냅샷 저장, 만화와 게시 | invest-digest, invest-visual Lambda |
 | 매시간 | 최근 일주일 게시물의 새 댓글에 답한다(켜 두었을 때) | comment-replies Lambda |
 | 매주 | Threads 토큰을 갱신해 SSM에 쓴다 | threads-refresh Lambda |
@@ -28,8 +28,8 @@ uv run python recall_cli.py digest 2026-10-28 # 특정 날짜
 OMNISUMMARY_EDITION=invest uv run python recall_cli.py digest   # 투자판
 ```
 
-투자판 게시는 `config/invest.yaml`의 `pipeline.enable_threads_post`로 켠다. 처음 며칠은 꺼 두고 저장된 다이제스트를 위
-명령으로 읽은 뒤 켠다. 켜고 나서는 이미지를 다시 빌드하고 배포해야 반영된다. 투자판 알림 제목에는 `dev/invest`가 붙고, 재게시
+투자판 게시는 `config/invest.yaml`의 `pipeline.enable_threads_post`로 켜고 끈다(11-01부터 켜져 있다). 새 판을 처음 켤 때는
+며칠 꺼 두고 저장된 다이제스트를 위 명령으로 읽은 뒤 켠다. 바꾼 뒤에는 이미지를 다시 빌드하고 배포해야 반영된다. 투자판 알림 제목에는 `dev/invest`가 붙고, 재게시
 명령은 `omnisummary-dev-invest-visual`을 가리킨다.
 
 켠 뒤 확인한다.
@@ -60,9 +60,9 @@ aws logs filter-log-events --profile research --region ap-northeast-2 --log-grou
 
 | 상태 | 뜻 | 할 일 |
 |------|----|-------|
-| `FAILED` | 소스가 아예 실패했다 | 보고서의 오류를 본다. 같은 소스가 이틀 연속 실패하면 일시적인 장애가 아니다(11월의 15건이 모두 그랬다: Reddit RSS 404, Tavily 한도). 원인이 바깥에 있으면 그것을 고치고, 소스가 사라졌으면 끌지 운영자가 정한다 |
+| `FAILED` | 소스가 아예 실패했다 | 보고서의 오류를 본다. 같은 소스가 이틀 연속 실패하면 일시적인 장애가 아니다(11-13~12-12의 50건이 모두 그랬다: Reddit RSS 404, Tavily 한도). 알림 제목에 실패한 소스 이름이 붙으니, 매일 오는 소스 말고 새 이름이 보이면 바로 본다. 원인이 바깥에 있으면 그것을 고치고, 소스가 사라졌으면 끌지 운영자가 정한다 |
 | `FAILED` + `pay-as-you-go limit` | Tavily 종량제 한도에 걸려 웹 검색, RSS 본문 보강, 근거 시사점 검색이 모두 멈췄다 | Tavily 대시보드에서 한도를 올린다. 로컬 평가와 운영이 같은 키와 한도를 쓰므로(운영자 결정, 11-24), 평가를 많이 돌린 날에는 다음 실행 전에 남은 한도를 본다. OpenAI 지출 한도도 같다 |
-| `STALE` | X나 YouTube 적재 파일이 12시간보다 오래됐다(그날 18:30 동기화, 투자판은 07:00 동기화가 실패했거나 돌지 않았다). 그 동기화의 일부 실패도 상세에 함께 적힌다 | Mac이 그 시각에 깨어 있었는지(잠든 사이의 cron은 실행되지 않는다), Docker Desktop과 `rsshub` 컨테이너가 떠 있었는지, cron 로그(`logs/sync.log`)를 본다. 하루 건너뛴 것은 다음 정상 동기화가 다시 읽어 와 복구된다(이틀 연속이면 앞날은 잃는다) |
+| `STALE` | X나 YouTube 적재 파일이 12시간보다 오래됐다(그날 18:30 동기화, 투자판은 06:30 동기화가 실패했거나 돌지 않았다). 그 동기화의 일부 실패도 상세에 함께 적힌다 | Mac이 그 시각에 깨어 있었는지(잠든 사이의 cron은 실행되지 않는다), Docker Desktop과 `rsshub` 컨테이너가 떠 있었는지, cron 로그(`logs/sync.log`)를 본다. 하루 건너뛴 것은 다음 정상 동기화가 다시 읽어 와 복구된다(이틀 연속이면 앞날은 잃는다) |
 | `DEGRADED` | 입력의 일부만 응답했다 | 보고서의 상세를 본다. X라면 쿠키 만료가 흔한 원인이다. README의 'RSSHub로 X 읽기' 절에 따라 쿠키를 새로 받아 컨테이너를 다시 만들고, 아래 'X 쿠키를 갱신한 뒤'로 확인한다 |
 | `EMPTY` | 꼭 있어야 하는 소스가 0건이다 | 피드 주소나 API 키를 확인한다 |
 
@@ -87,8 +87,9 @@ tail -1 digest_state/last_park_sync_rsshub.txt   # 정상 동기화로 기록된
 
 ### Ranking Health
 
-랭킹 배치 하나가 재시도까지 실패해 후보 일부가 빠진 채 다이제스트가 나갔다는 뜻이다. 게시물 자체는 정상이다. 같은
-경고가 며칠 이어지면 Bedrock 스로틀이나 권한을 본다.
+랭킹 배치 하나가 재시도까지 실패해 후보 일부가 빠진 채 다이제스트가 나갔다는 뜻이다. 게시물 자체는 정상이다. 30일 동안의
+3건은 모두 모델 응답이 스키마 밖이었던 경우였고, 할 일은 없다. 다이제스트 로그의 `returned no valid rankings (stop reason …)`가
+원인(`refusal`, `max_tokens` 등)을 남긴다. 같은 경고가 며칠 이어지거나 원인이 스로틀·권한이면 Bedrock을 본다.
 
 
 ### Grounding
@@ -124,7 +125,8 @@ tail -1 digest_state/last_park_sync_rsshub.txt   # 정상 동기화로 기록된
 | `EmptyDigestAlarm` / `InvestEmptyDigestAlarm` | 하루 동안 게시할 기사가 0건이었거나 다이제스트가 돌지 않았다 | 해당 판의 digest Lambda 로그(`omnisummary-dev-digest` / `omnisummary-dev-invest-digest`)를 본다 |
 | `AsyncDLQAlarm` | 실패한 digest·visual 실행이 DLQ에 쌓였다 | 아래 "그날을 다시 올리기"를 따른다 |
 
-댓글 답글은 `config/config.yaml`의 `pipeline.enable_comment_replies`로 켜고 끈다(Lambda는 두 판의 댓글을 함께 답하고 이 파일만 읽는다). 꺼 두면 Lambda는 매시간 돌지만 바로 끝난다. 오래 꺼 둔 뒤 다시 켜면 최근 `comment_reply_lookback_days`(기본 7일)의 답하지 않은 댓글에 오래된 것부터 시간당 `comment_reply_max_per_run`개씩 답한다. 밀린 댓글에 답하지 않으려면 `comment_reply_lookback_days: 1`로 켜고 7일이 지난 뒤 되돌린다. 일찍 되돌리면 그동안 건너뛴 댓글에 그때 답한다. 켜기 전에 `scripts/sample_comment_replies.py`로 답할 댓글을 미리 본다.
+댓글 답글은 `config/config.yaml`의 `pipeline.enable_comment_replies`로 켜고 끈다(Lambda는 두 판의 댓글을 함께 답하고 이 파일만 읽는다). 꺼 두면 Lambda는 매시간 돌지만 바로 끝난다. 오래 꺼 둔 뒤 다시 켜면 최근 `comment_reply_lookback_days`(기본 7일)의 답하지 않은 댓글에 오래된 것부터 시간당 `comment_reply_max_per_run`개씩 답한다. 밀린 댓글에 답하지 않으려면 `comment_reply_lookback_days: 1`로 켜고 7일이 지난 뒤 되돌린다. 일찍 되돌리면 그동안 건너뛴 댓글에 그때 답한다. 켜기 전에 `scripts/sample_comment_replies.py`로 답할 댓글을 미리 본다. 설정은 이미지에 들어가므로 바꿀 때마다
+`scripts/release.sh`로 배포해야 반영된다. 그래서 `lookback_days: 1`로 켰다가 되돌리면 배포가 두 번이다.
 
 댓글 답글이 실패하면 `CommentReplyErrorsAlarm`이 울린다. 일시적일 수 있는 게시 실패와 검증·파싱 실패는 세 번까지만 다시
 시도하고, 게시 요청이 오류로 끝나 실제로 올라갔는지 알 수 없는 답글(게시 단계 5xx나 타임아웃)은 다시 시도하지 않는다.
@@ -180,7 +182,7 @@ aws sqs delete-message --profile research --region ap-northeast-2 --queue-url "$
 ## 배포
 
 `scripts/release.sh`는 origin/main에 올라가 CI를 통과한 HEAD만 배포한다. 이미지를 빌드한 뒤 올리기 전에 CI의 docker 작업과 같은
-가져오기·설정 검사를 그 이미지로 다시 돌린다(`config/invest.yaml`이 있으면 투자판도). CI가 보는 이미지에는 운영자 설정이 없기
+가져오기·설정 검사(`python -m entrypoints.image_check`)를 그 이미지로 다시 돌린다(`config/<판>.yaml`이 있는 판마다). CI가 보는 이미지에는 운영자 설정이 없기
 때문이다. CDK 배포는 승인을 묻지 않는다(`--require-approval never`, 운영자가 TTY 없는 셸에서 배포한다). 배포가 끝나면 스테이지의 이미지 Lambda가 모두 방금 올린
 digest로 돌고(`ResolvedImageUri`), `State`가 `Active`, `LastUpdateStatus`가 `Successful`인지 읽기만 해서 확인하고, 하나라도 다르면
 실패로 끝난다.
@@ -215,7 +217,7 @@ ARG로 지정한 이미지를 갱신하지 않으므로, ECR 스캔(`aws ecr des
 | 비밀값이 모두 들어 있는지 | `uv run python scripts/put_secrets.py --verify` |
 | X 수집기가 살아 있는지 | `curl -s http://localhost:1200/twitter/user/<설정의 X 계정> \| head` |
 | 최근 정상 동기화 시각(시작, 업로드) | `cat digest_state/last_park_sync_rsshub.txt digest_state/last_park_sync_youtube.txt`(투자판은 `digest_state/invest/`) |
-| 동기화 로그 | `tail -50 logs/sync.log`(cron이 그 경로에 쓸 때) |
+| 동기화 로그 | `tail -50 logs/sync.log`(README의 crontab이 쓰는 경로) |
 | 추적 중인 트렌드 | `uv run python recall_cli.py trends` |
 | 지금 답할 댓글 초안(게시하지 않는다, Bedrock 비용이 든다) | `uv run python scripts/sample_comment_replies.py` |
 | 저장된 날의 만화 계획(그리지 않는다, Bedrock 비용이 든다) | `uv run python scripts/sample_visual_brief.py 2026-10-28 /tmp/vis` |
@@ -225,6 +227,11 @@ ARG로 지정한 이미지를 갱신하지 않으므로, ECR 스캔(`aws ecr des
 ```
 filter @message like /Evidence rewrote|Evidence queries failed|Evidence implications failed|Evidence step timed out|Background evidence/
 ```
+
+근거 시사점의 논문 검색(OpenAlex)은 키 없이 IP당 하루 공용 예산을 나눠 쓰고, 넘으면 429를 답한다. 검색이 실패하면 다이제스트 로그에
+`Evidence searches failed: OpenAlex 429 x5`처럼 백엔드와 상태가 남는다. 무료 키(이메일 확인)를 받으면 로컬은 `.env`의 `OPENALEX_API_KEY`로
+바로 쓴다. Lambda에 쓰려면 SSM 비밀값 파라미터를 하나 더 만들어야 하는데, 스택 템플릿이 바뀐다. 그때 `SSM_SECRET_ENV_VARS`에 넣고 백엔드가 `resolve_secret`으로 읽게 바꾼 코드와
+함께 배포하고 `scripts/put_secrets.py`로 값을 넣는다.
 
 근거 시사점(`pipeline.evidence_remarks`)을 끄려면 `config/config.yaml`이나 `config/invest.yaml`에서 `false`로 바꾸고
 `scripts/release.sh`로 배포한다. 설정이 이미지에 들어가므로 배포 전에는 반영되지 않는다. 끄면 에디터 예산의 유보(80자)도 함께

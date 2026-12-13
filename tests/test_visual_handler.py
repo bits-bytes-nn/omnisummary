@@ -82,9 +82,11 @@ class TestRequestedDate:
     def test_missing_and_malformed_fall_back_to_today(self):
         from datetime import datetime
 
-        today = datetime.now(self.tz).date()
-        assert visual_handler._requested_date({}, self.tz) == (today, False)
-        assert visual_handler._requested_date({"digest_date": "not-a-date"}, self.tz) == (today, False)
+        # Read around the calls: a run straddling midnight KST saw two different "todays".
+        before = datetime.now(self.tz).date()
+        results = [visual_handler._requested_date(event, self.tz) for event in ({}, {"digest_date": "not-a-date"})]
+        days = {before, datetime.now(self.tz).date()}
+        assert all(day in days and named is False for day, named in results)
 
 
 class TestVisualRun:
@@ -358,8 +360,18 @@ class TestThreadsOutcomeAlert:
         client.assert_not_called()
 
 
-def test_the_replay_command_names_the_profile():
-    assert "--profile <profile> " in visual_handler._replay_command(date(2026, 11, 7), force=True)
+def test_the_replay_command_names_the_operators_profile_so_it_pastes():
+    # A "<profile>" placeholder read as a shell redirect, so the pasted command failed.
+    command = visual_handler._replay_command(date(2026, 11, 7), force=True, profile="research")
+    assert "--profile research " in command and "<profile>" not in command
+    assert "--profile" not in visual_handler._replay_command(date(2026, 11, 7), force=True)
+
+
+def test_the_alert_carries_the_configured_profile(monkeypatch):
+    monkeypatch.setenv("ALERT_SNS_TOPIC_ARN", "arn:aws:sns:ap-northeast-2:1:alerts")
+    with patch("adapters.alerts.boto3.client") as client:
+        visual_handler._maybe_alert_threads_outcome(ThreadsDelivery(0, 6), date(2026, 8, 18), profile="research")
+    assert "--profile research " in client.return_value.publish.call_args.kwargs["Message"]
 
 
 @pytest.mark.asyncio

@@ -121,6 +121,37 @@ class TestGroundingCheck:
         # The original ships, and says it shipped unchecked.
         assert result.lead == "원본 다이제스트." and skipped
 
+    @pytest.mark.asyncio
+    async def test_sources_carry_the_publisher_and_author(self):
+        """A credit the post's own source line carries (a reporter, the account behind a post) is supported:
+        without it in the sources, grounding stripped correct names."""
+        seen: list[str] = []
+
+        def capture(messages):
+            seen.append(str(messages))
+            return AIMessage(content=json.dumps({"violations": [], "corrected_digest": ""}))
+
+        config = PipelineConfig()
+        factory = MagicMock()
+        factory.get_model.return_value = RunnableLambda(capture)
+        gen = DigestGenerator(config, factory)
+        item = CollectedItem(
+            item_id="a",
+            source_type=SourceType.RSS,
+            title="T",
+            url="u",
+            text="body",
+            author="Nick Timiraos",
+            metadata={"feed_title": "WSJ"},
+        )
+        x_item = CollectedItem(
+            item_id="b", source_type=SourceType.X, title="X", url="x", text="t", author="NickTimiraos"
+        )
+        await gen._verify_grounding(_content(), [item, x_item])
+        assert "Nick Timiraos" in seen[0]
+        assert "Source: @NickTimiraos" in seen[0]
+        assert "@NickTimiraos · NickTimiraos" not in seen[0]
+
 
 class TestParseContent:
     def test_parses_items_with_raw_control_chars(self):
