@@ -798,6 +798,11 @@ class TestFoundationRefsWithoutExports:
         )
         return foundation, application, research
 
+    def test_foundation_exports_nothing(self, stacks):
+        foundation, _, _ = stacks
+        outputs = Template.from_stack(foundation).to_json().get("Outputs", {})
+        assert not [name for name, output in outputs.items() if "Export" in output]
+
     def test_no_stack_imports_a_foundation_value(self, stacks):
         _, application, research = stacks
         for stack in (application, research):
