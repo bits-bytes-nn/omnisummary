@@ -152,3 +152,31 @@ def test_research_runtime_rows_are_tallied_as_research(report):
         rows, prefix=prefix, tz=ZoneInfo("Asia/Seoul"), by="function", research_prefix=research
     )
     assert usd == {("2026-12-13", "research"): 0.05}
+
+
+def test_a_day_queries_only_the_log_groups_that_existed_by_then():
+    import importlib
+
+    cost_report = importlib.import_module("scripts.cost_report")
+    created = {"/aws/lambda/p-dev-digest": 1_000, "/aws/lambda/p-dev-aws-digest": 5_000}
+    assert cost_report.groups_existing_by(created, 4_000) == ["/aws/lambda/p-dev-digest"]
+    assert sorted(cost_report.groups_existing_by(created, 6_000)) == sorted(created)
+
+
+def test_a_research_run_logs_the_usage_line_cost_report_counts(caplog):
+    import logging
+
+    from entrypoints import research_run
+
+    usage = {
+        "input_tokens": 10,
+        "cache_read_input_tokens": 5,
+        "cache_write_input_tokens": 1,
+        "output_tokens": 7,
+        "usd": 0.5,
+    }
+    with caplog.at_level(logging.INFO):
+        research_run._log_usage(usage, "anthropic.claude-opus-5-5")
+    line = next(r.getMessage() for r in caplog.records if "LLM usage" in r.getMessage())
+    assert line.startswith("LLM usage stage=research model=anthropic.claude-opus-5-5 input=16 output=7")
+    assert line.endswith("usd=0.5000")

@@ -77,6 +77,23 @@ def _usage(result: Any, model_info: LanguageModelInfo) -> dict[str, Any]:
     }
 
 
+def _log_usage(usage: dict[str, Any], model: str) -> None:
+    """The agent's spend as the same `LLM usage` line every pipeline call logs, so scripts/cost_report.py counts
+    research runs too (the Runtime logged only their Tavily credits). `input` includes cache reads and writes,
+    like the pipeline's line."""
+    usd = usage.get("usd")
+    logger.info(
+        "LLM usage stage=%s model=%s input=%d output=%d cache_read=%d cache_write=%d usd=%s",
+        ModelStage.RESEARCH.value,
+        model,
+        usage["input_tokens"] + usage["cache_read_input_tokens"] + usage["cache_write_input_tokens"],
+        usage["output_tokens"],
+        usage["cache_read_input_tokens"],
+        usage["cache_write_input_tokens"],
+        f"{usd:.4f}" if usd is not None else "unpriced",
+    )
+
+
 def _title(markdown: str) -> str:
     for line in markdown.splitlines():
         if line.strip():
@@ -175,7 +192,9 @@ def run(argv: list[str] | None = None) -> tuple[dict[str, Any], int]:
             run_error = f"{type(e).__name__}: {e}"
             markdown = delivery.report if MARKDOWN in delivery.delivered_channels else ""
         else:
-            result["usage"] = _usage(run_result, config.models.info(config.models.for_stage(ModelStage.RESEARCH)))
+            research_model = config.models.for_stage(ModelStage.RESEARCH)
+            result["usage"] = _usage(run_result, config.models.info(research_model))
+            _log_usage(result["usage"], research_model)
             sources = delivery.ports.sources if delivery.ports else None
             # Hosts that refused a read or market call, by host: the Runtime reads from a datacenter address.
             result["usage"]["refused_hosts"] = dict(sources.refused) if sources is not None else {}
