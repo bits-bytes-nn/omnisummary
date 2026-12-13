@@ -1,6 +1,9 @@
 from __future__ import annotations
 
 import asyncio
+import statistics
+from collections import Counter
+from urllib.parse import urlparse
 
 from adapters.research_backends import access_controlled, extract_pages
 from domain.models import CollectedItem
@@ -10,6 +13,7 @@ from shared.config import RSSCollectorConfig
 from .base import (
     BaseCollector,
     feed_entry_content,
+    feed_text,
     fetch_feed_with_retry,
     gather_collector_results,
     parse_feed_entries,
@@ -22,6 +26,11 @@ from .base import (
 THIN_SUMMARY_MAX_CHARS = 500
 # Metadata flag on an entry whose feed carried no <content>, only a summary.
 SUMMARY_ONLY_FLAG = "summary_only"
+# Metadata flag on an entry from a feed whose <content> is cut short as a rule (its median <content> this run is
+# under THIN_SUMMARY_MAX_CHARS; GeekNews about 310 on every entry). Judged per FEED: a full-content feed's short
+# entries are complete articles (Chosun's flashes), and checking each one's page would hit a Korean press host per
+# article (an Einfomax WAF ban came from exactly that, docs/design.md 수집 원칙).
+CUT_SHORT_FLAG = "cut_short_content"
 
 
 class RSSCollector(BaseCollector):
@@ -65,14 +74,23 @@ class RSSCollector(BaseCollector):
         <content> can be cut short too (GeekNews: about 320 characters), so the length decides, not which
         feed field the text came from. The feed text alone stays when the page reads shorter or not at all.
 
+        Only two kinds of thin entry are filled: a summary-only entry, and an entry of a feed that cuts its
+        <content> short as a rule (CUT_SHORT_FLAG, judged per feed). A short entry of a full-content feed is a
+        complete article and stays as is.
+
         A cut-short <content> is also how a newsletter feed carries a paid post's preview, so those pages go
         through the ranker's paid check (`access_controlled(refusals=False)`, the same source of truth) first
         and a page that declares itself paid is not extracted. Summary-only entries are not checked: hundreds
         a run on a few Korean press hosts, enough to trip a publisher's WAF (docs/design.md, 수집 원칙)."""
-        thin = [it for it in items if len(it.text) < THIN_SUMMARY_MAX_CHARS]
+        thin = [
+            it
+            for it in items
+            if len(it.text) < THIN_SUMMARY_MAX_CHARS
+            and (it.metadata.get(SUMMARY_ONLY_FLAG) or it.metadata.get(CUT_SHORT_FLAG))
+        ]
         if not thin:
             return items
-        cut_short = [it.url for it in thin if not it.metadata.get(SUMMARY_ONLY_FLAG)]
+        cut_short = [it.url for it in thin if it.metadata.get(CUT_SHORT_FLAG)]
         paid = await access_controlled(cut_short, refusals=False) if cut_short else set()
         to_fill = [it for it in thin if it.url not in paid]
         pages = await extract_pages(list(dict.fromkeys(it.url for it in to_fill))) if to_fill else {}
@@ -86,14 +104,16 @@ class RSSCollector(BaseCollector):
                 # ranker reads only the opening of the text.
                 item.text = f"{item.text.strip()}\n\n{page}" if item.text.strip() else page
                 filled += 1
+        checked_hosts = Counter(urlparse(url).netloc for url in cut_short)
         logger.info(
             "RSS: added the page text to %d of %d thin feed items (+%d chars; %d with a cut-short <content>, "
-            "%d of them declared paid and left as is)",
+            "%d of them declared paid and left as is; page checks per host: %s)",
             filled,
             len(thin),
             added,
             len(cut_short),
             len(paid),
+            dict(checked_hosts.most_common()) or "none",
         )
         return items
 
@@ -119,8 +139,13 @@ class RSSCollector(BaseCollector):
                 description=f"RSS feed '{feed_url}'",
                 metadata={"feed_url": feed_url, "feed_title": feed.feed.get("title", "")},
             )
-            no_content = {entry.get("link", "") for entry in feed.entries if not feed_entry_content(entry)}
+            contents = {entry.get("link", ""): feed_entry_content(entry) for entry in feed.entries}
+            # Text length, not raw HTML: the threshold is what a reader sees, and Atom <content> carries markup.
+            lengths = [len(feed_text(text)) for text in contents.values() if text]
+            cut_short_feed = bool(lengths) and statistics.median(lengths) < THIN_SUMMARY_MAX_CHARS
             for item in items:
-                if item.url in no_content:
+                if not contents.get(item.url):
                     item.metadata = {**item.metadata, SUMMARY_ONLY_FLAG: True}
+                elif cut_short_feed:
+                    item.metadata = {**item.metadata, CUT_SHORT_FLAG: True}
             return items

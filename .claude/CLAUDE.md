@@ -1,7 +1,7 @@
 # OmniSummary Development Guidelines
 
 ## Project Overview
-Proactive AI/ML daily digest: collects from 6 sources (RSS, Reddit, YouTube, X/Twitter via RSSHub, Web Search via Tavily, and for investing Naver 증권 broker research), scores them into a candidate pool, lets the editor LLM pick the strongest 5 stories, writes a Korean editorial digest, and publishes it to Threads with a Korean comic of the headline. A local deep-research CLI (`research_cli.py`, used by the OpenClaw skill at `~/Projects/agent-config/skills/omnisummary-research/SKILL.md`) researches a topic across web/papers/community and returns a persona-voiced, cited Markdown report as JSON on stdout; it publishes to Threads only with `--publish threads`. The same skill reads back past digests and trends for free with `recall_cli.py`. Slack is gone entirely.
+Proactive AI/ML digests on Threads: collectors (RSS, Reddit, YouTube, X via RSSHub, Tavily web search; Naver 증권 broker research for investing; AWS What's New for the weekly AWS edition) feed a scored candidate pool, the editor LLM picks the strongest stories and writes a Korean digest, and it is published to Threads (the daily editions with a Korean comic of the headline). A local deep-research CLI (`research_cli.py`, used by the OpenClaw skill at `~/Projects/agent-config/skills/omnisummary-research/SKILL.md`) returns a persona-voiced, cited Markdown report as JSON on stdout and publishes only with `--publish threads`; `recall_cli.py` reads back past digests and trends for free.
 
 ## Architecture
 ```
@@ -16,7 +16,7 @@ Proactive AI/ML daily digest: collects from 6 sources (RSS, Reddit, YouTube, X/T
   → AgentCore Memory (digest snapshot) → Daily Visual Lambda (async)
        → Korean comic, form picked per story (gpt-image-2.5-sunburst) + Threads root/reply chain
 [EventBridge hourly] → [Comment-reply Lambda] → answers readers' new comments (Sonnet 5.5, or declines);
-  OFF in both configs since 2026-12-01 (pipeline.enable_comment_replies), so it exits at once
+  OFF in every config since 2026-12-01 (pipeline.enable_comment_replies), so it exits at once
 
 [OpenClaw skill / terminal] → research_cli.py (local)
   → Deep Research Strands Agent, Claude Opus 5.5 (web_search, community_search, search_papers,
@@ -56,61 +56,36 @@ uv run python -m pytest tests/ -v               # Tests
 uv run lint-imports                             # Ports-and-adapters dependency direction
 uv run pre-commit install                       # once — ruff, black, file checks, uv lock --check before commit
 
-# AWS — deploy the pushed, CI-green HEAD of main: build, push (tagged with the commit), deploy pinned to the
-# digest. It refuses a dirty tree, an unpushed HEAD or a red CI run. CloudFormation does not redeploy a Lambda
-# when the image tag string is unchanged, which is why deploy.py requires DIGEST_IMAGE_REF (the script sets it;
-# FOUNDATION_ONLY=1 is only for bootstrap and a fresh account's first foundation deploy). Uses the repo-pinned
-# CDK CLI (npx cdk): a global cdk can lag aws-cdk-lib and fail with a cloud-assembly schema mismatch.
-scripts/release.sh   # account from aws.profile (not the shell's AWS_PROFILE)
-# Secrets are NOT in the template (a CFN template can't hold a SecureString). The stack creates each
-# SSM parameter holding a placeholder; write the real values right after:
-uv run python scripts/put_secrets.py    # --dry-run / --verify / --force; account from aws.profile
-# Tagged APPLICATION inference profiles make Bedrock spend attributable; the resolver prefers them and
-# falls back to the system-defined profile. Names come from config (project/stage). Once per account/stage,
-# and again after changing a stage model:
-uv run python scripts/put_inference_profiles.py   # --dry-run / --delete; account from aws.profile
-# put_secrets SKIPS parameters that are already SecureStrings: the Threads token is rotated in place by
-# the refresh Lambda, so reasserting the local .env copy would restore an expired token.
+scripts/release.sh                              # Deploy the pushed, CI-green HEAD of main (docs/operations.md §배포)
+uv run python scripts/put_secrets.py            # Write the SSM secrets after a stack creates their placeholders
+uv run python scripts/put_inference_profiles.py # Tagged Bedrock profiles for cost attribution, again after a stage model changes
 # Lockfile: regenerate with `uvx --from uv==0.6.14 uv lock` (CI and the Dockerfile pin uv 0.6.14; a newer
 # uv rewrites the lock revision and 0.6.14's `uv lock --check` then fails).
 ```
 
 ## Editions
-One codebase, several editions. `OMNISUMMARY_EDITION=invest` (research CLI: `--edition invest`) loads
-`config/invest.yaml` (gitignored, like every `config/<edition>.yaml`; `config/invest-template.yaml` tracked): the investing digest at 07:00 KST
-(22:00 UTC, 42h window), same narrator, same Threads account, its own S3 prefix (`omnisummary/invest`),
-AgentCore sessions (`digest-invest-<date>`), Lambdas (`omnisummary-dev-invest-digest`/`-visual`), EMF
-`Edition` dimension and empty-digest alarm. With no extra edition the synthesized templates are
-byte-identical to before. `pipeline.domain`, `pipeline.ranking_criteria` and `pipeline.threads_footer`
-(code-owned disclaimer, never trimmed), `pipeline.implication_label` (code-owned "내 생각: " before each
-closing remark in the Threads post, both editions; never stored) and `pipeline.countdown_*` (the lead's opening gag, paired: "AGI 등장까지 N일 남았다" to 2027-12-31 by default,
-"보편적 고소득 시대까지 N일 남았다" to 2035-11-19 for investing) are the edition's knobs; research gets `market_quote` + `analyst_ratings` and
-`search_reports` via `agent.market_quotes` / `agent.report_search_domains`. No buy/sell calls or own
-price targets (`pipeline.domain_rules`; the comment prompt declines such questions). Korean real estate is one lens of the investing edition (policy, lending, official statistics; 분양/견본주택 promotion is not news). Sources (both editions): technical access controls are never circumvented (paywall, bot check, 403/429, someone else's login wall; not via a UA swap or Tavily extraction either), while policy signals (robots.txt, ToS) are the owner's documented call: Korean press, X and Reddit are used, Telegram is not (docs/design.md, 수집 원칙). Korean broker research comes
-from `collectors.naver_research` (Naver 증권 JSON; SourceType.RESEARCH, one origin per broker): the post names the broker and
-never links the Naver page (`DigestItem.show_link`); same-stock same-day notes collapse into one consensus item. Two of the investing five are the pool's best research note or X post (`pipeline.primary_quota`), a note with its attached PDF's text (stock.pstatic.net, public; owner's call 11-07): 12-2 blind on 7 stored days. consensus.hankyung.com and nhqv.com are not collected.
-Investing posting is ON in the local `config/invest.yaml` since 2026-11-01 (the tracked template keeps it off).
-`OMNISUMMARY_EDITION=aws` (`config/aws.yaml`, `config/aws-template.yaml` tracked) is the WEEKLY AWS AI/ML edition (owner 2026-12-13):
-Fridays 13:00 KST (`aws.digest_cron_weekday: FRI`, 04:00 UTC, 180h window), text only (`pipeline.enable_comic: false`), same
-account and narrator, explanation-first. It reads only `collectors.aws_whats_new` (the What's New page's own public JSON, paged back
-to the window; `include_tags` picks AI/ML; SourceType.ANNOUNCEMENT, one origin per product). Before the editor writes,
-`pipeline.availability` (absent in the daily editions) adds AVAILABILITY FACTS to each pool candidate (application/availability.py,
-port `AvailabilityFacts`, adapter `adapters/aws_knowledge.py`): one `availability`-stage call names each announcement as AWS's lists
-name it (echoing each candidate's title; the feature's own entry and its parent service's are separate fields, and a parent's
-status is printed as the parent's), code keeps only exact catalog names and Bedrock model ids, then looks up the region's status in the public AWS Knowledge MCP
-regional catalog, the region's Bedrock ListFoundationModels/ListInferenceProfiles, and the top documentation chunks for language
-support (only pages whose title holds the product's name); a lookup that could not be read is written as such and makes
-the `availability` source DEGRADED in the Source Health alert; `bedrock:ListFoundationModels` is granted only to such an edition's
-role; the editor writes the Seoul/Korean sentence in the body from that block and grounding checks it. Evidence remarks are off,
-label "내 생각: ". (A Tavily docs search found no Seoul or Korean statement in 0 of 4 dry-run stories, 2026-12-13.) Footer: "개인이 정리한 내용이며 AWS의 공식 입장이 아닙니다." The lookback validator, the URL-ledger TTL check and the
-empty-digest alarm (period x days between runs) follow the run gap, so a weekly edition is not held to daily assumptions.
+One codebase, one config file per edition (`config/<edition>.yaml`, gitignored; `config/<edition>-template.yaml` tracked;
+`OMNISUMMARY_EDITION=<edition>` selects it; research CLI `--edition`). Each edition has its own S3 prefix, AgentCore
+sessions, digest/visual Lambdas, EMF `Edition` dimension and empty-digest alarm; all post to the same Threads account.
+Edition knobs: `pipeline.domain`, `ranking_criteria`, `domain_rules`, `threads_footer` (code-owned, never trimmed),
+`implication_label` ("내 생각: ", code-owned), `countdown_*`, `digest_body_guidance`.
+- AI/ML (`config/config.yaml`): daily 19:00 KST. Gotcha: the root post's countdown ("AGI 등장까지 N일") is code-computed.
+- Investing (`invest`): daily 07:00 KST (local sync 06:30). Broker notes come from `collectors.naver_research` and
+  the post names the broker but never links the Naver page (`DigestItem.show_link`). Gotcha: two of the five are the
+  pool's best research note or X post (`pipeline.primary_quota`, the owner's exception); no buy/sell calls or own targets.
+- AWS AI/ML (`aws`): weekly, Fridays 13:00 KST, text only (`pipeline.enable_comic: false`), from `collectors.aws_whats_new`.
+  Gotcha: `pipeline.availability` adds Seoul-Region and Korean-language facts from AWS's own lists before the editor
+  writes (application/availability.py); a Bedrock model reached only through a cross-Region profile is not "offered in Seoul".
+Sources: technical access controls are never circumvented (paywall, bot check, 403/429, someone else's login wall; not
+via a UA swap or Tavily extraction either); robots.txt/ToS are the owner's documented call: Korean press, X and Reddit
+are used, Telegram is not (docs/design.md, 수집 원칙). consensus.hankyung.com and nhqv.com are not collected.
 
 ## Project Structure
 Ports and adapters (hexagonal). Dependencies point inward only, checked in CI by `uv run lint-imports`
 (`[tool.importlinter]` in pyproject): entrypoints → adapters → application → domain → shared.
 - `entrypoints/` - `bootstrap.py` (the composition root: builds every adapter and hands it to the use cases) + the four Lambda handlers (digest, daily visual, Threads token refresh, comment replies), `invocation.py` (payload and deadline helpers), `image_check.py` (the built image's import and config check, run by CI and release.sh)
-- `adapters/` - the port implementations: `bedrock.py` (LLM factory + model registry), `aws.py` (sessions, SSM secrets), `state_store.py`, `memory.py` (AgentCore digest snapshots), `alerts.py` (SNS), `metrics.py` (EMF), `threads.py` (Threads API + `ThreadsGateway`), `openai_images.py`, `research_backends.py` (Tavily + OpenAlex + `WebResearchSources`), `og_image.py`, `collectors/` (RSS, Reddit, RSSHub, YouTube, WebSearch, NaverResearch + the S3 park loader), `research_agent.py` + `research_tools.py` (Strands; the tools only carry the spec the model reads)
-- `application/` - `ports.py` + the use cases: `digest_pipeline.py` (collect/rank/write, `persist_digest`, `publish_inline`), ranker, digest_generator, trend_tracker, daily_visual + visual_generator, digest_publisher, comment_replies, `research.py` (citation guard, fact check, delivery), `history.py` (dedup ledger, rolling logs, Threads ledger, comment-reply ledger), `evidence.py` (evidence searches), `prompts/` (the prompt classes, and `rules.py`: the Korean rules and comic text no edition sets)
+- `adapters/` - the port implementations: `bedrock.py` (LLM factory + model registry), `aws.py` (sessions, SSM secrets), `state_store.py`, `memory.py` (AgentCore digest snapshots), `alerts.py` (SNS), `metrics.py` (EMF), `threads.py` (Threads API + `ThreadsGateway`), `openai_images.py`, `research_backends.py` (Tavily + OpenAlex + `WebResearchSources`), `og_image.py`, `collectors/` (RSS, Reddit, RSSHub, YouTube, WebSearch, NaverResearch, AWSWhatsNew + the S3 park loader), `research_agent.py` + `research_tools.py` (Strands; the tools only carry the spec the model reads), `aws_knowledge.py` (AWS Knowledge MCP + Bedrock lists for availability facts)
+- `application/` - `ports.py` + the use cases: `digest_pipeline.py` (collect/rank/write, `persist_digest`, `publish_inline`), ranker, digest_generator, trend_tracker, daily_visual + visual_generator, digest_publisher, comment_replies, `research.py` (citation guard, fact check, delivery), `history.py` (dedup ledger, rolling logs, Threads ledger, comment-reply ledger), `evidence.py` (evidence searches), `availability.py` (region and language facts for an AWS-launch edition), `prompts/` (the prompt classes, and `rules.py`: the Korean rules and comic text no edition sets)
 - `domain/` - models, aggregator (URL normalization + dedup), formatting, renderers (Threads posts), digest_snapshot (`DigestSnapshot` value object)
 - `shared/` - the kernel: config, constants, models (stage names, built-in model flags and prices), logger, naming (names CDK and code share), utils (retry, LLM-JSON parsing)
 - `research_cli.py`, `recall_cli.py`, `main.py` - local CLIs; they get their adapters from `entrypoints/bootstrap.py`
@@ -137,26 +112,15 @@ Ports and adapters (hexagonal). Dependencies point inward only, checked in CI by
   Schema-shaped answers use json_schema constrained output (an answer outside the schema raises
   OutputParserException; the ranker turns that into [] so the batch is split, not re-sent). The research fact
   check is logged as `stage=research-fact-check` and is NOT in the research CLI's `usage` JSON.
-- `LanguageModelInfo` flags are verified against Converse: only Sonnet 4.6 takes `temperature`;
-  Opus 5.5 / Sonnet 5.5 reject forced tool_choice (the factory pins `("auto",)`); Opus 5.5 / Haiku 5.5
-  default effort to `medium`, so `effort="high"` is sent via `output_config` (the research agent uses
-  the same flag). Fable 5.1 is NOT registered: Bedrock rejects it under the account's default
-  data-retention mode.
-- GPT-6.1 Sol / Terra (`openai.gpt-6.1-*`) are registered on the same Converse API and IAM (`provider="openai"`):
-  effort goes as `reasoning.effort` (they reject `output_config`), the factory states `supports_tool_choice_values`,
-  and the research agent sends no Strands cache points (GPT rejects them). They lost the blind digest comparison;
-  Sonnet stays the default (docs/decisions.md).
+- Model flags (temperature, forced tool choice, effort, CountTokens, provider) are verified against Converse and live
+  in `shared/models.py` with the reasons; GPT-6.1 Sol/Terra are registered but lost the blind digest comparison
+  (docs/design.md §6, docs/decisions.md).
 - The digest LLM writes prose only and NO markup; `domain/renderers.py` emits the Threads posts. The root is the lead
   plus the other stories' titles (code-owned): the story replies get only 2-5% of the root's views.
-- Image: `gpt-image-2.5-sunburst`, quality xhigh, one render, shipped as drawn. The editor picks the form (a single
-  cartoon, a 2-6 panel strip or an illustrated explainer; 2x2 is `portrait`, a stacked strip `tall` 848x2544), casts
-  the story's real people and companies, draws ONE idea as literal scenes where the story happens, and the last frame
-  SHOWS the story's own twist. The narrator (`assets/persona.jpg`, an `images.edit` input) joins only with
-  `use_character`. The editor sees the headline article and `recent_comics.json`, never the lead. The posted brief is
-  kept at digest_state/visual_briefs/<date>.json. Each of these rules lost a blind eval when removed or changed, and so
-  did the alternatives tried (image models, correction passes, brief restructures): docs/design.md §5.6 and
-  docs/decisions.md. Do not add comic rules without `scripts/eval_harness.py` judged both orders, on images.
-- Every `get_model()` takes `stage=` and logs `LLM usage stage=... model=... input=... output=... usd=...`:
+- Image: `models.image` (`gpt-image-2.5-sunburst`), quality xhigh, one render, shipped as drawn; the comic's rules and
+  their measurements are docs/design.md §5.6. Do not add or change comic rules without `scripts/eval_harness.py`
+  judged both orders, on images, against a re-render control.
+- Every `get_model(ModelStage.X)` call logs `LLM usage stage=... model=... input=... output=... usd=...`:
   the bill is per MODEL and several stages share one. Prices live in `LanguageModelInfo.price` (global-profile
   list price); renders log `Image usage ... usd=`, Tavily `Search usage ... credits=`; in Lambda each also emits an EMF
   `LLMCostUSD`/`ImageCostUSD`/`TavilyCredits` datapoint. The research CLI reports `usage` (with `usd`) in its JSON.
@@ -166,9 +130,9 @@ Ports and adapters (hexagonal). Dependencies point inward only, checked in CI by
   lead comments on stories already written (measured overlap with the headline reply: 0.21-0.41 →
   0.03-0.21). The headline is always `items[0]`. **Do NOT reorder the requested
   keys to match `DigestContent`'s field order.**
-- The daily-visual Lambda is the ONLY digest publish path (the comment-reply Lambda only answers comments): it loads the snapshot for the date the
-  digest Lambda passed it, and both Lambdas re-raise on failure (retry_attempts=0, so a re-raise
-  cannot duplicate a post).
+- On AWS the visual Lambda is the ONLY digest publish path (the comment-reply Lambda only answers comments; a local
+  `main.py` run publishes inline): it loads the snapshot for the date the digest Lambda passed it, and both Lambdas
+  re-raise on failure (retry_attempts=0, so a re-raise cannot duplicate a post).
 - Prompt changes must SIMPLIFY or restructure AND win a blind both-order judge on stored days
   (`scripts/eval_harness.py`) — iteratively adding rules to these prompts has a documented history of
   making the output worse, and simplifications lose too (2026-11-07: the implication spec 3-9, the comic

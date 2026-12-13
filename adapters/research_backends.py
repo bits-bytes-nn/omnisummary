@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import asyncio
-import functools
 import json
 import math
 import re
@@ -25,9 +24,12 @@ from shared.config import AgentConfig
 from shared.constants import BROWSER_USER_AGENT
 
 OPENALEX_WORKS_URL = "https://api.openalex.org/works"
-# An optional OpenAlex key, read from the environment only (the local .env; the Lambdas carry none yet).
+# An optional OpenAlex key: the local .env, else its SSM SecureString on the Lambdas (scripts/put_secrets.py).
 OPENALEX_KEY_ENV = "OPENALEX_API_KEY"
 OPENALEX_SECRET = "openalex-api-key"
+# The key once read, per process. Only a found key is kept: a failed SSM read answers "", and keeping that would
+# send the rest of a warm container's searches keyless (429s).
+_openalex_key_cache: dict[str, str] = {}
 
 
 def tavily_client() -> AsyncTavilyClient | None:
@@ -324,11 +326,16 @@ def _openalex_abstract(inverted: dict[str, list[int]] | None) -> str:
     return " ".join(word for _, word in words)
 
 
-@functools.cache
-def _openalex_key() -> str:
-    """The optional OpenAlex key (env locally, SSM on the Lambdas), read once per process: a run makes several
-    paper searches and the key does not change under it."""
-    return resolve_secret(OPENALEX_KEY_ENV, OPENALEX_SECRET).strip()
+async def _openalex_key() -> str:
+    """The optional OpenAlex key (env locally, SSM on the Lambdas), read once per process when found: a run makes
+    several paper searches and the key does not change under it. The SSM read is blocking boto3, so it runs off
+    the event loop."""
+    if key := _openalex_key_cache.get(OPENALEX_SECRET):
+        return key
+    key = (await asyncio.to_thread(resolve_secret, OPENALEX_KEY_ENV, OPENALEX_SECRET)).strip()
+    if key:
+        _openalex_key_cache[OPENALEX_SECRET] = key
+    return key
 
 
 async def paper_search(query: str, *, agent_config: AgentConfig, failures: Counter[str] | None = None) -> str:
@@ -343,7 +350,7 @@ async def paper_search(query: str, *, agent_config: AgentConfig, failures: Count
         "per-page": agent_config.search_result_limit,
         "select": "id,doi,title,publication_date,authorships,cited_by_count,primary_location,abstract_inverted_index",
     }
-    if api_key := _openalex_key():
+    if api_key := await _openalex_key():
         params["api_key"] = api_key
     async with httpx.AsyncClient(timeout=agent_config.search_request_timeout) as client:
 

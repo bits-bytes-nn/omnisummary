@@ -329,6 +329,17 @@ def test_an_over_cap_story_outscoring_the_capped_pool_takes_an_empty_seat():
     assert picked == ["h0", "h1", "low"]
 
 
+def test_an_over_cap_item_below_the_capped_floor_stays_out():
+    """The extra seat goes only to an item scoring above the lowest score the capped pass admitted: a weaker second
+    item from an origin already in the pool does not take an empty seat."""
+    ranker = _ranker(source_slots={}, max_per_origin=1, top_n=2)
+    first = _ranked(0.9, SourceType.RSS, item_id="h0", url="http://hada.io/0")
+    second = _ranked(0.65, SourceType.RSS, item_id="h1", url="http://hada.io/1")
+    other = _ranked(0.7, SourceType.WEB, item_id="o0", url="http://o0.com/x")
+    picked = {r.item.item_id for r in ranker._apply_source_slots([first, second, other], 12, [])}
+    assert picked == {"h0", "o0"}
+
+
 def test_the_relaxed_pass_never_lets_one_origin_fill_the_buffer():
     """The 2026-11-03 failure: high-volume origins took 27 seats when the cap was relaxed to fill the buffer."""
     ranker = _ranker(source_slots={}, max_per_origin=1, top_n=3)

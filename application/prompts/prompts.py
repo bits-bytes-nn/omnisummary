@@ -260,6 +260,9 @@ documentation that lists the languages it supports (its service and feature name
 so a reader can learn whether it supports {language}. Otherwise empty.
 - "docs_product": with a docs_query, the product's name as AWS documentation page titles write it ("Amazon \
 Bedrock", "AWS Quick", "Amazon SES"). Otherwise empty.
+- "docs_feature": with a docs_query, the announced feature's or model's own name as a documentation page title \
+about it would write it (a model's name, a feature's name), when it has one distinct from the product. Otherwise \
+empty.
 Never write a name or an id that is not in the lists.
 
 Answer with one entry per announcement in "matches", its number as "index"."""
@@ -326,7 +329,7 @@ class VisualEditorPrompt(BasePrompt):
     """Write the daily comic for the HEADLINE story. The headline is chosen upstream (the digest's
     lead is about it), so the editor doesn't pick the story; it writes the comic for it."""
 
-    input_variables = ["headline", "recent_comics", "audience", "on_image_language", "domain_rules"]
+    input_variables = ["headline", "recent_comics", "audience", "on_image_language", "domain_rules", "claim_guidance"]
 
     system_prompt_template = """\
 You are the cartoonist for {audience}. Today's cartoon is about the HEADLINE story given below in full. \
@@ -341,7 +344,7 @@ character, joins them (`use_character` true) only when he adds something they ca
 panels, or an illustrated explainer. Each frame follows from the one before, and the last one SHOWS \
 the story's own twist (its irony or its catch); its line, said by a character there, reacts to what \
 is drawn rather than restating the setup or stating a moral. Apart from that twist, everything \
-behaves as it would in real life. Readers saw the recent comics on the last few days: don't repeat \
+behaves as it would in real life{claim_guidance}. Readers saw the recent comics on the last few days: don't repeat \
 their form, gag or props. The synopsis describes only today's comic, never what it avoids.
 
 Produce ONLY a JSON object:

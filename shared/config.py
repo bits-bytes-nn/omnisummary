@@ -3,7 +3,7 @@ import re
 from datetime import datetime
 from functools import lru_cache
 from pathlib import Path
-from typing import Any, Literal
+from typing import Literal
 from zoneinfo import ZoneInfo
 
 import yaml
@@ -194,29 +194,12 @@ class CollectorsConfig(_StrictModel):
 _WEEKDAYS = ("SUN", "MON", "TUE", "WED", "THU", "FRI", "SAT")
 
 
-def _cron_weekdays(expression: str) -> set[int] | None:
-    """The days (0-6, Sunday first) an EventBridge day-of-week field names, or None when it is not a plain
-    list of days and ranges. EventBridge numbers Sunday 1, so "6" and "FRI" are the same day."""
-
-    def day(token: str) -> int:
-        token = token.strip().upper()
-        if token in _WEEKDAYS:
-            return _WEEKDAYS.index(token)
-        if token.isdigit() and 1 <= int(token) <= 7:
-            return int(token) - 1
-        raise ValueError(token)
-
-    if expression.strip() == "*":
-        return set(range(7))
-    days: set[int] = set()
-    try:
-        for part in expression.split(","):
-            start, _, end = part.partition("-")
-            first, last = day(start), day(end) if end else day(start)
-            days.update(range(first, last + 1) if first <= last else [*range(first, 7), *range(0, last + 1)])
-    except ValueError:
-        return None
-    return days
+def _is_cron_weekday(expression: str) -> bool:
+    """`*` or one day, by name or by EventBridge number (Sunday is 1, so "6" and "FRI" are the same day): the two
+    shapes with a fixed gap between runs, which the collection window, the URL ledger and the empty-digest alarm
+    are sized from."""
+    token = expression.strip().upper()
+    return token == "*" or token in _WEEKDAYS or (token.isdigit() and 1 <= int(token) <= 7)
 
 
 def _utc_offset_hours(timezone: str) -> int:
@@ -243,15 +226,6 @@ class AvailabilityConfig(_StrictModel):
     region_name: str
     # The language whose support the post reports ("Korean").
     language: str
-    endpoint: str = "https://knowledge-mcp.global.api.aws"
-    request_timeout: int = Field(default=60, ge=1)
-    # The regional catalog answers one page at a time for a single region; ~1,400 names took 7 pages.
-    catalog_max_pages: int = Field(default=30, ge=1)
-    # Documentation chunks kept per language query, and how much of each the editor reads.
-    docs_results: int = Field(default=2, ge=1)
-    docs_chunk_chars: int = Field(default=1500, ge=100)
-    # How much of each candidate the matcher reads to tell what was announced.
-    candidate_chars: int = Field(default=800, ge=100)
 
 
 class PipelineConfig(_StrictModel):
@@ -312,6 +286,10 @@ class PipelineConfig(_StrictModel):
         ", using the room its PROSE BUDGET leaves: the context they need (who this is, what problem it is about), "
         "what happened, and why it matters."
     )
+    # Continues the comic editor's "everything behaves as it would in real life". An edition knob: the investing
+    # wording (a forecast or a claim drawn as someone saying it) won 15:7 on images against a 7:15 re-render
+    # control, and the same sentence did not clear the AI control (10:12 vs 8:14; docs/decisions.md 2026-12-13).
+    visual_claim_guidance: str = ""
     # Editorial voice for the digest lead/implications: a recurring narrator persona (a singularity-
     # believing, science-geek/sci-fi technologist) written in a dry Gruber register — opinionated,
     # evidence-obsessed, watching who captures AI's upside; critiques ideas/decisions, never a
@@ -578,6 +556,10 @@ class ModelsConfig(_StrictModel):
         unknown = sorted({self.default, *self.stages.values()} - known)
         if unknown:
             raise ValueError(f"models: {unknown} are not registered; add them under models.registry")
+        # A counter that cannot count falls back to characters for the whole run, silently reshaping every budget.
+        counter = self.for_stage(ModelStage.TOKEN_COUNT)
+        if not self.info(counter).supports_count_tokens:
+            raise ValueError(f"models.stages.token-count: '{counter}' does not support Bedrock CountTokens")
         return self
 
     def for_stage(self, stage: ModelStage) -> str:
@@ -611,27 +593,22 @@ class AWSConfig(_StrictModel):
     # EventBridge cron is UTC. 10:00 UTC = 19:00 KST (daily 7pm).
     digest_cron_hour: str = "10"
     digest_cron_minute: str = "0"
-    # EventBridge cron day-of-week, in UTC like the hour: "*" runs every day; "FRI" (or "6") once a week,
-    # "MON,THU" twice. The collection window, the URL ledger and the empty-digest alarm follow the gap.
+    # EventBridge cron day-of-week, in UTC like the hour: "*" runs every day; "FRI" (or "6") once a week.
+    # The collection window, the URL ledger and the empty-digest alarm follow the gap.
     digest_cron_weekday: str = "*"
 
     @model_validator(mode="after")
     def _weekday_is_days_or_every_day(self) -> "AWSConfig":
-        """Only "*", day names or numbers, lists and ranges: those have a fixed gap between runs, which the
-        collection window, the URL ledger and the empty-digest alarm are sized from. "?", "L" and "#" do not."""
-        if _cron_weekdays(self.digest_cron_weekday) is None:
+        if not _is_cron_weekday(self.digest_cron_weekday):
             raise ValueError(
-                f"aws.digest_cron_weekday '{self.digest_cron_weekday}' must be '*' or days such as 'FRI', '6', "
-                "'MON,THU' or 'MON-FRI'"
+                f"aws.digest_cron_weekday '{self.digest_cron_weekday}' must be '*' or one day such as 'FRI' or '6'"
             )
         return self
 
     @property
     def days_between_runs(self) -> int:
-        """The longest gap, in days, between two scheduled digest runs: 1 for a daily edition, 7 for a weekly
-        one (the validator above admits only expressions that have one)."""
-        ordered = sorted(_cron_weekdays(self.digest_cron_weekday) or range(7))
-        return max((b - a) % 7 or 7 for a, b in zip(ordered, ordered[1:] + ordered[:1], strict=True))
+        """Days between two scheduled digest runs: 1 for a daily edition, 7 for a weekly one."""
+        return 1 if self.digest_cron_weekday.strip() == "*" else 7
 
     # Threads long-lived tokens expire after 60 days and can be refreshed once a day old. Weekly, so a
     # failed refresh is retried well inside the window: at 50 days one failure left the token to die
@@ -652,21 +629,6 @@ class AWSConfig(_StrictModel):
 EDITION_ENV = "OMNISUMMARY_EDITION"
 
 
-# Keys that selected a model before the `models:` section, by the section that held them.
-_MOVED_MODEL_KEYS: dict[str, tuple[str, ...]] = {
-    "pipeline": ("ranking_model", "digest_model", "trend_model", "image_model"),
-    "collectors.web_search": ("refine_model",),
-    "agent": ("model_id",),
-}
-
-
-def _section(data: dict, path: str) -> Any:
-    found: Any = data
-    for key in path.split("."):
-        found = found.get(key) if isinstance(found, dict) else None
-    return found
-
-
 class Config(_StrictModel):
     # Which edition this config is ("" is the AI/ML digest). One codebase runs several editions, each
     # from its own config/<edition>.yaml with its own state prefix and memory sessions.
@@ -677,34 +639,13 @@ class Config(_StrictModel):
     models: ModelsConfig = Field(default_factory=ModelsConfig)
     aws: AWSConfig = Field(default_factory=AWSConfig)
 
-    @model_validator(mode="before")
-    @classmethod
-    def _model_keys_moved_to_models(cls, data: Any) -> Any:
-        """The per-stage model keys moved into one `models:` section (2026-12-13). An operator config that still
-        carries them fails with the migration rather than extra="forbid"'s bare "extra inputs" message."""
-        if not isinstance(data, dict):
-            return data
-        moved = [
-            f"{section}.{key}"
-            for section, keys in _MOVED_MODEL_KEYS.items()
-            for key in keys
-            if isinstance(block := _section(data, section), dict) and key in block
-        ]
-        if moved:
-            raise ValueError(
-                f"{', '.join(moved)} moved to the models: section. Delete them and set models.default, "
-                "models.stages.<stage> (ranking, query-refine, trends, research, ...) and models.image instead "
-                "(config/config-template.yaml shows the section)"
-            )
-        return data
-
     @model_validator(mode="after")
     def _lookback_reaches_the_previous_run(self) -> "Config":
         """Every source's lookback_hours must reach back to the PREVIOUS run, or a slice of every
         single day appears in no digest ever.
 
         The cutoff is anchored at midnight at the END of the digest date (`resolve_digest_window`),
-        but the run happens hours BEFORE that midnight. With `lookback_hours: 24` on all six sources
+        but the run happens hours BEFORE that midnight. With `lookback_hours: 24` on every source
         (COLLECTOR_NAMES) against a 19:00 KST cron, everything published 19:00-24:00 KST was still
         unpublished when that day's run collected and already before the next run's cutoff. The
         required minimum is therefore `24 * <days between runs> + 24 - <run hour, local>` (48 - the hour

@@ -5,6 +5,7 @@ anything. Reads the live Threads comments and the deployed reply ledger (config.
 Usage: uv run python scripts/sample_comment_replies.py
 """
 
+import argparse
 import asyncio
 import json
 import os
@@ -29,4 +30,6 @@ async def main() -> None:
 
 
 if __name__ == "__main__":
+    # Parsed even with no options: `--help` must print this text, never run the live read and the model calls.
+    argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter).parse_args()
     asyncio.run(main())

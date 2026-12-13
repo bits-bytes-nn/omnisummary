@@ -312,6 +312,7 @@ class DailyVisualMaker:
                 "recent_comics": _format_recent_comics(recent_comics),
                 "audience": self.config.pipeline.visual_audience_description,
                 "on_image_language": self.config.pipeline.visual_on_image_language,
+                "claim_guidance": self.config.pipeline.visual_claim_guidance,
                 # The edition's rules reach the cartoon too: a broker note's "Buy, target 580,000원" must
                 # not become the comic's own call, and the sourcing rules keep its facts straight
                 # (docs/decisions.md). Empty for the AI/ML edition, whose prompt is unchanged.

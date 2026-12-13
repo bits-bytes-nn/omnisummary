@@ -297,7 +297,7 @@ class TestAgentTemperatureGating:
             captured.update(kwargs)
             return MagicMock()
 
-        temp_ok = LanguageModelInfo(max_output_tokens=64000, supports_temperature=True)
+        temp_ok = LanguageModelInfo(provider="anthropic", max_output_tokens=64000, supports_temperature=True)
         with (
             patch("adapters.research_agent.BedrockModel", side_effect=fake_bedrock_model),
             patch("adapters.research_agent.Agent", return_value=MagicMock(tool_names=["t"])),

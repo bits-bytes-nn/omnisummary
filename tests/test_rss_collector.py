@@ -303,6 +303,59 @@ class TestThinEntries:
         assert items[0].text == "a paid preview"
 
     @pytest.mark.asyncio
+    async def test_a_short_article_of_a_full_content_feed_is_never_page_checked(self):
+        """Chosun ships whole articles in <content>; its flashes are short but complete. Judged per feed, a full-content
+        feed's short entry is left as is: checking each page would hit a Korean press host per article."""
+        long_entry = _entry()
+        long_entry["content"] = [{"value": "a whole article in the feed. " * 40}]
+        flash = _entry()
+        flash["link"] = "https://example.com/p/2"
+        flash["title"] = "[속보] flash"
+        flash["content"] = [{"value": "a complete two-line flash"}]
+        third = _entry()
+        third["link"] = "https://example.com/p/3"
+        third["title"] = "another"
+        third["content"] = [{"value": "another whole article. " * 40}]
+        c = _collector(_config())
+        pages = AsyncMock(return_value={})
+        check = AsyncMock(return_value=set())
+        with (
+            patch("adapters.collectors.base.fetch_feed", return_value=_feed([long_entry, flash, third])),
+            patch("adapters.collectors.rss.extract_pages", new=pages),
+            patch("adapters.collectors.rss.access_controlled", new=check),
+        ):
+            items = await c.collect()
+        check.assert_not_awaited()
+        pages.assert_not_awaited()
+        assert {it.text for it in items if it.url.endswith("/p/2")} == {"a complete two-line flash"}
+
+    @pytest.mark.asyncio
+    async def test_a_feed_that_cuts_every_entry_short_is_page_checked_and_filled(self):
+        """GeekNews cuts <content> at about 310 characters on every entry: the feed's median is short."""
+        entries = []
+        for n in (1, 2, 3):
+            entry = _entry()
+            entry["link"] = f"https://news.example.com/p/{n}"
+            entry["title"] = f"story {n}"
+            # About 300 characters of text inside list markup that pushes the raw HTML well past the threshold.
+            body = "".join(f'<li><a href="https://news.example.com/t/{i}">a truncated body</a></li>' for i in range(18))
+            entry["content"] = [{"value": f"<ul>{body}</ul>"}]
+            entries.append(entry)
+        assert len(entries[0]["content"][0]["value"]) > 500
+        c = _collector(_config())
+        check = AsyncMock(return_value=set())
+        pages = AsyncMock(return_value={e["link"]: "the full article text " * 40 for e in entries})
+        with (
+            patch("adapters.collectors.base.fetch_feed", return_value=_feed(entries)),
+            patch("adapters.collectors.rss.extract_pages", new=pages),
+            patch("adapters.collectors.rss.access_controlled", new=check),
+        ):
+            items = await c.collect()
+        check.assert_awaited_once()
+        assert sorted(check.await_args.args[0]) == sorted(e["link"] for e in entries)
+        assert all("the full article text" in it.text for it in items)
+
+    @pytest.mark.asyncio
     async def test_a_summary_only_entry_is_filled_without_a_page_check(self):
         # Hundreds of summary-only Korean press entries a run: checking each page too would trip a WAF.
         c = _collector(_config())

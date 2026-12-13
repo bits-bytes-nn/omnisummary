@@ -577,6 +577,7 @@ class TestGetModel:
             stages={ModelStage.DIGEST: new},
             registry={
                 new: {
+                    "provider": "anthropic",
                     "max_output_tokens": 32000,
                     "supports_forced_tool_choice": False,
                     "effort": "high",

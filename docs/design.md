@@ -89,8 +89,8 @@ entrypoints  →  adapters  →  application  →  domain  →  shared
 | 경로 | 책임 |
 |------|------|
 | `entrypoints/` | 조립 지점 `bootstrap.py`(어댑터를 만들어 유스케이스에 넘긴다: 언어 모델, 상태 저장소, AgentCore Memory, 수집기 레지스트리, Threads, 이미지 렌더러, 리서치 포트)와 Lambda 핸들러 네 개(`digest_handler`, 다이제스트 Lambda가 비동기로 부르는 `visual_handler`, `threads_refresh_handler`, 정해진 주기로 도는 `comment_reply_handler`). 알림 문구와 재게시 명령처럼 배포 환경을 아는 코드도 여기 있다. `invocation.py`는 이벤트 페이로드와 남은 실행 시간(`remaining_deadline`)을 읽고, `image_check.py`는 빌드한 이미지에서 핸들러 가져오기와 설정 검사를 한다(CI와 `release.sh`가 같은 것을 돌린다) |
-| `adapters/` | 포트 구현. Bedrock(`bedrock.py`: 단계별 모델을 만드는 팩토리, 모델 플래그는 `shared/models.py`), AWS 세션과 SSM 비밀값(`aws.py`), S3·로컬 상태 저장소(`state_store.py`), AgentCore Memory(`memory.py`), SNS 알림(`alerts.py`), EMF 메트릭(`metrics.py`), Threads API와 `ThreadsGateway`(`threads.py`), OpenAI 이미지(`openai_images.py`), Tavily·OpenAlex(`research_backends.py`)와 OG 이미지(`og_image.py`), 수집기(`collectors/`: `BaseCollector`, 공유 park 파일 로더, RSS·Reddit·RSSHub·YouTube·WebSearch·NaverResearch), Strands 리서치 에이전트(`research_agent.py`)와 그 도구(`research_tools.py`, 모델이 읽는 시그니처와 docstring만 있고 규칙은 `application/research.py`에 있다) |
-| `application/` | 포트 정의(`ports.py`: `LanguageModels`, `ImageRenderer`, `ThreadsPublisher`·`ThreadsComments`·`PublishError`, `StateStore`, `MemoryStore`, `ContentSource`, `ResearchSources`)와 유스케이스. 다이제스트 흐름(`digest_pipeline.py`: `run_collectors_with_health`, `run_pipeline`, `persist_digest`, `publish_inline`, `already_published`, `resolve_digest_window`), `ContentRanker`, `DigestGenerator`, `TrendTracker`, `DailyVisualMaker`와 `VisualGenerator`, `DigestPublisher`, `CommentResponder`, 리서치 실행 규칙(`research.py`: 인용 검사, 사실 확인, 전달), 원장(`history.py`), 근거 시사점 검색(`evidence.py`), 프롬프트(`prompts/`: 프롬프트 클래스와, 판마다 다르지 않은 공유 문구 `rules.py`의 `KOREAN_PROSE_RULES`·`KOREAN_STYLE_RULES`·`DIGEST_LANGUAGE_RULES`·만화 화풍과 가드레일·화자 시트) |
+| `adapters/` | 포트 구현. Bedrock(`bedrock.py`: 단계별 모델을 만드는 팩토리, 모델 플래그는 `shared/models.py`), AWS 세션과 SSM 비밀값(`aws.py`), S3·로컬 상태 저장소(`state_store.py`), AgentCore Memory(`memory.py`), SNS 알림(`alerts.py`), EMF 메트릭(`metrics.py`), Threads API와 `ThreadsGateway`(`threads.py`), OpenAI 이미지(`openai_images.py`), Tavily·OpenAlex(`research_backends.py`)와 OG 이미지(`og_image.py`), AWS Knowledge MCP와 Bedrock 목록으로 리전 제공 현황을 읽는 `aws_knowledge.py`, 수집기(`collectors/`: `BaseCollector`, 공유 park 파일 로더, RSS·Reddit·RSSHub·YouTube·WebSearch·NaverResearch·AWSWhatsNew), Strands 리서치 에이전트(`research_agent.py`)와 그 도구(`research_tools.py`, 모델이 읽는 시그니처와 docstring만 있고 규칙은 `application/research.py`에 있다) |
+| `application/` | 포트 정의(`ports.py`: `LanguageModels`, `ImageRenderer`, `ThreadsPublisher`·`ThreadsComments`·`PublishError`, `StateStore`, `MemoryStore`, `ContentSource`, `ResearchSources`, `AvailabilityFacts`)와 유스케이스. 다이제스트 흐름(`digest_pipeline.py`: `run_collectors_with_health`, `run_pipeline`, `persist_digest`, `publish_inline`, `already_published`, `resolve_digest_window`), `ContentRanker`, `DigestGenerator`, `TrendTracker`, `DailyVisualMaker`와 `VisualGenerator`, `DigestPublisher`, `CommentResponder`, 리서치 실행 규칙(`research.py`: 인용 검사, 사실 확인, 전달), 원장(`history.py`), 근거 시사점 검색(`evidence.py`), 리전·언어 제공 사실(`availability.py`), 프롬프트(`prompts/`: 프롬프트 클래스와, 판마다 다르지 않은 공유 문구 `rules.py`의 `KOREAN_PROSE_RULES`·`KOREAN_STYLE_RULES`·`DIGEST_LANGUAGE_RULES`·만화 화풍과 가드레일·화자 시트) |
 | `domain/` | 외부 의존이 없는 규칙. 모델(`models.py`), URL 정규화와 중복 제거(`aggregator.py`), 포맷(`formatting.py`), Threads 게시물 렌더링(`renderers.py`), 다이제스트 스냅샷(`digest_snapshot.py`의 값 객체 `DigestSnapshot`) |
 | `shared/` | 공통 커널. config(판마다 정하는 값), constants, 모델 단계와 내장 모델 플래그·가격(`models.py`), logger, CDK와 코드가 함께 쓰는 이름(`naming.py`), 순수 헬퍼(`utils.py`: 재시도, LLM JSON 파싱) |
 | `main.py` | 다이제스트 로컬 CLI. 어댑터는 `bootstrap`에서 받고, 저장한 뒤 `publish_inline`으로 그 자리에서 게시한다 |
@@ -136,7 +136,7 @@ import하지 않는다. `domain`과 `shared`는 LangChain도 모른다. `applica
 의견은 누구의 것인지 날짜와 함께 밝힌다. 국내 증권사 리포트는 네이버 증권 리서치 수집기로 들어온다([§4.4](#44-네이버-증권-리서치-naver_researchpy)).
 한경 컨센서스와 NH 리서치는 수집하지 않는다([결정 기록](decisions.md#2026-11-0111-07-네이버-증권-리서치)).
 
-주간 AWS AI/ML판(`config/aws-template.yaml`)은 금요일 13:00 KST(04:00 UTC, `digest_cron_weekday: FRI`)에 돌고, 수집 창은 지난 금요일 실행까지 닿도록 180시간(24 × 7 + 24 - 13 = 179, 여유 한 시간)이다. AWS What's New만 읽고([§4.4a](#44a-aws-whats-new-aws_whats_newpy)) 만화는 그리지 않는다(`pipeline.enable_comic: false`, 비주얼 Lambda가 글만 올리고 TEXT-ONLY 알림을 보내지 않는다). 서울 리전 제공 여부와 한국어 지원은 에디터가 쓰기 전에 붙는다(`pipeline.availability`, `application/availability.py`). 모델 호출 한 번(`availability` 단계)이 후보마다 발표 대상을 AWS 목록의 이름으로 짚는다. 후보 제목(그대로 되받아 다른 후보에 붙은 답은 버린다), 발표 대상 자체의 리전 카탈로그 항목, 그것이 속한 상위 서비스 항목(따로 둔다), 서울 리전 Bedrock 모델 id, 언어 지원 문서 검색어와 그 제품이 문서 제목에 쓰이는 이름이다. 같은 번호의 답이 둘이면 첫 답만 쓴다. 코드는 목록에 정확히 있는 이름과 id만 남기고(포함 여부만 본다, 비슷한 이름은 받지 않는다), 상위 서비스의 상태는 '상위 서비스의 상태이지 발표된 기능의 상태가 아니다'로 적는다. 기능 자체의 항목이 없으면 그 상태는 모른다고 적는다. 문서 조각은 제목에 그 제품 이름이 그대로 든 것만 남긴다. Bedrock 모델 목록에는 ListFoundationModels에 없고 교차 리전 추론 프로파일로만 닿는 모델(12-13 기준 GLM 5.4, Ergo 1.0)도 프로파일의 모델 ARN으로 넣는다. 조회가 실패하거나 카탈로그를 끝까지 읽지 못하면 '없다'가 아니라 '이번 실행에서 읽지 못했다'로 적고, 그 단계는 Source Health 알림의 `availability` 소스로 DEGRADED가 된다. 공개 AWS Knowledge MCP 서버(`knowledge-mcp.global.api.aws`, 인증 없음)의 리전 카탈로그 상태(isAvailableIn, isPlannedIn과 출시 분기, isBeingPlannedIn, isNotExpandingIn), 서울 리전 Bedrock의 ListFoundationModels와 ListInferenceProfiles, 문서 검색 상위 두 조각을 'AVAILABILITY FACTS' 블록으로 후보 본문 끝에 붙인다. 에디터는 그 블록으로 본문에 한 문장을 쓰고 답이 없으면 없다고 쓴다(`domain_rules`). grounding은 같은 블록과 대조한다. 문서 표는 체크 표시 칸이 빠지므로 제공 여부는 문서가 아니라 카탈로그와 Bedrock 목록에서만 읽는다. 조회 하나가 실패하면 다른 것만 쓰고, 둘 다 실패하거나 모델 호출이 실패하면 후보는 사실 없이 남는다(로그만, 다이제스트는 실패하지 않는다). Tavily로 AWS 문서를 검색하던 첫 안은 dry run 4건 모두에서 서울·한국어 문장을 찾지 못해 버렸다(2026-12-13). 근거 시사점은 끄고 라벨은 "내 생각: "이다. 고지 문구는 "개인이 정리한 내용이며 AWS의 공식 입장이 아닙니다."다.
+주간 AWS AI/ML판(`config/aws-template.yaml`)은 금요일 13:00 KST(04:00 UTC, `digest_cron_weekday: FRI`)에 돌고, 수집 창은 지난 금요일 실행까지 닿도록 180시간(24 × 7 + 24 - 13 = 179, 여유 한 시간)이다. AWS What's New만 읽고([§4.4a](#44a-aws-whats-new-aws_whats_newpy)) 만화는 그리지 않는다(`pipeline.enable_comic: false`, 비주얼 Lambda가 글만 올리고 TEXT-ONLY 알림을 보내지 않는다). 서울 리전 제공 여부와 한국어 지원은 에디터가 쓰기 전에 붙는다(`pipeline.availability`, `application/availability.py`). 모델 호출 한 번(`availability` 단계)이 후보마다 발표 대상을 AWS 목록의 이름으로 짚는다. 후보 제목(그대로 되받아 다른 후보에 붙은 답은 버린다), 발표 대상 자체의 리전 카탈로그 항목, 그것이 속한 상위 서비스 항목(따로 둔다), 서울 리전 Bedrock 모델 id, 언어 지원 문서 검색어와 그 제품이 문서 제목에 쓰이는 이름이다. 같은 번호의 답이 둘이면 첫 답만 쓴다. 코드는 목록에 정확히 있는 이름과 id만 남기고(포함 여부만 본다, 비슷한 이름은 받지 않는다), 상위 서비스의 상태는 '상위 서비스의 상태이지 발표된 기능의 상태가 아니다'로 적는다. 기능 자체의 항목이 없으면 그 상태는 모른다고 적는다. 문서 조각은 제목에 그 기능(또는 모델)의 이름, 매칭이 기능 이름을 내지 않았으면 제품 이름이 그대로 든 것만 남긴다. 리전 카탈로그 호출은 429·5xx·연결 오류에 세 번까지 다시 시도하고, 문서 검색은 한 번에 넷까지만 보낸다. Bedrock 모델 목록에는 ListFoundationModels에 없고 교차 리전 추론 프로파일로만 닿는 모델도 프로파일의 모델 ARN으로 넣는다. 모델마다 그 리전에서 바로(온디맨드, 리전 안에서) 호출되는지, 교차 리전 프로파일로만 닿는지를 프로파일의 경로 설명과 함께 적는다. 프로파일로만 닿는 모델은 요청이 그 프로파일이 보내는 리전에서 처리되므로 "서울에서 제공"이 아니다. 조회가 실패하거나 카탈로그를 끝까지 읽지 못하면 '없다'가 아니라 '이번 실행에서 읽지 못했다'로 적고, 그 단계는 Source Health 알림의 `availability` 소스로 DEGRADED가 된다. 공개 AWS Knowledge MCP 서버(`knowledge-mcp.global.api.aws`, 인증 없음)의 리전 카탈로그 상태(isAvailableIn, isPlannedIn과 출시 분기, isBeingPlannedIn, isNotExpandingIn), 서울 리전 Bedrock의 ListFoundationModels와 ListInferenceProfiles, 문서 검색 상위 두 조각을 'AVAILABILITY FACTS' 블록으로 후보 본문 끝에 붙인다. 에디터는 그 블록으로 본문에 한 문장을 쓰고 답이 없으면 없다고 쓴다(`domain_rules`). grounding은 같은 블록과 대조한다. 문서 표는 체크 표시 칸이 빠지므로 제공 여부는 문서가 아니라 카탈로그와 Bedrock 목록에서만 읽는다. 조회 하나가 실패하면 다른 것만 쓰고, 둘 다 실패하거나 모델 호출이 실패하면 후보는 사실 없이 남는다(로그만, 다이제스트는 실패하지 않는다). Tavily 문서 검색을 쓰지 않는 이유는 [결정 기록](decisions.md#2026-12-13-주간-aws-aiml-판)에 있다. 근거 시사점은 끄고 라벨은 "내 생각: "이다. 고지 문구는 "개인이 정리한 내용이며 AWS의 공식 입장이 아닙니다."다.
 
 **실리는 것은 랭킹 기준이 정한다.** 에디터는 풀의 점수 상위를 거의 그대로 내보내므로 판의 목표는 랭킹 기준(`pipeline.ranking_criteria`)에 쓴다. 투자판은 "돈이 어디로 가는지에 대한 근거 있는 해석"을 앞에 두고, 가격 보도는 움직임의 크기가 아니라 설명하는 것으로 점수를 받는다. AI판 운영 config는 코드 기본값의 엔지니어 중심 기준("엔지니어가 일하는 방식을 바꾸는가") 대신 연구 중요성, 전문가의 분석과 인사이트, 업계의 결과(무엇을 만들고 사고 투자하고 규제하는지) 순으로 둔다(11-23부터). 새로움 기준은 이미 다룬 이야기라도 전문가가 다이제스트에 없던 추론이나 데이터를 더하면 새 것으로 본다. 에디터도 "가장 강한" 이야기를 같은 기준(`{criteria}`)으로 고른다. 조용한 날에는 매체·이야기 상한을 실릴 `top_n`만큼만 풀고 버퍼를 채우려 풀지 않는다. 버퍼까지 채우면 대량 발행처가 조용한 날의 풀을 차지했다([결정 기록](decisions.md#2026-11-03-큐레이션-재검토-실리는-것은-랭킹-기준이-정한다)).
 
@@ -153,7 +153,7 @@ import하지 않는다. `domain`과 `shared`는 LangChain도 모른다. `applica
 정본이다. 미국 투자의견 변경을 담은 공개 피드는 없어 이데일리·인포맥스 해외주식과 리서치 도구 `analyst_ratings`가 대신하고, 공매도 잔고는
 로그인 없는 출처가 없다. 넣고 뺀 소스와 이유는 [결정 기록](decisions.md#2026-11-0111-02-투자판-소스-구성과-재검토)에 있다.
 
-수집 원칙(접근 통제, 유료 확인, 정책 신호, 소스를 빼는 기준)은 두 판 공통이고 [수집 원칙](#수집-원칙)에 있다.
+수집 원칙(접근 통제, 유료 확인, 정책 신호, 소스를 빼는 기준)은 모든 판 공통이고 [수집 원칙](#수집-원칙)에 있다.
 
 시크릿은 로컬에서는 `.env`, AWS에서는 SSM Parameter Store의 `/{project}/{stage}/{name}` 경로에서 온다. 로컬에서 SSM을
 읽을 때는 설정된 프로필(`aws.profile`)과 리전(`aws.region`)을 쓴다. 셸이 다른 계정의 `AWS_PROFILE`이나 모델 리전의
@@ -241,7 +241,7 @@ DEGRADED 사유는 덮어쓰지 않고 이어 붙인다. park 파일이 없다�
 |------|------|------|
 | 끝문장 라벨 | `implication_label`(코드 기본 "", 두 판 배포 설정 `"내 생각: "`) | Threads 게시물에서 각 스토리의 끝문장 앞에 코드가 붙이는 라벨. 저장되는 콘텐츠에는 없고 렌더러만 붙인다. 길이는 에디터의 글자 예산(`threads_item_overhead_chars`)에서 뺀다 |
 | 근거 시사점 | `evidence_remarks`(코드 기본 off, 두 일간판 배포 설정 on), `evidence_remark_chars`(기본 80) | 실린 스토리마다 이론·연구·사례·데이터를 검색해 implication을 그 근거로 다시 쓰는 단계와 에디터가 게시물마다 남겨 두는 자리. 질의 작성기는 스토리 앞 500토큰만 읽는다([§5.4](#54-다이제스트-생성기-digest_generatorpy)) |
-| 제공 현황 | `availability`(기본 없음=끔): `region`, `region_name`, `language`, `endpoint`(AWS Knowledge MCP), `request_timeout`(60), `catalog_max_pages`(30), `docs_results`(2), `docs_chunk_chars`(1500), `candidate_chars`(800) | 에디터가 쓰기 전에 후보마다 그 리전의 AWS 제공 현황과 언어 지원 사실을 붙인다(주간 AWS판). 모델은 `models.stages.availability` |
+| 제공 현황 | `availability`(기본 없음=끔): `region`, `region_name`, `language` | 에디터가 쓰기 전에 후보마다 그 리전의 AWS 제공 현황과 언어 지원 사실을 붙인다(주간 AWS판). 모델은 `models.default`(`models.stages.availability`로 바꿀 수 있다) |
 | 다이제스트 재질의 | `digest_max_retries`(기본 3), `digest_retry_backoff_sec`(기본 5) | 에디터의 JSON이 깨졌을 때 다시 묻는 횟수와 간격 |
 | 랭킹 | `ranking_batch_size`(기본 40), `ranking_max_concurrency`(기본 4), `ranking_max_retries`(기본 3), `ranking_retry_backoff_sec`(기본 5), `ranking_scoring_rubric`, `item_text_max_tokens` | 병렬 배치, Bedrock fan-out 상한, 배치 재시도, 점수 루브릭 |
 | 후보 풀 | `top_n`(기본 5), `min_score`(기본 0.6), `digest_candidate_buffer`(기본 7), `source_slots`(소스마다 1), `max_per_origin`(기본 1) | 에디터에게 넘기는 후보는 `top_n + digest_candidate_buffer`개이고, 소스 슬롯과 origin 상한은 이 풀을 채우는 데만 쓴다. 실제로 나가는 `top_n`개는 에디터가 고른다([§5.2](#52-랭커-rankerpy)) |
@@ -252,7 +252,7 @@ DEGRADED 사유는 덮어쓰지 않고 이어 붙인다. park 파일이 없다�
 | 카운트다운 | `countdown_date`(기본 `2027-12-31`), `countdown_template`, `countdown_after` | 다이제스트 lead 맨 앞에 코드가 붙이는 "AGI 등장까지 N일 남았다" 인트로. 투자판은 "보편적 고소득 시대까지 N일 남았다"([§5.7](#57-카운트다운-인트로-domainformattingpy-countdown_intro) 참조) |
 | 만화 | `enable_comic`(기본 on) | 끄면 비주얼 Lambda가 만화 없이 글만 올리고 TEXT-ONLY 알림을 보내지 않는다(주간 AWS판) |
 | 시각화 | `image_sizes`, `visual_image_quality`(`xhigh`), `visual_editor_source_max_tokens`, `visual_synopsis_source_max_tokens`, `visual_image_timeout_sec`(기본 300)과 `visual_image_max_retries`(기본 0), `visual_character_enabled`, `visual_character_reference`(`assets/persona.jpg`) | 품질 등급(이미지 모델은 `models.image`), orientation에서 size로 가는 딕셔너리(키는 `VisualOrientation` 어휘로 고정이고 값만 튜닝한다), 입력 상한, 이미지 HTTP 호출 상한. SDK 기본값 600초씩 2회는 비주얼 Lambda의 15분 예산을 넘길 수 있어서 config로 고정했다 |
-| 프롬프트 주입 | `digest_voice_guidance`, `digest_body_guidance`(본문이 다룰 것. 투자판만 "두세 개의 수치를 말로", [결정 기록](decisions.md#2026-12-13-투자판-독자-한-사람-184)), `ranking_scoring_rubric`, `ranking_audience_description`, `digest_audience_description`, `visual_audience_description`, `visual_on_image_language` | 판마다 다를 수 있는 대상 독자, 톤, 채점 기준. `digest_voice_guidance`는 Gruber 톤이며, 단일 냉소 프레임으로 기본 고정하지 말고 그날 사실이 정당화할 때만 각을 세우도록 쓰여 있다. 어느 판도 바꾸지 않는 공유 문구(한국어 규칙과 번역 용어집, 만화 화풍·가드레일·모더레이션 완화 문구, 화자 시트)는 설정이 아니라 `application/prompts/rules.py`의 상수다. 바꾸면 프롬프트 변경이라 블라인드 판정을 거친다 |
+| 프롬프트 주입 | `digest_voice_guidance`, `digest_body_guidance`(본문이 다룰 것. 투자판만 "두세 개의 수치를 말로", [결정 기록](decisions.md#2026-12-13-투자판-독자-한-사람-184)), `ranking_scoring_rubric`, `ranking_audience_description`, `digest_audience_description`, `visual_audience_description`, `visual_on_image_language`, `visual_claim_guidance`(만화에서 예상·주장을 말하는 장면으로. 투자판만, [결정 기록](decisions.md#2026-12-13-예상주장은-말하는-장면으로는-투자판에만)) | 판마다 다를 수 있는 대상 독자, 톤, 채점 기준. `digest_voice_guidance`는 Gruber 톤이며, 단일 냉소 프레임으로 기본 고정하지 말고 그날 사실이 정당화할 때만 각을 세우도록 쓰여 있다. 어느 판도 바꾸지 않는 공유 문구(한국어 규칙과 번역 용어집, 만화 화풍·가드레일·모더레이션 완화 문구, 화자 시트)는 설정이 아니라 `application/prompts/rules.py`의 상수다. 바꾸면 프롬프트 변경이라 블라인드 판정을 거친다 |
 
 `visual_on_image_language`는 "short, natural Korean"이다. 이미지 안의 말풍선과 라벨을 짧은 한국어로 쓴다.
 시험한 이미지 모델은 모두 한국어 문자열을 정확히 렌더했다([§5.6](#56-데일리-비주얼-daily_visualpy)). `gpt-image-2.6-sunburst`는
@@ -288,7 +288,7 @@ DEGRADED 사유는 덮어쓰지 않고 이어 붙인다. park 파일이 없다�
 | `region`, `bedrock_region`, `profile`, `project_name`, `stage` | 리전, 프로파일, 프로젝트와 스테이지 |
 | `timezone` | 다이제스트 날짜의 기준 TZ(예: `Asia/Seoul`) |
 | `digest_cron_hour` / `digest_cron_minute` | EventBridge 크론(UTC 기준) |
-| `digest_cron_weekday` | 크론의 요일(UTC 기준). `*`(기본)는 매일, `FRI`는 주 1회다. 요일 이름·번호, 목록과 범위만 받고 `?`, `L`, `#`은 config 로드에서 거부한다. 매일 도는 판의 규칙 이름은 `-daily-digest` 그대로이고 요일을 정한 판은 `-digest-fri`처럼 요일이 붙는다. 실행 사이의 간격(`days_between_runs`)으로 수집 창의 최소 길이(`24 × 간격 + 24 - 실행 시각`), URL 장부 보존 기간(간격보다 길어야 한다), 빈 다이제스트 알람(24시간 × 간격, 모두 비어야 울린다)이 정해진다 |
+| `digest_cron_weekday` | 크론의 요일(UTC 기준). `*`(기본)는 매일, `FRI`는 주 1회다. `*`나 요일 하나(이름 또는 번호)만 받고, 목록·범위와 `?`, `L`, `#`은 config 로드에서 거부한다. 매일 도는 판의 규칙 이름은 `-daily-digest` 그대로이고 요일을 정한 판은 `-digest-fri`처럼 요일이 붙는다. 실행 사이의 간격(`days_between_runs`)으로 수집 창의 최소 길이(`24 × 간격 + 24 - 실행 시각`), URL 장부 보존 기간(간격보다 길어야 한다), 빈 다이제스트 알람(24시간 × 간격, 모두 비어야 울린다)이 정해진다 |
 | `threads_token_refresh_days` | Threads 장기 토큰(60일 만료, 발급 하루 뒤부터 갱신 가능)의 갱신 주기(기본 7일, 59 이하). 50일이던 때는 한 번 실패하면 다음 시도 전에 토큰이 만료됐다 |
 | `comment_reply_interval_minutes` | 댓글 답글 Lambda의 실행 주기(기본 60분, Lambda 타임아웃인 10 이상) |
 | `state_bucket_name`, `s3_prefix` | 상태 버킷 |
@@ -336,7 +336,7 @@ X 세션 쿠키는 SSM에 두지 않는다. 로컬 RSSHub Docker 컨테이너(`l
 
 ## 수집 원칙
 
-두 판 공통이다. 일반 독자처럼 공개 페이지를 읽고 요약과 출처 링크만 내보내며 모델을 학습시키지 않는다. 모든 서버 측 요청은
+모든 판 공통이다. 일반 독자처럼 공개 페이지를 읽고 요약과 출처 링크만 내보내며 모델을 학습시키지 않는다. 모든 서버 측 요청은
 일반 브라우저 UA(`BROWSER_USER_AGENT`)로 보낸다(운영자 결정).
 
 - **근거 시사점의 검색 결과는 페이지를 열지 않는다.** Tavily 검색 결과의 짧은 요약(결과당 300자)과 OpenAlex 초록만 쓰고 페이지
@@ -510,11 +510,14 @@ Google Research, Hugging Face 피드는 설명이 비어 있거나 한 줄이고
 점수를 매겼고, 본문 없이 출고된 글은 근거 검증이 출처에 없는 주장을 모두 지워 한 문장만 남았다([결정 기록](decisions.md#장애에서-나온-규칙)).
 AI판은 하루 중앙값 16건(0~27건)이지만, 투자판은 요약만 싣는 한국 통신·경제지 피드가 많아 평일 275~393건을 채운다(투자판 Lambda의 Tavily 크레딧 약 83%, 11-06~23). Tavily 한도에 걸린 날(11-09)에는 302건 중 0건을 채워 제목만으로 랭킹했다. 다만 `content` 없이 `summary`에 글 전체를 싣는
 피드도 있다(Simon Willison, 중앙값 1712자). 그 페이지를 받으면 깨끗한 본문이 내비게이션과 푸터가 섞인 텍스트로
-바뀌니, 피드 문구가 500자(`THIN_SUMMARY_MAX_CHARS`) 미만일 때만 채운다. 어느 칸에서 왔는지는 보지 않는다: GeekNews는
-`content`를 약 320자에서 잘라 싣고, 그 글 12건이 원문 320자만으로 출고됐다(11-13~12-12). 다만 잘린 `content`는 뉴스레터
-피드가 유료 글의 미리보기를 싣는 모양이기도 해서, 그런 글은 추출하기 전에 랭커의 유료 확인(`access_controlled(refusals=False)`)을
-먼저 거치고 유료라고 밝힌 페이지는 추출하지 않는다. 요약만 있는 글은 확인하지 않는다(한국 언론 호스트 몇 곳에 수백 건이라 WAF를
-건드린다). 실행마다 채운 수, 잘린 `content` 수, 그중 유료로 빠진 수를 로그에 남긴다. 얇은 피드의 중앙값은 19자(research.google)와
+바뀌니, 피드 문구가 500자(`THIN_SUMMARY_MAX_CHARS`) 미만일 때만 채운다. `content`를 잘라 싣는 피드도 채운다: GeekNews는
+`content`를 약 320자에서 잘라 싣고, 그 글 12건이 원문 320자만으로 출고됐다(11-13~12-12). 잘렸는지는 엔트리가 아니라 **피드 단위**로
+본다. 그 실행에서 피드 엔트리들의 `content` 텍스트 길이(마크업 제외) 중앙값이 500자 미만인 피드만 잘린 피드다. 본문 전체를 싣는
+피드(조선비즈)의 짧은 속보는 잘린 것이 아니라 원래 짧은 글이라, 기사마다 페이지를 받지 않는다([결정 기록](decisions.md)). 잘린
+`content`는 뉴스레터 피드가 유료 글의 미리보기를 싣는 모양이기도 해서, 잘린 피드의 글은 추출하기 전에 랭커의 유료 확인
+(`access_controlled(refusals=False)`)을 먼저 거치고 유료라고 밝힌 페이지는 추출하지 않는다. 요약만 있는 글은 확인하지 않는다(한국
+언론 호스트 몇 곳에 수백 건이라 WAF를 건드린다). 실행마다 채운 수, 잘린 `content` 수, 그중 유료로 빠진 수와 호스트별 페이지 확인 수를
+로그에 남긴다. 얇은 피드의 중앙값은 19자(research.google)와
 149자(openai.com)였다. 읽기 실패나 더 짧은 페이지는 피드 문구를 그대로 둔다. 페이지 본문은 피드 요약을 **대신하지 않고 뒤에 붙는다.**
 뉴스 페이지는 메뉴와 다른 기사 제목으로 시작해서, 앞 1,500자(`ranking_text_max_chars`)만 읽는 투자판 랭커가 남의 헤드라인으로
 점수를 매겼다. 발행사가 쓴 100~200자 리드가 맨 앞에 남는다([결정 기록](decisions.md#2026-11-03-페이지-본문은-피드-요약-뒤에-붙인다)).
@@ -1355,7 +1358,7 @@ Sonnet 5.5는 도구 호출을 강제할 수 없어 `auto`로 둔 스키마 도�
 
 ### 모델 팩토리
 
-`BedrockLanguageModelFactory.get_model(model_id, stage=..., **kwargs)`가 `ChatBedrockConverse`를 반환한다.
+`BedrockLanguageModelFactory.get_model(stage, **kwargs)`가 그 단계의 모델(`models.for_stage(stage)`)로 `ChatBedrockConverse`를 반환한다.
 리전은 `BedrockCrossRegionModelHelper`가 `global.` inference-profile ID를 먼저, 없으면 리전 프리픽스(us-west-2면
 `us.`)를 붙인 ID로 해석하고,
 이 프로젝트의 application inference profile이 있으면 그 ARN을 우선한다.
@@ -1383,10 +1386,10 @@ Sonnet 5.5는 도구 호출을 강제할 수 없어 `auto`로 둔 스키마 도�
 | 단계(`stage=`) | 설정 | 모델 | 이유 |
 |------|------|------|------|
 | 랭킹(`ranking`) | `models.stages.ranking` | Sonnet 5.5(투자판), AI판 config는 Opus 5.5 | 투자판은 Sonnet이 절반 이하 비용으로 블라인드 풀 심사를 이겼고 풀도 늘 찬다. AI판은 Sonnet이 점수를 낮게 매겨 `min_score` 0.6에서 12석 풀이 차지 않았다([결정 기록](decisions.md#2026-11-03-11-05-랭킹-모델-코드-기본-sonnet-55-ai판-opus-55)) |
-| 다이제스트(`digest`), 그라운딩(`grounding`), 근거 시사점(`evidence-queries`, `evidence-implication`), 비주얼 편집기(`visual-editor`)와 아트 디렉터(`visual-synopsis`), 같은 이야기 묶음(`story-groups`), 댓글 답글(`comment-reply`), 리서치 사실 확인(`research-fact-check`) | `models.default` | Sonnet 5.5 | Opus 5.5는 lead와 본문 길이 스펙을 넘겼고 비용이 두 배를 넘었다. 단계마다 `models.stages`로 따로 바꿀 수 있다([결정 기록](decisions.md#2026-10-11-다이제스트-모델-sonnet-55)) |
+| 그 밖의 모든 단계: 다이제스트(`digest`), 그라운딩(`grounding`), 근거 시사점(`evidence-queries`, `evidence-implication`), 비주얼 편집기(`visual-editor`)와 아트 디렉터(`visual-synopsis`), 같은 이야기 묶음(`story-groups`), 댓글 답글(`comment-reply`), 리서치 사실 확인(`research-fact-check`), 제공 현황(`availability`) | `models.default` | Sonnet 5.5 | Opus 5.5는 lead와 본문 길이 스펙을 넘겼고 비용이 두 배를 넘었다. 단계마다 `models.stages`로 따로 바꿀 수 있다([결정 기록](decisions.md#2026-10-11-다이제스트-모델-sonnet-55)) |
 | 트렌드(`trends`), 쿼리 정제(`query-refine`) | `models.default` | Sonnet 5.5 | 짧은 구조화 출력 |
 | 딥 리서치(`research`), 평가 판정(`eval-judge`) | 코드 기본값 | Opus 5.5 | 온디맨드 실행이고 품질이 결과물의 전부다. 실측 한 번에 3분 17초, 11 사이클, 출력 1.55만 토큰과 캐시 입력 약 76만 토큰(추정 약 $1.5) |
-| CountTokens(`token-count`) | 코드 기본값 | Sonnet 4.6 | Opus 계열은 CountTokens를 지원하지 않는다(아래) |
+| CountTokens(`token-count`) | 코드 기본값 | Sonnet 4.6 | 5.5 계열은 CountTokens를 지원하지 않는다(아래). CountTokens를 지원하지 않는 모델로 바꾸면 config 로드에서 거부한다 |
 | 이미지(`visual-render`) | `models.image` | `gpt-image-2.5-sunburst` | [§5.6](#56-데일리-비주얼-daily_visualpy) |
 
 Fable 5.1은 등록하지 않았다. Bedrock이 계정의 기본 데이터 보존 모드에서 이 모델을 거부한다("data retention mode
@@ -2260,9 +2263,10 @@ id는 서비스 경계를 넘어 전달된다. 다이제스트 Lambda는 비주�
 
 ### 알람
 
-CloudWatch 알람 15개가 모두 SNS 알림 토픽으로, 그리고 이메일로 라우팅된다(`_add_alarms`).
+CloudWatch 알람이 모두 SNS 알림 토픽으로, 그리고 이메일로 라우팅된다(`_add_alarms`). 세 판이면 20개다: Lambda 8개의 Errors와
+Timeout, 판마다 EmptyDigest, DLQ 하나.
 
-- **Lambda별 Errors 6개와 Timeout 6개** — digest와 visual(판마다), threads-refresh, comment-replies 각각에 대해 예외(Errors)와 타임아웃
+- **Lambda별 Errors와 Timeout** — digest와 visual(판마다), threads-refresh, comment-replies 각각에 대해 예외(Errors)와 타임아웃
   임박(max Duration이 설정 타임아웃의 90% 이상) 알람을 둔다. 타임아웃은 Errors로 집계되지 않으니 별도가 필요하다.
 - **EmptyDigestAlarm**(판마다 하나, `Edition` 차원) — EMF `OmniSummary/DigestItemsPublished`(실행당 한 번)에 대한 알람이다. 기간은
   24시간이고 평가 기간 수는 그 판의 실행 간격(`aws.days_between_runs`, 매일 1, 주간 7)이며, 간격이 2일 이상이면 모든 기간이

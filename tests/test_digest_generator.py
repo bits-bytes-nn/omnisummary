@@ -11,6 +11,7 @@ from domain.aggregator import normalize_url
 from domain.models import CollectedItem, DigestContent, DigestItem, DigestResult, RankedItem
 from shared.config import PipelineConfig
 from shared.constants import SourceType
+from shared.models import ModelStage
 
 
 def _item(source_type=SourceType.REDDIT, metadata=None, author=None):
@@ -999,8 +1000,8 @@ class TestEvidenceRemarks:
         content = _content()
         await gen._argue_from_evidence(content, _sources(), {})
         assert content.items[0].implication == "시사점."
-        stages = [c.kwargs.get("stage") for c in gen.models.get_model.call_args_list]
-        assert "evidence-implication" not in stages
+        stages = [c.args[0] for c in gen.models.get_model.call_args_list]
+        assert ModelStage.EVIDENCE_IMPLICATION not in stages
 
     def test_evidence_is_not_persisted(self):
         result = DigestResult(digest_text="t", evidence={"u": "Theory X."})

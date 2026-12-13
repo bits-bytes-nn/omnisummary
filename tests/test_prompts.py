@@ -44,6 +44,7 @@ _INPUTS = {
         "recent_comics": "c",
         "on_image_language": "ko",
         "domain_rules": "",
+        "claim_guidance": "",
     },
 }
 
@@ -138,3 +139,34 @@ def test_the_investing_body_guidance_is_the_measured_arm():
         for m in DigestPrompt.get_prompt().format_messages(**{**_INPUTS[DigestPrompt], "body_guidance": guidance})
     )
     assert "outside the field: the context they need" in rendered and "PROSE BUDGET leaves" not in rendered
+
+
+def test_the_default_claim_guidance_renders_the_comic_editor_prompt_byte_identical():
+    """visual_claim_guidance became an edition knob (2026-12-13); its default must leave the AI edition's comic
+    editor prompt exactly as it was (sha256 of the render on main 3ca6f7d)."""
+    import hashlib
+
+    rendered = _render(VisualEditorPrompt)
+    assert hashlib.sha256(rendered.encode()).hexdigest() == (
+        "f63eb086e861a24d95bc1a17c605666cec48caac1f2dc56e50d075befb996fcf"
+    )
+
+
+def test_the_investing_claim_guidance_is_the_measured_arm():
+    from pathlib import Path
+
+    from shared import Config
+
+    template = Path(__file__).resolve().parent.parent / "config" / "invest-template.yaml"
+    guidance = Config.from_yaml(str(template)).pipeline.visual_claim_guidance
+    assert guidance == ", and a forecast or a claim is drawn as someone saying it, not as the event"
+    rendered = "\n".join(
+        m.content
+        for m in VisualEditorPrompt.get_prompt().format_messages(
+            **{**_INPUTS[VisualEditorPrompt], "claim_guidance": guidance}
+        )
+    )
+    assert (
+        "as it would in real life, and a forecast or a claim is drawn as someone saying it, not as the event."
+        in rendered
+    )
