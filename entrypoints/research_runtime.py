@@ -16,7 +16,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
 
-from entrypoints import bootstrap, research_run
+from entrypoints import bootstrap, recall_run, research_run
 from shared import Config, logger
 
 PORT = 8080
@@ -51,6 +51,11 @@ def _keep_report(result: dict[str, Any], edition: str) -> None:
 
 
 def invoke(payload: dict[str, Any]) -> dict[str, Any]:
+    if payload.get("action") == "recall":
+        # The free read-back (recall_cli.py): served here so a caller with no AWS credentials gets it too.
+        argv = payload.get("argv")
+        result, code = recall_run.run([str(a) for a in argv] if isinstance(argv, list) else [])
+        return {"result": result, "exit_code": code}
     with tempfile.TemporaryDirectory() as scratch:
         result, code = research_run.run(_argv(payload, Path(scratch)))
     # The scratch copy is gone with the directory; the caller saves its own and S3 keeps one.

@@ -1,10 +1,11 @@
+import sys
 from unittest.mock import MagicMock, patch
 
 import pytest
 
-import recall_cli
 from domain.digest_snapshot import DigestSnapshot
 from domain.models import Trend, TrendEvidence, TrendMemory
+from entrypoints import recall_run as recall_cli
 
 
 def _snapshot() -> dict:
@@ -91,3 +92,45 @@ class TestBadArgumentsAreRejectedAsJson:
         assert (result["status"], code) == ("rejected", recall_cli.EXIT_REJECTED)
         assert result["error"]
         assert capsys.readouterr().out == ""
+
+
+def test_the_cli_reads_through_the_runtime_by_default_and_in_process_with_local(monkeypatch, capsys):
+    import recall_cli as cli
+
+    calls = []
+    monkeypatch.setattr(
+        cli, "invoke_research_runtime", lambda payload: (calls.append(payload) or ({"status": "succeeded"}, 0))
+    )
+    monkeypatch.setattr(sys, "argv", ["recall_cli.py", "trends", "--edition", "invest"])
+    with pytest.raises(SystemExit) as done:
+        cli.main()
+    assert done.value.code == 0 and calls == [{"action": "recall", "argv": ["trends", "--edition", "invest"]}]
+
+
+def test_the_runtime_serves_the_recall_action(monkeypatch):
+    from entrypoints import research_runtime
+
+    monkeypatch.setattr(research_runtime.recall_run, "run", lambda argv: ({"status": "succeeded", "argv": argv}, 0))
+    assert research_runtime.invoke({"action": "recall", "argv": ["digest", "2026-12-12"]}) == {
+        "result": {"status": "succeeded", "argv": ["digest", "2026-12-12"]},
+        "exit_code": 0,
+    }
+
+
+def test_a_connect_timeout_says_nothing_was_sent(monkeypatch):
+    import httpx
+
+    from adapters import agentcore_runtime
+
+    for name in ("RUNTIME_ARN", "TOKEN_URL", "CLIENT_ID", "CLIENT_SECRET", "SCOPE"):
+        monkeypatch.setenv(f"OMNISUMMARY_RESEARCH_{name}", "arn:aws:bedrock-agentcore:r:1:runtime/x")
+    monkeypatch.setattr(agentcore_runtime, "_token", lambda settings: "t")
+
+    def refuse(*args, **kwargs):
+        raise httpx.ConnectTimeout("timed out")
+
+    monkeypatch.setattr(agentcore_runtime.httpx, "post", refuse)
+    with pytest.raises(agentcore_runtime.RuntimeClientError) as error:
+        agentcore_runtime.invoke_research_runtime({"topic": "t"})
+    assert not isinstance(error.value, agentcore_runtime.RuntimeRunUnknownError)
+    assert "nothing was sent" in str(error.value)
