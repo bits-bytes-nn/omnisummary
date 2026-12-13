@@ -158,13 +158,14 @@ class OmniSummaryResearchStack(Stack):
             },
         )
         runtime.node.add_dependency(role)
-        # The Runtime writes to this group (per endpoint); owned here so it is kept a month, not forever.
-        logs.LogGroup(
+        # The Runtime creates its own log group (per endpoint) when it is created, so a LogGroup resource here
+        # collided with it ("already exists", first deploy 2026-12-13). LogRetention sets a month on the existing
+        # group instead of keeping its logs forever.
+        logs.LogRetention(
             self,
-            "ResearchRuntimeLogGroup",
+            "ResearchRuntimeLogRetention",
             log_group_name=f"/aws/bedrock-agentcore/runtimes/{runtime.attr_agent_runtime_id}-DEFAULT",
             retention=logs.RetentionDays.ONE_MONTH,
-            removal_policy=RemovalPolicy.DESTROY,
         )
 
         CfnOutput(self, "ResearchRuntimeArn", value=runtime.attr_agent_runtime_arn)
