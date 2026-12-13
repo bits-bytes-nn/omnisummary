@@ -356,6 +356,9 @@ class PipelineConfig(_StrictModel):
     # tokens a run, eleven times the AI/ML edition's.
     ranking_text_max_chars: int | None = Field(default=None, ge=1)
     ranking_batch_size: int = Field(default=40, ge=1)
+    # Ranking Health emails only below this share of candidates scored; above it the loss is logged (the 30-day
+    # cases sat at 87-88% from model parse failures, with nothing for the operator to do).
+    ranking_alert_min_coverage: float = Field(default=0.8, ge=0.0, le=1.0)
     # How many ranking batches may be in flight against Bedrock at once. Unbounded fan-out threw
     # every batch at Converse simultaneously, so a large day self-throttled (ThrottlingException)
     # and dropped whole batches of candidates.
@@ -457,6 +460,12 @@ class PipelineConfig(_StrictModel):
     # image model with every render that features the narrator so he looks the same every day. A path
     # relative to the project root; the Dockerfile copies assets/.
     visual_character_reference: str = "assets/persona.jpg"
+
+    @property
+    def voice_with_rules(self) -> str:
+        """The narrator's voice with the edition's rules after it (the investing digest must make no buy/sell
+        call): one join for the editor and the evidence step."""
+        return "\n".join(filter(None, (self.digest_voice_guidance, self.domain_rules.strip())))
 
     @model_validator(mode="after")
     def _a_primary_quota_names_its_sources(self) -> "PipelineConfig":
@@ -631,6 +640,16 @@ class AWSConfig(_StrictModel):
 
 
 EDITION_ENV = "OMNISUMMARY_EDITION"
+
+
+def local_editions(config_dir: Path | None = None) -> list[str]:
+    """The editions beside the AI/ML one that have a local config/<edition>.yaml (templates excluded), sorted:
+    the one discovery deploy.py, release.sh, cost_report, put_inference_profiles, eval_harness and the image
+    check share, so a new edition is picked up everywhere at once."""
+    directory = config_dir or Path(__file__).resolve().parent.parent / "config"
+    return sorted(
+        path.stem for path in directory.glob("*.yaml") if path.stem != "config" and not path.stem.endswith("-template")
+    )
 
 
 class Config(_StrictModel):

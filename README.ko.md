@@ -109,6 +109,8 @@ uv run python recall_cli.py trends
 | `THREADS_ACCESS_TOKEN`, `THREADS_USER_ID` | Threads 게시(AWS에서는 매주 갱신) |
 | `ALERT_EMAIL` | 이메일 알림. 배포에 필요하다 |
 | `S3_SYNC_ACCESS_KEY_ID`, `S3_SYNC_SECRET_ACCESS_KEY` | 무인 로컬 동기화용 키(선택) |
+| `OPENALEX_API_KEY` | 프로젝트 몫 한도로 OpenAlex 논문 검색(키 없이 부르면 IP당 작은 공용 한도라 429가 난다) |
+| `OMNISUMMARY_RESEARCH_RUNTIME_ARN`, `_TOKEN_URL`, `_CLIENT_ID`, `_SCOPE`, `_CLIENT_SECRET` | `research_cli.py`와 `recall_cli.py`를 리서치 Runtime으로 부른다. 배포 뒤에 적는다(docs/operations.md) |
 
 ### RSSHub로 X 읽기
 

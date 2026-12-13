@@ -122,7 +122,7 @@ class TestCreateMemoryStore:
     def test_local_when_no_profile_is_configured_and_no_memory_is_deployed(self, monkeypatch):
         monkeypatch.delenv("MEMORY_ID", raising=False)
         config = Config()
-        with patch("adapters.memory._deployed_memory_id", return_value=""), patch("adapters.memory.boto3.Session"):
+        with patch("adapters.memory._deployed_memory_id", return_value=""), patch("adapters.aws.boto3.Session"):
             assert isinstance(create_memory_store(config), LocalMemoryStore)
 
     def test_no_memory_on_the_configured_profile_is_unreadable_not_empty(self, monkeypatch):
@@ -132,9 +132,9 @@ class TestCreateMemoryStore:
         config = Config()
         config.aws.profile = "research"
         with (
-            patch("adapters.memory.available_boto_profile", return_value="research"),
+            patch("adapters.aws.available_boto_profile", return_value="research"),
             patch("adapters.memory._deployed_memory_id", return_value=""),
-            patch("adapters.memory.boto3.Session"),
+            patch("adapters.aws.boto3.Session"),
         ):
             with pytest.raises(MemoryReadError, match="No AgentCore memory"):
                 create_memory_store(config)
@@ -145,9 +145,9 @@ class TestCreateMemoryStore:
         config = Config()
         config.aws.profile = "research"
         with (
-            patch("adapters.memory.available_boto_profile", return_value=None),
+            patch("adapters.aws.available_boto_profile", return_value=None),
             patch("adapters.memory._deployed_memory_id", return_value="mem-1"),
-            patch("adapters.memory.boto3.Session") as session,
+            patch("adapters.aws.boto3.Session") as session,
         ):
             assert isinstance(create_memory_store(config), AgentCoreMemoryStore)
         assert session.call_args.kwargs["profile_name"] is None
@@ -158,7 +158,7 @@ class TestCreateMemoryStore:
         monkeypatch.delenv("MEMORY_ID", raising=False)
         session = MagicMock()
         session.client.return_value.get_paginator.return_value.paginate.side_effect = RuntimeError("expired token")
-        with patch("adapters.memory.boto3.Session", return_value=session):
+        with patch("adapters.aws.boto3.Session", return_value=session):
             with pytest.raises(MemoryReadError, match="expired token"):
                 create_memory_store(get_config())
 
@@ -170,7 +170,7 @@ class TestCreateMemoryStore:
         session.client.return_value.get_paginator.return_value.paginate.return_value = [
             {"memories": [{"id": "other_dev_digest_state-AAA"}, {"id": "omnisummary_dev_digest_state-9GEp6f8MtL"}]}
         ]
-        with patch("adapters.memory.boto3.Session", return_value=session):
+        with patch("adapters.aws.boto3.Session", return_value=session):
             store = create_memory_store(get_config())
         assert isinstance(store, AgentCoreMemoryStore)
         assert store.memory_id == "omnisummary_dev_digest_state-9GEp6f8MtL"
@@ -181,7 +181,7 @@ class TestCreateMemoryStore:
     def test_agentcore_when_memory_id_set(self, monkeypatch):
         monkeypatch.setenv("MEMORY_ID", "mem-123")
         session = MagicMock()
-        with patch("adapters.memory.boto3.Session", return_value=session):
+        with patch("adapters.aws.boto3.Session", return_value=session):
             store = create_memory_store(get_config())
         assert isinstance(store, AgentCoreMemoryStore)
         assert store.memory_id == "mem-123"
@@ -364,6 +364,6 @@ class TestEditionSessions:
         monkeypatch.setenv("MEMORY_ID", "mem-123")
         config = MagicMock()
         config.edition = "invest"
-        with patch("adapters.memory.boto3.Session"):
+        with patch("adapters.aws.boto3.Session"):
             assert create_memory_store(config, edition="").session_prefix == AgentCoreMemoryStore.DIGEST_SESSION_PREFIX
             assert create_memory_store(config).session_prefix == f"{AgentCoreMemoryStore.DIGEST_SESSION_PREFIX}-invest"

@@ -246,6 +246,15 @@ class TestThreadsOutcomeAlert:
             visual_handler._maybe_alert_threads_outcome(ThreadsDelivery(0, 6), date(2026, 8, 18))
         assert "FAILED" in sns.publish.call_args.kwargs["Subject"]
 
+    def test_a_total_failure_names_metas_error(self, monkeypatch):
+        # An expired token (code 190) otherwise read like any failure, and its replay failed the same way.
+        monkeypatch.setenv("ALERT_SNS_TOPIC_ARN", "arn:aws:sns:ap-northeast-2:1:alerts")
+        sns = MagicMock()
+        outcome = ThreadsDelivery(0, 6, error="HTTP 400, code 190, subcode 463, OAuthException")
+        with patch("adapters.alerts.boto3.client", return_value=sns):
+            visual_handler._maybe_alert_threads_outcome(outcome, date(2026, 8, 18))
+        assert "HTTP 400, code 190, subcode 463, OAuthException" in sns.publish.call_args.kwargs["Message"]
+
     @pytest.mark.parametrize("posted", [1, 4])
     def test_a_live_root_is_deleted_before_the_stored_digest_is_re_posted(self, monkeypatch, posted):
         # Re-posting beside the live root left the day twice on the account.

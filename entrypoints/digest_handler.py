@@ -17,11 +17,13 @@ from application.digest_pipeline import (
     resolve_digest_window,
     run_collectors_with_health,
 )
-from domain.models import DigestResult, HealthReport, SourceStatus
+from application.ports import StateStore
+from domain.alerting import AlertState, decide, unhealthy
+from domain.models import DigestResult, HealthReport, RankingHealth
 from entrypoints import bootstrap
 from entrypoints.invocation import invoke_payload
 from shared import Config, get_correlation_id, is_running_in_aws, logger, set_correlation_id
-from shared.constants import DIGEST_ITEMS_METRIC
+from shared.constants import ALERT_STATE_KEY, DIGEST_ITEMS_METRIC
 
 
 def _emit_digest_items_metric(count: int) -> None:
@@ -32,51 +34,80 @@ def _emit_digest_items_metric(count: int) -> None:
     emit_emf({DIGEST_ITEMS_METRIC: count})
 
 
-def _maybe_alert(health: HealthReport, alert_on_empty: list[str] | None = None) -> None:
-    failed = health.failed_sources
-    # A STALE source also alerts: it produced items, but off an S3 park file whose local sync has
-    # stopped (or that couldn't be read), which otherwise stays invisible for days. So does a
-    # DEGRADED one: it produced items on time, but from only a fraction of its feeds.
-    stale = health.stale_sources
-    degraded = health.degraded_sources
-    # A source that ran clean and returned NOTHING leaves no exception, no stale park file and no
-    # degraded ratio — it is simply dark. Only the sources config NAMES alert (collectors.
-    # alert_on_empty), so reddit/x quiet days can't page every morning.
-    empty = health.watched_empty(alert_on_empty)
-    if not (failed or stale or degraded or empty):
+def _maybe_alert(
+    health: HealthReport,
+    alert_on_empty: list[str] | None,
+    state_store: StateStore | None,
+    today: date,
+) -> None:
+    """Email the source health only on a change (domain.alerting): a newly unhealthy or recovered source, or a
+    FAILED one failing for a new reason; an unchanged failure is logged, with a weekly reminder. A STALE source
+    (its park file's local sync stopped), a DEGRADED one (a fraction of its feeds answered) and an EMPTY one that
+    config watches (collectors.alert_on_empty) count as unhealthy. Without a state store (a local run) every
+    unhealthy report is emailed, as before."""
+    previous = _alert_state(state_store)
+    decision = decide(previous, health, today, alert_on_empty)
+    if state_store is not None:
+        try:
+            state_store.write(ALERT_STATE_KEY, decision.state.model_dump_json())
+        except Exception:
+            logger.warning("Could not save the source-alert state", exc_info=True)
+    unhealthy_now = unhealthy(health, alert_on_empty)
+    if not decision.email and (state_store is not None or not unhealthy_now):
+        if decision.ongoing:
+            logger.info("Source health unchanged (ongoing: %s); no email", ", ".join(decision.ongoing))
         return
     fields = {}
-    if failed:
-        fields["Failed sources"] = ", ".join(failed)
-    if stale:
-        fields["Stale sources"] = ", ".join(stale)
-    if degraded:
-        fields["Degraded sources"] = ", ".join(degraded)
-    if empty:
-        fields["Empty sources"] = ", ".join(empty)
+    if decision.changed:
+        fields["New or changed"] = ", ".join(
+            f"{name} ({decision.state.sources[name].status.value.upper()})" for name in decision.changed
+        )
+    if decision.recovered:
+        fields["Recovered"] = ", ".join(decision.recovered)
+    if decision.ongoing:
+        fields["Still unhealthy"] = ", ".join(
+            f"{name} since {decision.state.sources[name].since.isoformat()}" for name in decision.ongoing
+        )
     fields["Report"] = health.summary()
-    # The sources ride in the subject: a new failure (Tavily's spend limit, 11-25..11-30) arrived under the
-    # same subject as the daily Reddit 404 and went unread for six days.
-    affected = ", ".join(dict.fromkeys([*failed, *stale, *degraded, *empty]))
-    publish_alert(f"Source Health ({affected})", "ALERT", fields)
+    # The sources ride in the subject, so a new failure never hides under a known one's subject.
+    named = decision.changed or decision.recovered or decision.ongoing or list(unhealthy_now)
+    kind = "Source Health reminder" if decision.reminder else "Source Health"
+    publish_alert(f"{kind} ({', '.join(named)})", "ALERT" if decision.changed or unhealthy_now else "OK", fields)
 
 
-def _maybe_alert_ranking(digest: DigestResult | None, digest_date: date) -> None:
-    """Notice when the digest was built on an INCOMPLETE candidate pool (a ranking batch that failed
-    every retry deletes ~40 candidates from the day). The digest itself reads perfectly normally,
-    which is why it needs saying. Silent when nothing was lost."""
+def _alert_state(state_store: StateStore | None) -> AlertState:
+    if state_store is None:
+        return AlertState()
+    try:
+        raw = state_store.read(ALERT_STATE_KEY)
+        return AlertState.model_validate_json(raw) if raw else AlertState()
+    except Exception:
+        # An unreadable state is a fresh start: every unhealthy source is then "new" and is emailed once.
+        logger.warning("Could not read the source-alert state; starting fresh", exc_info=True)
+        return AlertState()
+
+
+def _maybe_alert_ranking(digest: DigestResult | None, digest_date: date, min_coverage: float) -> None:
+    """Notice when the digest was built on an INCOMPLETE candidate pool (a ranking batch that failed every retry
+    deletes ~40 candidates from the day). The digest itself reads normally, which is why it needs saying — but
+    only below `pipeline.ranking_alert_min_coverage`: the three 30-day cases (87-88% coverage, a model parse
+    failure) had nothing for the operator to do, so above the floor it is logged."""
     health = digest.ranking_health if digest else None
-    if health is None or not health.degraded:
+    if not isinstance(health, RankingHealth) or not health.degraded:
+        return
+    if health.coverage >= min_coverage:
+        logger.warning("Ranking partly lost (%s); above the alert floor, not emailed", health.summary())
         return
     publish_alert("Ranking Health", "ALERT", {"Digest date": digest_date.isoformat(), "Detail": health.summary()})
 
 
-def _maybe_alert_availability(digest: DigestResult | None) -> None:
+def _maybe_alert_availability(digest: DigestResult | None, state_store: StateStore | None, today: date) -> None:
     """The availability facts are an input of the edition like a source: a lookup that could not be read is a
-    DEGRADED source in the Source Health alert (the posts then say the facts could not be checked)."""
+    DEGRADED source in the Source Health alert (the posts then say the facts could not be checked), under the
+    same change-only rule."""
     health = digest.availability_health if digest else None
-    if health is not None and health.status != SourceStatus.OK:
-        _maybe_alert(HealthReport(sources=[health]))
+    if health is not None:
+        _maybe_alert(HealthReport(sources=[health]), None, state_store, today)
 
 
 def _maybe_alert_grounding(digest: DigestResult | None, digest_date: date) -> None:
@@ -143,7 +174,7 @@ async def _run(event: dict[str, Any] | None = None) -> None:
     )
     logger.info("Collected %d total items", len(collected_items))
     logger.info("Source health report:\n%s", health.summary())
-    _maybe_alert(health, config.collectors.alert_on_empty)
+    _maybe_alert(health, config.collectors.alert_on_empty, state_store, digest_date)
 
     if not collected_items:
         logger.warning("No items collected. Exiting.")
@@ -161,9 +192,9 @@ async def _run(event: dict[str, Any] | None = None) -> None:
     # keeping them apart means a pipeline exception can never swallow the collector notice, and a
     # digest built on a pool that lost a whole ranking batch is reported even though the digest
     # itself looks entirely normal.
-    _maybe_alert_ranking(digest, digest_date)
+    _maybe_alert_ranking(digest, digest_date, config.pipeline.ranking_alert_min_coverage)
     _maybe_alert_grounding(digest, digest_date)
-    _maybe_alert_availability(digest)
+    _maybe_alert_availability(digest, state_store, digest_date)
 
     if result is not None:
         try:

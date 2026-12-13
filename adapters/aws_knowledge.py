@@ -8,10 +8,9 @@ import asyncio
 import json
 from typing import Any
 
-import boto3
 import httpx
 
-from adapters.aws import available_boto_profile
+from adapters.aws import session as aws_session
 from application.ports import BedrockModel, Catalog, DocChunk, InferenceProfile
 from shared import logger, retry_async
 from shared.config import AvailabilityConfig, AWSConfig
@@ -74,7 +73,7 @@ class AwsKnowledgeAvailability:
         return await asyncio.to_thread(self._bedrock_models)
 
     def _bedrock_models(self) -> dict[str, BedrockModel]:
-        session = boto3.Session(region_name=self.config.region, profile_name=available_boto_profile(self.aws.profile))
+        session = aws_session(self.aws, self.config.region)
         client = session.client("bedrock", region_name=self.config.region)
         summaries = client.list_foundation_models().get("modelSummaries", [])
         names = {m["modelId"]: m.get("modelName", "") for m in summaries if m.get("modelId")}

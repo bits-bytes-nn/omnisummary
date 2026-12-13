@@ -1,7 +1,11 @@
+from datetime import date, timedelta
 from unittest.mock import MagicMock, patch
 
 from domain.models import HealthReport, SourceHealth, SourceStatus
 from entrypoints import digest_handler
+from tests.fakes import MemoryStateStore
+
+DAY = date(2026, 12, 14)
 
 
 def _report_with_failure() -> HealthReport:
@@ -17,21 +21,21 @@ class TestMaybeAlert:
     def test_no_topic_arn_skips(self, monkeypatch):
         monkeypatch.delenv("ALERT_SNS_TOPIC_ARN", raising=False)
         with patch("entrypoints.digest_handler.boto3.client") as mock_client:
-            digest_handler._maybe_alert(_report_with_failure())
+            digest_handler._maybe_alert(_report_with_failure(), None, None, DAY)
         mock_client.assert_not_called()
 
     def test_no_failures_skips(self, monkeypatch):
         monkeypatch.setenv("ALERT_SNS_TOPIC_ARN", "arn:aws:sns:::topic")
         healthy = HealthReport(sources=[SourceHealth(name="rss", item_count=5, status=SourceStatus.OK)])
         with patch("entrypoints.digest_handler.boto3.client") as mock_client:
-            digest_handler._maybe_alert(healthy)
+            digest_handler._maybe_alert(healthy, None, None, DAY)
         mock_client.assert_not_called()
 
     def test_publishes_on_failure(self, monkeypatch):
         monkeypatch.setenv("ALERT_SNS_TOPIC_ARN", "arn:aws:sns:::topic")
         sns = MagicMock()
         with patch("entrypoints.digest_handler.boto3.client", return_value=sns):
-            digest_handler._maybe_alert(_report_with_failure())
+            digest_handler._maybe_alert(_report_with_failure(), None, None, DAY)
         sns.publish.assert_called_once()
         kwargs = sns.publish.call_args.kwargs
         assert kwargs["TopicArn"] == "arn:aws:sns:::topic"
@@ -49,7 +53,7 @@ class TestMaybeAlert:
         monkeypatch.setenv("STAGE", "prod")
         sns = MagicMock()
         with patch("entrypoints.digest_handler.boto3.client", return_value=sns):
-            digest_handler._maybe_alert(_report_with_failure())
+            digest_handler._maybe_alert(_report_with_failure(), None, None, DAY)
         assert sns.publish.call_args.kwargs["Subject"] == "[omnisummary/prod] Source Health (reddit) — ALERT"
 
     def test_message_carries_the_correlation_id(self, monkeypatch):
@@ -61,7 +65,7 @@ class TestMaybeAlert:
         set_correlation_id("abc123def456")
         sns = MagicMock()
         with patch("entrypoints.digest_handler.boto3.client", return_value=sns):
-            digest_handler._maybe_alert(_report_with_failure())
+            digest_handler._maybe_alert(_report_with_failure(), None, None, DAY)
         assert "abc123def456" in sns.publish.call_args.kwargs["Message"]
         assert "Correlation id" in sns.publish.call_args.kwargs["Message"]
 
@@ -77,18 +81,17 @@ class TestMaybeAlert:
         )
         sns = MagicMock()
         with patch("entrypoints.digest_handler.boto3.client", return_value=sns):
-            digest_handler._maybe_alert(report)
+            digest_handler._maybe_alert(report, None, None, DAY)
         sns.publish.assert_called_once()
         message = sns.publish.call_args.kwargs["Message"]
-        assert "Stale sources" in message and "youtube" in message
-        assert "Failed sources" not in message  # nothing failed
+        assert "New or changed: youtube (STALE)" in message
 
     def test_publish_error_is_swallowed(self, monkeypatch):
         monkeypatch.setenv("ALERT_SNS_TOPIC_ARN", "arn:aws:sns:::topic")
         sns = MagicMock()
         sns.publish.side_effect = Exception("network down")
         with patch("entrypoints.digest_handler.boto3.client", return_value=sns):
-            digest_handler._maybe_alert(_report_with_failure())
+            digest_handler._maybe_alert(_report_with_failure(), None, None, DAY)
         sns.publish.assert_called_once()  # attempted, and its failure did not escape
 
 
@@ -109,17 +112,17 @@ class TestEmptySourceAlert:
     def test_an_unwatched_empty_source_does_not_alert(self, monkeypatch):
         monkeypatch.setenv("ALERT_SNS_TOPIC_ARN", "arn:aws:sns:::topic")
         with patch("entrypoints.digest_handler.boto3.client") as mock_client:
-            digest_handler._maybe_alert(self._report_with_empty(), [])
+            digest_handler._maybe_alert(self._report_with_empty(), [], None, DAY)
         mock_client.assert_not_called()
 
     def test_a_watched_empty_source_alerts(self, monkeypatch):
         monkeypatch.setenv("ALERT_SNS_TOPIC_ARN", "arn:aws:sns:::topic")
         sns = MagicMock()
         with patch("entrypoints.digest_handler.boto3.client", return_value=sns):
-            digest_handler._maybe_alert(self._report_with_empty(), ["web_search"])
+            digest_handler._maybe_alert(self._report_with_empty(), ["web_search"], None, DAY)
         sns.publish.assert_called_once()
         message = sns.publish.call_args.kwargs["Message"]
-        assert "Empty sources" in message and "web_search" in message
+        assert "New or changed: web_search (EMPTY)" in message
         # reddit is empty too, but it is not on the watch list — it must not appear as an incident.
         assert "reddit" not in message.split("Report:")[0]
 
@@ -144,7 +147,7 @@ class TestRankingHealthAlert:
         sns = MagicMock()
         health = RankingHealth(batches_total=3, batches_failed=1, items_total=90, items_scored=60, items_lost=30)
         with patch("entrypoints.digest_handler.boto3.client", return_value=sns):
-            digest_handler._maybe_alert_ranking(self._digest(ranking_health=health), date(2026, 8, 18))
+            digest_handler._maybe_alert_ranking(self._digest(ranking_health=health), date(2026, 8, 18), 0.8)
         sns.publish.assert_called_once()
         assert "Ranking Health" in sns.publish.call_args.kwargs["Subject"]
         assert "30 of 90 candidates" in sns.publish.call_args.kwargs["Message"]
@@ -157,8 +160,8 @@ class TestRankingHealthAlert:
         monkeypatch.setenv("ALERT_SNS_TOPIC_ARN", "arn:aws:sns:::topic")
         with patch("entrypoints.digest_handler.boto3.client") as client:
             clean = RankingHealth(batches_total=2, items_total=60)
-            digest_handler._maybe_alert_ranking(self._digest(ranking_health=clean), date(2026, 8, 18))
-            digest_handler._maybe_alert_ranking(None, date(2026, 8, 18))
+            digest_handler._maybe_alert_ranking(self._digest(ranking_health=clean), date(2026, 8, 18), 0.8)
+            digest_handler._maybe_alert_ranking(None, date(2026, 8, 18), 0.8)
         client.assert_not_called()
 
 
@@ -174,7 +177,7 @@ class TestAvailabilityHealth:
             name="availability", status=SourceStatus.DEGRADED, detail="regional catalog could not be read this run"
         )
         with patch("adapters.alerts.boto3.client") as mock_client:
-            digest_handler._maybe_alert_availability(digest)
+            digest_handler._maybe_alert_availability(digest, None, DAY)
         message = mock_client.return_value.publish.call_args.kwargs["Message"]
         assert "availability" in message and "could not be read this run" in message
 
@@ -185,7 +188,90 @@ class TestAvailabilityHealth:
         clean = DigestResult(digest_text="t")
         clean.availability_health = SourceHealth(name="availability", item_count=4)
         with patch("adapters.alerts.boto3.client") as mock_client:
-            digest_handler._maybe_alert_availability(clean)
-            digest_handler._maybe_alert_availability(DigestResult(digest_text="t"))
-            digest_handler._maybe_alert_availability(None)
+            digest_handler._maybe_alert_availability(clean, None, DAY)
+            digest_handler._maybe_alert_availability(DigestResult(digest_text="t"), None, DAY)
+            digest_handler._maybe_alert_availability(None, None, DAY)
         mock_client.return_value.publish.assert_not_called()
+
+
+class TestChangeOnlySourceHealth:
+    """Only a change emails: the Reddit 404 that repeated every day from 11-17 (about 52 identical emails) is
+    logged after the first one, with a weekly reminder; a new failure or a recovery still emails."""
+
+    @staticmethod
+    def _send(report, store, day, watched=None):
+        sns = MagicMock()
+        with patch("entrypoints.digest_handler.boto3.client", return_value=sns):
+            digest_handler._maybe_alert(report, watched, store, day)
+        return sns.publish.call_args_list
+
+    def test_an_unchanged_failure_emails_once_then_weekly(self, monkeypatch):
+        monkeypatch.setenv("ALERT_SNS_TOPIC_ARN", "arn:aws:sns:::topic")
+        store = MemoryStateStore()
+        assert len(self._send(_report_with_failure(), store, DAY)) == 1
+        for offset in range(1, 7):
+            assert self._send(_report_with_failure(), store, DAY + timedelta(days=offset)) == []
+        reminder = self._send(_report_with_failure(), store, DAY + timedelta(days=7))
+        assert len(reminder) == 1
+        assert "Source Health reminder (reddit)" in reminder[0].kwargs["Subject"]
+        assert "Still unhealthy: reddit since 2026-12-14" in reminder[0].kwargs["Message"]
+
+    def test_a_new_failure_beside_a_known_one_emails_and_names_only_the_new_one(self, monkeypatch):
+        monkeypatch.setenv("ALERT_SNS_TOPIC_ARN", "arn:aws:sns:::topic")
+        store = MemoryStateStore()
+        self._send(_report_with_failure(), store, DAY)
+        report = _report_with_failure()
+        report.sources.append(
+            SourceHealth(name="web_search", status=SourceStatus.FAILED, detail="pay-as-you-go limit reached")
+        )
+        [call] = self._send(report, store, DAY + timedelta(days=1))
+        assert call.kwargs["Subject"] == "[omnisummary] Source Health (web_search) — ALERT"
+        assert "Still unhealthy: reddit" in call.kwargs["Message"]
+
+    def test_a_failed_source_failing_for_a_new_reason_emails(self, monkeypatch):
+        monkeypatch.setenv("ALERT_SNS_TOPIC_ARN", "arn:aws:sns:::topic")
+        store = MemoryStateStore()
+        self._send(_report_with_failure(), store, DAY)
+        report = _report_with_failure()
+        report.sources[1].detail = "429"
+        assert len(self._send(report, store, DAY + timedelta(days=1))) == 1
+
+    def test_a_degraded_count_that_moves_is_not_a_change(self, monkeypatch):
+        monkeypatch.setenv("ALERT_SNS_TOPIC_ARN", "arn:aws:sns:::topic")
+        store = MemoryStateStore()
+        degraded = HealthReport(sources=[SourceHealth(name="rsshub", status=SourceStatus.DEGRADED, detail="12 of 42")])
+        self._send(degraded, store, DAY)
+        degraded.sources[0].detail = "15 of 42"
+        assert self._send(degraded, store, DAY + timedelta(days=1)) == []
+
+    def test_a_recovery_emails_once(self, monkeypatch):
+        monkeypatch.setenv("ALERT_SNS_TOPIC_ARN", "arn:aws:sns:::topic")
+        store = MemoryStateStore()
+        self._send(_report_with_failure(), store, DAY)
+        healthy = HealthReport(
+            sources=[SourceHealth(name="rss", item_count=5), SourceHealth(name="reddit", item_count=3)]
+        )
+        [call] = self._send(healthy, store, DAY + timedelta(days=1))
+        assert call.kwargs["Subject"] == "[omnisummary] Source Health (reddit) — OK"
+        assert self._send(healthy, store, DAY + timedelta(days=2)) == []
+
+    def test_a_report_on_one_input_leaves_the_others_alone(self, monkeypatch):
+        monkeypatch.setenv("ALERT_SNS_TOPIC_ARN", "arn:aws:sns:::topic")
+        store = MemoryStateStore()
+        self._send(_report_with_failure(), store, DAY)
+        availability = HealthReport(sources=[SourceHealth(name="availability", item_count=4)])
+        assert self._send(availability, store, DAY) == []
+        assert self._send(_report_with_failure(), store, DAY + timedelta(days=1)) == []
+
+
+class TestRankingFloor:
+    def test_a_loss_above_the_floor_is_logged_not_emailed(self, monkeypatch):
+        from domain.models import DigestResult, RankingHealth
+
+        monkeypatch.setenv("ALERT_SNS_TOPIC_ARN", "arn:aws:sns:::topic")
+        health = RankingHealth(batches_total=4, batches_failed=0, items_total=150, items_scored=131, items_lost=19)
+        with patch("entrypoints.digest_handler.boto3.client") as client:
+            digest_handler._maybe_alert_ranking(
+                DigestResult(digest_text="b", ranking_health=health), date(2026, 12, 1), 0.8
+            )
+        client.assert_not_called()

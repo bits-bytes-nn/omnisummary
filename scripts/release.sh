@@ -28,14 +28,9 @@ docker build --platform linux/amd64 --provenance=false --build-arg GIT_REVISION=
 # The image that ships carries the operator's config, which CI never sees: the same import and config checks
 # as the CI docker job, on this image, before anything is pushed.
 check_image() {
-  docker run --rm --network none "$@" --entrypoint python "${ECR}:${SHA}" -m entrypoints.image_check
+  docker run --rm --network none --entrypoint python "${ECR}:${SHA}" -m entrypoints.image_check "$@"
 }
-check_image
-for edition_config in config/*.yaml; do
-  edition="$(basename "$edition_config" .yaml)"
-  case "$edition" in config | *-template) continue ;; esac
-  check_image -e OMNISUMMARY_EDITION="$edition"
-done
+check_image --all
 docker push "${ECR}:${SHA}"
 docker push "${ECR}:latest"
 DIGEST_IMAGE_REF="$(aws ecr describe-images --profile "$PROFILE" --region "$REGION" --repository-name "$REPO" \
@@ -46,16 +41,8 @@ echo "Deploying ${SHA:0:12} as ${DIGEST_IMAGE_REF}"
 # repository under a research- tag. Checked before the push: the server and every edition's config import and load.
 docker buildx build --platform linux/arm64 --provenance=false --load -f Dockerfile.research \
   --build-arg GIT_REVISION="$SHA" -t "${ECR}:research-${SHA}" .
-EDITIONS=""
-for edition_config in config/*.yaml; do
-  edition="$(basename "$edition_config" .yaml)"
-  case "$edition" in config | *-template) continue ;; esac
-  EDITIONS="$EDITIONS $edition"
-done
-# shellcheck disable=SC2086 # one argument per edition
 docker run --rm --network none --platform linux/arm64 --entrypoint python "${ECR}:research-${SHA}" -c \
-  "import sys, entrypoints.research_runtime; from shared import Config; [Config.load(e) for e in (None, *sys.argv[1:])]" \
-  $EDITIONS
+  "import entrypoints.research_runtime; from shared import Config; from shared.config import local_editions; [Config.load(e) for e in (None, *local_editions())]"
 docker push "${ECR}:research-${SHA}"
 RESEARCH_IMAGE_REF="$(aws ecr describe-images --profile "$PROFILE" --region "$REGION" --repository-name "$REPO" \
   --image-ids imageTag="research-$SHA" --query 'imageDetails[0].imageDigest' --output text)"

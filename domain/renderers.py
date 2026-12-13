@@ -4,7 +4,15 @@ import re
 from datetime import date, timedelta
 from typing import NamedTuple
 
-from domain.formatting import URL_RE, _trim_url, split_sentences, strip_markup, threads_meta_line, truncate_at_word
+from domain.formatting import (
+    URL_RE,
+    _trim_url,
+    split_sentences,
+    strip_markup,
+    threads_len,
+    threads_meta_line,
+    truncate_at_word,
+)
 from domain.models import DigestContent
 from shared import THREADS_MAX_POST_CHARS, THREADS_POST_SEPARATOR, logger
 
@@ -53,28 +61,28 @@ def _fit_one_post(
 
     # The body as the editor wrote it whenever it fits: re-joining its sentences respaces quotes and
     # parentheses and drops its paragraph breaks.
-    if len(whole := assemble(body.strip())) <= max_len:
+    if threads_len(whole := assemble(body.strip())) <= max_len:
         return whole
     body_sents = split_sentences(body)
     # Drop body sentences from the end while keeping the implication block.
     while body_sents:
         candidate = assemble(" ".join(body_sents))
-        if len(candidate) <= max_len:
+        if threads_len(candidate) <= max_len:
             return candidate
         body_sents.pop()
     # No body sentence fits alongside the implication. Keep the implication alone if it fits.
-    if impl and len(assemble("")) <= max_len:
+    if impl and threads_len(assemble("")) <= max_len:
         return assemble("")
 
     # Even the implication won't fit. Word-trim the body into the remaining room (never drop
     # it to bare title+URL), or word-trim the title if title+URL alone overflow.
     bare = assemble("", keep_impl=False)
-    room = max_len - len(bare) - len(THREADS_POST_SEPARATOR)
+    room = max_len - threads_len(bare) - threads_len(THREADS_POST_SEPARATOR)
     if room > 0 and body.strip():
         return assemble(truncate_at_word(body, room), keep_impl=False)
-    if len(bare) <= max_len:
+    if threads_len(bare) <= max_len:
         return bare
-    room = max_len - (len(url.strip()) + len(THREADS_POST_SEPARATOR) if url.strip() else 0)
+    room = max_len - (threads_len(url.strip()) + threads_len(THREADS_POST_SEPARATOR) if url.strip() else 0)
     return THREADS_POST_SEPARATOR.join([p for p in (truncate_at_word(title, max(0, room)), url.strip()) if p])
 
 
@@ -82,7 +90,7 @@ def _fit_lead(lead: str, cap: int = THREADS_MAX_POST_CHARS) -> str:
     """Fit the root text (the digest lead) into one Threads post, keeping whole sentences from the
     front, so the countdown gag that opens it survives. Logged at WARNING because a trimmed lead
     means the editor's prose budget was overrun."""
-    if len(lead) <= cap:
+    if threads_len(lead) <= cap:
         return lead
     logger.warning("Threads lead is %d chars (cap %d); trimming prose", len(lead), cap)
     return _pack_sentences(lead, cap)
@@ -91,7 +99,7 @@ def _fit_lead(lead: str, cap: int = THREADS_MAX_POST_CHARS) -> str:
 def _pack_sentences(text: str, max_len: int) -> str:
     """Keep whole leading sentences up to max_len; word-trim when even the first one overflows."""
     kept = split_sentences(text)
-    while kept and len(" ".join(kept)) > max_len:
+    while kept and threads_len(" ".join(kept)) > max_len:
         kept.pop()
     return " ".join(kept) if kept else truncate_at_word(text, max_len)
 
@@ -104,7 +112,7 @@ def _with_story_index(lead: str, titles: list[str], cap: int = THREADS_MAX_POST_
     lines = [f"{STORY_INDEX_BULLET}{title.strip()}" for title in titles if title.strip()]
     for kept in range(len(lines), 0, -1):
         root = THREADS_POST_SEPARATOR.join((lead, "\n".join(lines[:kept])))
-        if len(root) <= cap:
+        if threads_len(root) <= cap:
             if kept < len(lines):
                 logger.info("Threads root lists %d of %d other stories (cap %d)", kept, len(lines), cap)
             return root
@@ -113,7 +121,7 @@ def _with_story_index(lead: str, titles: list[str], cap: int = THREADS_MAX_POST_
 
 def footer_overhead(footer: str) -> int:
     """Characters a code-owned footer takes from the post it closes."""
-    return len(THREADS_POST_SEPARATOR) + len(footer.strip()) if footer.strip() else 0
+    return threads_len(THREADS_POST_SEPARATOR) + threads_len(footer.strip()) if footer.strip() else 0
 
 
 def root_title(template: str, digest_date: date, days_covered: int) -> str:
@@ -186,10 +194,10 @@ def _trim_long_sentence(sentence: str, max_len: int) -> str:
     if not urls:
         return truncate_at_word(sentence, max_len)
     tail = _trim_url(urls[-1])
-    if len(tail) >= max_len:  # the URL alone overflows — nothing useful to keep but the URL
+    if threads_len(tail) >= max_len:  # the URL alone overflows — nothing useful to keep but the URL
         return tail[:max_len]
     prose = sentence[: sentence.rfind(tail)].rstrip(" (")
-    trimmed = truncate_at_word(prose, max_len - len(tail) - 1)
+    trimmed = truncate_at_word(prose, max_len - threads_len(tail) - 1)
     return f"{trimmed} {tail}".strip()
 
 
@@ -205,7 +213,7 @@ _THREADS_INDEX_SEPARATOR = "  "
 def research_post_budget(max_posts: int) -> int:
     """Characters the agent may write per research post: the renderer prepends the "N/M" index after
     the agent has counted, so ten compliant 498-character posts were all trimmed."""
-    return THREADS_MAX_POST_CHARS - len(f"{max_posts}/{max_posts}{_THREADS_INDEX_SEPARATOR}")
+    return THREADS_MAX_POST_CHARS - threads_len(f"{max_posts}/{max_posts}{_THREADS_INDEX_SEPARATOR}")
 
 
 def _renumber_threads_posts(posts: list[str]) -> list[str]:
@@ -229,13 +237,13 @@ def _trim_oversize_post(post: str) -> str:
     unnumbered posts — the choppy mess this guards against. Instead: keep the first line (the
     'N/M 소제목' heading) and its blank line, then drop trailing body sentences from the end until
     the whole post fits, preserving a trailing citation URL on the last kept sentence."""
-    if len(post) <= THREADS_MAX_POST_CHARS:
+    if threads_len(post) <= THREADS_MAX_POST_CHARS:
         return post
     logger.info("Threads research post exceeds %d chars, trimming to fit", THREADS_MAX_POST_CHARS)
     head, _, body = post.partition("\n")
     heading = head.strip()
     body = body.strip()
-    room = THREADS_MAX_POST_CHARS - len(heading) - 2  # reserve "heading\n\n"
+    room = THREADS_MAX_POST_CHARS - threads_len(heading) - 2  # reserve "heading\n\n"
     if not body or room <= 0:
         # No heading/body split (one long line), or the heading alone already fills the post so
         # there's no body room to preserve — trim the whole post as one run (keeps a trailing URL).
@@ -244,7 +252,7 @@ def _trim_oversize_post(post: str) -> str:
     # end never drops the source. Keep leading sentences that fit, then re-append the citation.
     body_urls = URL_RE.findall(body)
     citation = _trim_url(body_urls[-1]) if body_urls else ""
-    prose_room = room - (len(citation) + 1) if citation else room
+    prose_room = room - (threads_len(citation) + 1) if citation else room
     sentences = split_sentences(body) or [body]
     kept: list[str] = []
     for sentence in sentences:
@@ -253,11 +261,11 @@ def _trim_oversize_post(post: str) -> str:
         if citation and _trim_url(sentence) == citation:
             continue
         candidate = " ".join(kept + [sentence])
-        if len(candidate) > prose_room and kept:
+        if threads_len(candidate) > prose_room and kept:
             break
         kept.append(sentence)
     trimmed = " ".join(kept).strip()
-    if not trimmed or len(trimmed) > max(0, prose_room):
+    if not trimmed or threads_len(trimmed) > max(0, prose_room):
         # Even the first body sentence overflows the room — word-trim it to fit the prose room.
         trimmed = truncate_at_word(sentences[0], max(0, prose_room))
     if citation and citation not in trimmed:
@@ -265,7 +273,9 @@ def _trim_oversize_post(post: str) -> str:
     result = f"{heading}\n\n{trimmed}".strip()
     # Final guard: the post is GUARANTEED <=500 chars regardless of heading/body pathology, so the
     # downstream API truncation in post_to_threads never has to blind-cut (and dry-run matches prod).
-    return result if len(result) <= THREADS_MAX_POST_CHARS else _trim_long_sentence(post, THREADS_MAX_POST_CHARS)
+    return (
+        result if threads_len(result) <= THREADS_MAX_POST_CHARS else _trim_long_sentence(post, THREADS_MAX_POST_CHARS)
+    )
 
 
 class ThreadsResearchRender(NamedTuple):

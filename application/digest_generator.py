@@ -19,6 +19,7 @@ from domain.formatting import (
     source_tag_and_metrics,
     split_sentences,
     threads_item_overhead_chars,
+    threads_len,
     threads_meta_line,
 )
 from domain.models import (
@@ -58,6 +59,37 @@ def _evidence_block(text: str) -> str:
 class DigestContentError(ValueError):
     """The editor's output could not be turned into a digest carrying at least one story.
     Retryable: a re-ask usually succeeds, since the cause is a one-off malformed emission."""
+
+
+def digest_prompt_vars(
+    config: PipelineConfig,
+    *,
+    items_text: str,
+    trends_context: str,
+    target_count: int,
+    recent_leads: str,
+    recent_titles: str,
+    lead_budget: int,
+) -> dict[str, object]:
+    """DigestPrompt's inputs: the day's parts as given, the edition's own from its config. One builder for the
+    editor and the prompt pins (tests/test_edition_prompt_renders.py), so a pin covers what production sends."""
+    return {
+        "items_text": items_text,
+        "trends_context": trends_context or "(No trend data available yet.)",
+        "language_rules": DIGEST_LANGUAGE_RULES,
+        "audience": config.digest_audience_description,
+        "body_guidance": config.digest_body_guidance,
+        # The edition's rules ride with the voice: the investing digest must make no buy/sell call.
+        "voice_guidance": config.voice_with_rules,
+        "target_count": target_count,
+        "criteria": config.ranking_criteria,
+        "selection_guidance": f"\n{g}" if (g := config.selection_guidance.strip()) else "",
+        "recent_leads": recent_leads,
+        "recent_titles": recent_titles,
+        "prose_budget_rule": _PROSE_BUDGET_RULE,
+        "implication_guidance": config.digest_implication_guidance,
+        "lead_guidance": config.digest_lead_guidance.replace("{lead_budget}", str(lead_budget)),
+    }
 
 
 class DigestGenerator:
@@ -116,25 +148,15 @@ class DigestGenerator:
         reserve = self.config.evidence_remark_chars if research is not None else 0
         items_text = self._format_ranked_items(ranked_items, reserve)
         chain = DigestPrompt.get_prompt() | self.llm | StrOutputParser()
-        prompt_vars = {
-            "items_text": items_text,
-            "trends_context": trends_context or "(No trend data available yet.)",
-            "language_rules": DIGEST_LANGUAGE_RULES,
-            "audience": self.config.digest_audience_description,
-            "body_guidance": self.config.digest_body_guidance,
-            # The edition's rules ride with the voice: the investing digest must make no buy/sell call.
-            "voice_guidance": "\n".join(
-                filter(None, (self.config.digest_voice_guidance, self.config.domain_rules.strip()))
-            ),
-            "target_count": target_count,
-            "criteria": self.config.ranking_criteria,
-            "selection_guidance": f"\n{g}" if (g := self.config.selection_guidance.strip()) else "",
-            "recent_leads": _format_recent_leads(recent_leads),
-            "recent_titles": format_recent_titles(recent_titles),
-            "prose_budget_rule": _PROSE_BUDGET_RULE,
-            "implication_guidance": self.config.digest_implication_guidance,
-            "lead_guidance": self.config.digest_lead_guidance.replace("{lead_budget}", str(self._lead_budget(intro))),
-        }
+        prompt_vars = digest_prompt_vars(
+            self.config,
+            items_text=items_text,
+            trends_context=trends_context,
+            target_count=target_count,
+            recent_leads=_format_recent_leads(recent_leads),
+            recent_titles=format_recent_titles(recent_titles),
+            lead_budget=self._lead_budget(intro),
+        )
 
         async def _ask_editor() -> tuple[DigestContent, list[CollectedItem]]:
             content = self._parse_content(await chain.ainvoke(prompt_vars))
@@ -232,7 +254,7 @@ class DigestGenerator:
         return max(
             0,
             THREADS_MAX_POST_CHARS
-            - len(intro)
+            - threads_len(intro)
             - footer_overhead(self.config.threads_footer)
             - footer_overhead(self.config.threads_root_title),
         )
@@ -386,7 +408,7 @@ class DigestGenerator:
         blocks: list[str] = []
         for i, (item, src) in enumerate(zip(content.items, sources, strict=True)):
             found = evidence.get(normalize_url(src.url), "")
-            room = self._item_prose_budget(src) - len(item.title) - len(item.body)
+            room = self._item_prose_budget(src) - threads_len(item.title) - threads_len(item.body)
             if not found or room <= 0:
                 continue
             limits[i + 1] = room
@@ -405,9 +427,7 @@ class DigestGenerator:
             answer = await chain.ainvoke(
                 {
                     "domain": self.config.domain,
-                    "voice_guidance": "\n".join(
-                        filter(None, (self.config.digest_voice_guidance, self.config.domain_rules.strip()))
-                    ),
+                    "voice_guidance": self.config.voice_with_rules,
                     "language_rules": DIGEST_LANGUAGE_RULES,
                     "stories": "\n\n".join(blocks),
                     # The label's own text is not quoted: given it, the model wrote it into 15 of 60 remarks.

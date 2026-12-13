@@ -369,3 +369,35 @@ class TestDeclaresPaid:
         assert not rb.declares_paid(related, self.PAGE)
         assert not rb.declares_paid('<p>"isAccessibleForFree": false is how sites mark paywalls</p>', self.PAGE)
         assert not rb.declares_paid('<script type="application/ld+json">{not json</script>', self.PAGE)
+
+
+async def test_a_refused_market_call_is_counted_and_raised_not_returned_as_empty(monkeypatch):
+    import httpx
+
+    from adapters import research_backends
+    from application.ports import SourceRefusedError
+
+    def answer(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(429, text="Too Many Requests", request=request)
+
+    transport = httpx.MockTransport(answer)
+    real = httpx.AsyncClient
+    monkeypatch.setattr(research_backends.httpx, "AsyncClient", lambda **kw: real(transport=transport, **kw))
+    sources = research_backends.WebResearchSources.__new__(research_backends.WebResearchSources)
+    sources.refused = __import__("collections").Counter()
+    sources.agent = type("A", (), {"search_request_timeout": 5})()
+    with pytest.raises(SourceRefusedError):
+        await sources.analyst_ratings("AAPL")
+    # The crumb handshake's 429 is the refusal (it used to become the crumb and look like a bad ticker).
+    assert sources.refused == {"query2.finance.yahoo.com": 1}
+
+
+async def test_the_tool_says_market_data_is_unavailable_when_the_source_refuses():
+    from application import research
+    from application.ports import SourceRefusedError
+
+    async def refuse(symbol):
+        raise SourceRefusedError("query2.finance.yahoo.com", 429)
+
+    text = await research._market_blocks("AAPL", 5, refuse, "no analyst ratings found")
+    assert "market data unavailable" in text and "check the ticker" not in text

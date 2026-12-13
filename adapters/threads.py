@@ -137,6 +137,20 @@ def publish_may_be_live(exc: Exception) -> bool:
     return not isinstance(exc, httpx.ConnectError)
 
 
+def meta_error(exc: httpx.HTTPStatusError) -> str:
+    """Meta's error code, subcode and type from a failed Graph API call ("HTTP 400, code 190, subcode 463,
+    OAuthException"), never the message text (it can echo request details)."""
+    parts = [f"HTTP {exc.response.status_code}"]
+    try:
+        err = exc.response.json().get("error", {}) or {}
+    except Exception:
+        err = {}
+    parts += [f"{key} {err[name]}" for key, name in (("code", "code"), ("subcode", "error_subcode")) if err.get(name)]
+    if err.get("type"):
+        parts.append(str(err["type"]))
+    return ", ".join(parts)
+
+
 def is_media_not_found(exc: httpx.HTTPStatusError) -> bool:
     # code 24 / subcode 4279009 ("media not found"): the container being published is not visible yet.
     try:
@@ -374,7 +388,7 @@ async def post_to_threads(
         return outcome
     except httpx.HTTPStatusError as e:
         logger.warning("Threads API error: %s — %s", e.response.status_code, e.response.text[:300])
-        return ThreadsDelivery(0, expected, uncertain=_root_may_be_live(e))
+        return ThreadsDelivery(0, expected, uncertain=_root_may_be_live(e), error=meta_error(e))
     except Exception as e:
         logger.warning("Unexpected error posting to Threads: %s", e)
         return ThreadsDelivery(0, expected, uncertain=_root_may_be_live(e))

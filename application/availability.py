@@ -20,6 +20,7 @@ from shared.models import ModelStage
 _TIMEOUT_SEC = 240
 HEALTH_NAME = "availability"
 _UNREAD = "could not be read this run"
+_AVAILABLE = "isAvailableIn"
 # Documentation pages kept per language query, and how much of each the editor reads.
 _DOCS_RESULTS = 2
 _DOCS_CHUNK_CHARS = 1500
@@ -133,7 +134,14 @@ def _fact_lines(
         own = [n for n in dict.fromkeys(match.catalog_names) if n in catalog.products]
         parents = [n for n in dict.fromkeys(match.parent_catalog_names) if n in catalog.products and n not in own]
         lines += [f'- {facts.catalog_source}: "{name}" {catalog.products[name]}' for name in own]
-        if not own:
+        claimed = match.all_regions_of.strip()
+        if not own and claimed in catalog.products and catalog.products[claimed].startswith(_AVAILABLE):
+            # The announcement itself says it ships wherever the parent does, and the parent is in the region.
+            lines.append(
+                f"- {facts.catalog_source}: the announced feature is offered in {config.region} (announcement: all "
+                f'"{claimed}" Regions; "{claimed}" {catalog.products[claimed]})'
+            )
+        elif not own:
             missing = "has no entry of its own" if catalog.complete else "has no entry in the part of the catalog read"
             lines.append(
                 f"- {facts.catalog_source}: the announced service or feature {missing}, so its own status there is unknown"

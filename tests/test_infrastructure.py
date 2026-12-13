@@ -134,6 +134,13 @@ class TestFoundationStack:
             },
         )
 
+    def test_the_item_texts_kept_for_ranking_replays_expire_after_a_month(self, templates):
+        foundation, _ = templates
+        [bucket] = foundation.find_resources("AWS::S3::Bucket").values()
+        rules = bucket["Properties"]["LifecycleConfiguration"]["Rules"]
+        texts = [r for r in rules if r.get("Prefix", "").endswith("digest_state/scored_texts/")]
+        assert texts and all(r["ExpirationInDays"] == 30 for r in texts)
+
     def test_s3_bucket_encrypted_and_versioned(self, templates):
         foundation, _ = templates
         foundation.has_resource_properties(
@@ -623,10 +630,14 @@ class TestAWeeklyEdition:
             for a in alarms
             if a.get("MetricName") == DIGEST_ITEMS_METRIC
         }
-        assert (empty[edition.edition]["EvaluationPeriods"], empty[edition.edition]["DatapointsToAlarm"]) == (7, 7)
-        assert empty[edition.edition]["Period"] * 7 <= 604_800
+        weekly_alarm = empty[edition.edition]
+        # Any empty run in the week alarms; the quiet days and the days before the first run do not.
+        assert (weekly_alarm["EvaluationPeriods"], weekly_alarm["DatapointsToAlarm"]) == (7, 1)
+        assert weekly_alarm["TreatMissingData"] == "notBreaching"
+        assert weekly_alarm["Period"] * 7 <= 604_800
         daily = next(a for key, a in empty.items() if key != edition.edition)
         assert daily["EvaluationPeriods"] == 1 and "DatapointsToAlarm" not in daily
+        assert daily["TreatMissingData"] == "breaching"
 
     def test_only_its_role_may_list_the_regions_bedrock_models(self, weekly):
         _, edition, foundation = weekly

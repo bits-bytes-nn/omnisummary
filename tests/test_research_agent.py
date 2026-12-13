@@ -34,7 +34,7 @@ class TestAgentPromptCaching:
         with (
             patch("adapters.research_agent.BedrockModel", side_effect=fake_bedrock_model),
             patch("adapters.research_agent.Agent", return_value=MagicMock(tool_names=["t"])),
-            patch("adapters.research_agent.boto3.Session", return_value=MagicMock()),
+            patch("adapters.aws.boto3.Session", return_value=MagicMock()),
             patch(
                 "adapters.research_agent.BedrockCrossRegionModelHelper.get_cross_region_model_id",
                 return_value=resolved_model_id,
@@ -78,7 +78,7 @@ class TestAgentToolInjection:
         with (
             patch("adapters.research_agent.BedrockModel", return_value=MagicMock()),
             patch("adapters.research_agent.Agent", side_effect=fake_agent),
-            patch("adapters.research_agent.boto3.Session", return_value=MagicMock()),
+            patch("adapters.aws.boto3.Session", return_value=MagicMock()),
             patch(
                 "adapters.research_agent.BedrockCrossRegionModelHelper.get_cross_region_model_id",
                 return_value="global.anthropic.claude-sonnet-5",
@@ -100,7 +100,7 @@ class TestAgentToolInjection:
         with (
             patch("adapters.research_agent.BedrockModel", return_value=MagicMock()),
             patch("adapters.research_agent.Agent", side_effect=fake_agent),
-            patch("adapters.research_agent.boto3.Session", return_value=MagicMock()),
+            patch("adapters.aws.boto3.Session", return_value=MagicMock()),
             patch(
                 "adapters.research_agent.BedrockCrossRegionModelHelper.get_cross_region_model_id",
                 return_value="global.anthropic.claude-sonnet-5",
@@ -146,7 +146,7 @@ class TestVoiceInjection:
         with (
             patch("adapters.research_agent.BedrockModel", return_value=MagicMock()),
             patch("adapters.research_agent.Agent", side_effect=fake_agent),
-            patch("adapters.research_agent.boto3.Session", return_value=MagicMock()),
+            patch("adapters.aws.boto3.Session", return_value=MagicMock()),
             patch(
                 "adapters.research_agent.BedrockCrossRegionModelHelper.get_cross_region_model_id",
                 return_value="global.anthropic.claude-sonnet-5",
@@ -193,7 +193,7 @@ class TestVoiceInjection:
         with (
             patch("adapters.research_agent.BedrockModel", return_value=MagicMock()),
             patch("adapters.research_agent.Agent", side_effect=fake_agent),
-            patch("adapters.research_agent.boto3.Session", return_value=MagicMock()),
+            patch("adapters.aws.boto3.Session", return_value=MagicMock()),
             patch(
                 "adapters.research_agent.BedrockCrossRegionModelHelper.get_cross_region_model_id",
                 return_value="global.anthropic.claude-sonnet-5",
@@ -277,7 +277,7 @@ class TestAgentTemperatureGating:
         with (
             patch("adapters.research_agent.BedrockModel", side_effect=fake_bedrock_model),
             patch("adapters.research_agent.Agent", return_value=MagicMock(tool_names=["t"])),
-            patch("adapters.research_agent.boto3.Session", return_value=MagicMock()),
+            patch("adapters.aws.boto3.Session", return_value=MagicMock()),
             patch(
                 "adapters.research_agent.BedrockCrossRegionModelHelper.get_cross_region_model_id",
                 return_value="global.anthropic.claude-sonnet-5",
@@ -301,7 +301,7 @@ class TestAgentTemperatureGating:
         with (
             patch("adapters.research_agent.BedrockModel", side_effect=fake_bedrock_model),
             patch("adapters.research_agent.Agent", return_value=MagicMock(tool_names=["t"])),
-            patch("adapters.research_agent.boto3.Session", return_value=MagicMock()),
+            patch("adapters.aws.boto3.Session", return_value=MagicMock()),
             patch(
                 "adapters.research_agent.BedrockCrossRegionModelHelper.get_cross_region_model_id",
                 return_value="global.anthropic.claude-sonnet-4-6",
@@ -323,7 +323,7 @@ class TestAgentTemperatureGating:
         with (
             patch("adapters.research_agent.BedrockModel", return_value=MagicMock()),
             patch("adapters.research_agent.Agent", return_value=MagicMock(tool_names=["t"])) as agent_cls,
-            patch("adapters.research_agent.boto3.Session", return_value=MagicMock()),
+            patch("adapters.aws.boto3.Session", return_value=MagicMock()),
             patch(
                 "adapters.research_agent.BedrockCrossRegionModelHelper.get_cross_region_model_id",
                 return_value="global.anthropic.claude-sonnet-5",
@@ -366,7 +366,7 @@ class TestAgentClaude55Request:
         with (
             patch("adapters.research_agent.BedrockModel", side_effect=fake_bedrock_model),
             patch("adapters.research_agent.Agent", return_value=MagicMock(tool_names=["t"])),
-            patch("adapters.research_agent.boto3.Session", return_value=MagicMock()),
+            patch("adapters.aws.boto3.Session", return_value=MagicMock()),
             patch(
                 "adapters.research_agent.BedrockCrossRegionModelHelper.get_cross_region_model_id",
                 return_value=f"global.{model_id}",
@@ -399,8 +399,8 @@ class TestAgentCredentialSelection:
         with (
             patch("adapters.research_agent.BedrockModel", return_value=MagicMock()),
             patch("adapters.research_agent.Agent", return_value=MagicMock(tool_names=["t"])),
-            patch("adapters.research_agent.available_boto_profile", return_value=resolved_profile),
-            patch("adapters.research_agent.boto3.Session", return_value=MagicMock()) as session,
+            patch("adapters.aws.available_boto_profile", return_value=resolved_profile),
+            patch("adapters.aws.boto3.Session", return_value=MagicMock()) as session,
             patch(
                 "adapters.research_agent.BedrockCrossRegionModelHelper.get_cross_region_model_id",
                 return_value="global.anthropic.claude-sonnet-5",

@@ -7,7 +7,7 @@ import re
 import time
 from collections import Counter, defaultdict
 from datetime import UTC, datetime, timedelta, timezone, tzinfo
-from urllib.parse import urljoin, urlsplit
+from urllib.parse import urljoin, urlparse, urlsplit
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 import httpx
@@ -17,6 +17,7 @@ from tavily import AsyncTavilyClient
 from adapters.aws import resolve_secret
 from adapters.metrics import emit_spend
 from adapters.og_image import fetch_og_image
+from application.ports import SourceRefusedError
 from domain.aggregator import normalize_url
 from domain.models import ImageAsset
 from shared import Config, logger, retry_async
@@ -424,6 +425,7 @@ class WebResearchSources:
         # Failed searches since this instance was made, by "<backend> <status>": a search that fails answers
         # text like a search that found nothing, so without the count the caller cannot tell the two apart.
         self.failures: Counter[str] = Counter()
+        self.refused: Counter[str] = Counter()
 
     async def web_search(
         self,
@@ -449,6 +451,7 @@ class WebResearchSources:
 
     async def read_page(self, url: str) -> str:
         if await access_controlled([url]):
+            self.refused[urlparse(url).netloc.lower()] += 1
             return ""
         return await extract_url(url, cap=self.agent.research_content_cap_chars)
 
@@ -458,10 +461,17 @@ class WebResearchSources:
         )
 
     async def market_quote(self, symbol: str, period: str = "5d") -> str:
-        return await yahoo_quote(symbol, period, timeout=self.agent.search_request_timeout)
+        return await self._counting_refusals(yahoo_quote(symbol, period, timeout=self.agent.search_request_timeout))
 
     async def analyst_ratings(self, symbol: str) -> str:
-        return await yahoo_analyst_ratings(symbol, timeout=self.agent.search_request_timeout)
+        return await self._counting_refusals(yahoo_analyst_ratings(symbol, timeout=self.agent.search_request_timeout))
+
+    async def _counting_refusals(self, call) -> str:
+        try:
+            return await call
+        except SourceRefusedError as e:
+            self.refused[e.host] += 1
+            raise
 
 
 _QUOTE_URL = "https://query1.finance.yahoo.com/v8/finance/chart/{symbol}"
@@ -491,6 +501,14 @@ QUOTE_PERIODS = {"5d": "1d", "1mo": "1d", "6mo": "1d", "1y": "1d", "5y": "1mo"}
 _SHOWN_CLOSES = 8
 
 
+_REFUSALS = (401, 403, 429)
+
+
+def _raise_if_refused(resp: httpx.Response) -> None:
+    if resp.status_code in _REFUSALS:
+        raise SourceRefusedError(resp.url.host or "", resp.status_code)
+
+
 async def yahoo_quote(symbol: str, period: str = "5d", *, timeout: float) -> str:
     """Closes over `period` from Yahoo Finance's chart endpoint, with the period's high and low, for
     Korean (005930.KS), US (AAPL), index (^GSPC, ^KS11), FX (KRW=X) and crypto (BTC-USD) tickers alike.
@@ -506,6 +524,7 @@ async def yahoo_quote(symbol: str, period: str = "5d", *, timeout: float) -> str
             resp = await client.get(
                 _QUOTE_URL.format(symbol=symbol), params={"range": period, "interval": QUOTE_PERIODS[period]}
             )
+            _raise_if_refused(resp)
             resp.raise_for_status()
         result = ((resp.json() or {}).get("chart") or {}).get("result")
         first = result[0] if isinstance(result, list) and result else None
@@ -590,11 +609,17 @@ async def yahoo_analyst_ratings(symbol: str, *, timeout: float) -> str:
         ) as client:
             # quoteSummary wants the session cookie and its crumb, the same handshake the quote page does.
             await client.get("https://fc.yahoo.com")
-            crumb = (await client.get(_CRUMB_URL)).text.strip()
+            crumb_resp = await client.get(_CRUMB_URL)
+            # A refused handshake answered "Too Many Requests" as the crumb, then quoteSummary failed as if the
+            # ticker were wrong.
+            _raise_if_refused(crumb_resp)
+            crumb_resp.raise_for_status()
+            crumb = crumb_resp.text.strip()
             resp = await client.get(
                 _SUMMARY_URL.format(symbol=symbol),
                 params={"modules": "financialData,recommendationTrend,upgradeDowngradeHistory", "crumb": crumb},
             )
+            _raise_if_refused(resp)
             resp.raise_for_status()
         result = ((resp.json() or {}).get("quoteSummary") or {}).get("result")
         first = result[0] if isinstance(result, list) and result else None

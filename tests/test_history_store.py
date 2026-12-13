@@ -18,6 +18,9 @@ class _MemStore(StateStore):
     def read(self, key: str) -> str | None:
         return self.blobs.get(key)
 
+    def write_bytes(self, key: str, data: bytes) -> None:
+        pass
+
     def write(self, key: str, content: str) -> None:
         self.blobs[key] = content
 
@@ -207,6 +210,9 @@ class _UnreadableStore(StateStore):
 
     def read(self, key: str) -> str | None:
         raise StateReadError(f"cannot read {key}")
+
+    def write_bytes(self, key: str, data: bytes) -> None:
+        pass
 
     def write(self, key: str, content: str) -> None:
         self.writes[key] = content

@@ -85,6 +85,9 @@ def invoke_research_runtime(payload: dict[str, Any]) -> tuple[dict[str, Any], in
             },
             timeout=_INVOKE_TIMEOUT_SEC,
         )
+    except (httpx.ConnectTimeout, httpx.PoolTimeout) as e:
+        # Never connected: nothing was sent, so nothing is running and nothing can post.
+        raise RuntimeClientError(f"could not connect to the Runtime ({type(e).__name__}); nothing was sent") from e
     except (httpx.TimeoutException, httpx.RemoteProtocolError, httpx.ReadError) as e:
         # Sent, then no answer: unlike a refused connection, the run itself may be going on server-side.
         raise RuntimeRunUnknownError(f"no answer from the Runtime ({type(e).__name__})") from e

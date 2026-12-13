@@ -4,7 +4,7 @@ import os
 
 import boto3
 
-from shared.config import get_config
+from shared.config import AWSConfig, get_config
 from shared.constants import SSM_PLACEHOLDER
 from shared.logger import logger
 
@@ -68,6 +68,14 @@ def state_location(config) -> tuple[str, str]:
     if config is not None and config.aws.state_bucket_name:
         return config.aws.state_bucket_name, config.aws.s3_prefix.strip("/")
     return "", ""
+
+
+def session(aws: AWSConfig, region: str | None = None) -> boto3.Session:
+    """The one way this project opens an AWS session: the configured profile where it resolves (a developer
+    laptop, whose shell may carry AWS_PROFILE/AWS_REGION for another account or the model region), ambient
+    credentials elsewhere (the Lambdas, the Runtime), in `region` or the config's own. A bare
+    `profile_name=config.aws.profile or None` raised ProfileNotFound wherever the profile did not exist."""
+    return boto3.Session(profile_name=available_boto_profile(aws.profile), region_name=region or aws.region or None)
 
 
 def available_boto_profile(profile: str) -> str | None:

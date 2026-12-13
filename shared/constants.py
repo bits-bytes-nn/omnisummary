@@ -45,6 +45,9 @@ RSSHUB_PORT: int = 1200
 # lives in the core rather than in either consuming workload.
 TRENDS_KEY: str = "trends.json"
 
+# State-store key for the last source-health state the digest Lambda alerted on (domain.alerting).
+ALERT_STATE_KEY: str = "alert_state.json"
+
 # SSM parameter name (under /{PROJECT_NAME}/{STAGE}/) -> the environment variable holding its
 # value locally. The CDK stack creates each parameter holding SSM_PLACEHOLDER so no secret ever
 # enters a CloudFormation template; scripts/put_secrets.py writes the real values as SecureStrings.

@@ -110,6 +110,8 @@ Locally in `.env`; on AWS in SSM Parameter Store. Only Tavily is required; a mis
 | `THREADS_ACCESS_TOKEN`, `THREADS_USER_ID` | Threads posting (refreshed weekly on AWS) |
 | `ALERT_EMAIL` | Email alerts; required to deploy |
 | `S3_SYNC_ACCESS_KEY_ID`, `S3_SYNC_SECRET_ACCESS_KEY` | Optional keys for an unattended local sync |
+| `OPENALEX_API_KEY` | OpenAlex paper search with the project's own quota (keyless calls share a small daily budget per IP and answer 429) |
+| `OMNISUMMARY_RESEARCH_RUNTIME_ARN`, `_TOKEN_URL`, `_CLIENT_ID`, `_SCOPE`, `_CLIENT_SECRET` | `research_cli.py` and `recall_cli.py` through the research Runtime, written after a deploy (docs/operations.md) |
 
 ### X through RSSHub
 

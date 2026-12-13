@@ -35,6 +35,12 @@ class LocalStateStore(StateStore):
         path.write_text(content, encoding="utf-8")
         logger.debug("Wrote state to '%s' (%d chars)", path, len(content))
 
+    def write_bytes(self, key: str, data: bytes) -> None:
+        path = self.base_dir / key
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(data)
+        logger.debug("Wrote state to '%s' (%d bytes)", path, len(data))
+
 
 class S3StateStore(StateStore):
     def __init__(self, boto_session: Any, bucket_name: str, prefix: str = "") -> None:
@@ -71,6 +77,11 @@ class S3StateStore(StateStore):
         self.s3.put_object(Bucket=self.bucket, Key=s3_key, Body=content.encode("utf-8"))
         logger.debug("Wrote state to 's3://%s/%s' (%d chars)", self.bucket, s3_key, len(content))
 
+    def write_bytes(self, key: str, data: bytes) -> None:
+        s3_key = self._key(key)
+        self.s3.put_object(Bucket=self.bucket, Key=s3_key, Body=data)
+        logger.debug("Wrote state to 's3://%s/%s' (%d bytes)", self.bucket, s3_key, len(data))
+
 
 def state_boto_session(config: Config | None):
     """A session for the state bucket (the S3 store, the hosted Threads images): ambient credentials, with the configured profile honoured only
@@ -81,11 +92,11 @@ def state_boto_session(config: Config | None):
     trends.json read and write failed on ProfileNotFound."""
     import boto3
 
-    from adapters.aws import available_boto_profile
+    from adapters.aws import session as aws_session
 
     if config is None:
         return boto3.Session()
-    return boto3.Session(profile_name=available_boto_profile(config.aws.profile), region_name=config.aws.region or None)
+    return aws_session(config.aws)
 
 
 def create_state_store(config: Config | None = None) -> StateStore:

@@ -8,7 +8,8 @@ from typing import Any
 
 import boto3
 
-from adapters.aws import available_boto_profile, aws_region
+from adapters.aws import aws_region
+from adapters.aws import session as aws_session
 from application.ports import MemoryReadError, MemoryStore
 from shared.config import Config
 from shared.logger import logger
@@ -254,7 +255,7 @@ def create_memory_store(config: Config, base_dir: Path | None = None, *, edition
     edition = config.edition if edition is None else edition
     if base_dir is not None:
         return LocalMemoryStore(base_dir)
-    session = boto3.Session(profile_name=available_boto_profile(config.aws.profile), region_name=config.aws.region)
+    session = aws_session(config.aws)
     memory_id = os.environ.get("MEMORY_ID", "") or _deployed_memory_id(config, session)
     if memory_id:
         return AgentCoreMemoryStore(memory_id, region_name=config.aws.region, session=session, edition=edition)

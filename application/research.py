@@ -19,7 +19,14 @@ from zoneinfo import ZoneInfo
 from langchain_core.output_parsers import StrOutputParser
 from pydantic import ValidationError
 
-from application.ports import LanguageModels, MemoryStore, ResearchSources, StateStore, ThreadsPublisher
+from application.ports import (
+    LanguageModels,
+    MemoryStore,
+    ResearchSources,
+    SourceRefusedError,
+    StateStore,
+    ThreadsPublisher,
+)
 from application.prompts import ThreadFactCheckPrompt
 from domain.digest_snapshot import DigestSnapshot
 from domain.formatting import citation_key, extract_urls, host_matches, normalize_citation_url, result_urls
@@ -355,7 +362,12 @@ async def _market_blocks(symbols: str, limit: int, fetch, missing: str) -> str:
     blocks = []
     tickers = list(dict.fromkeys(symbols.upper().replace(",", " ").split()))
     for symbol in tickers[:limit]:
-        block = await fetch(symbol)
+        try:
+            block = await fetch(symbol)
+        except SourceRefusedError as e:
+            # The data source refused this address, so retrying another ticker spelling cannot help.
+            blocks.append(f"- {symbol}: market data unavailable ({e.host} refused the request with {e.status}).")
+            continue
         if block:
             # The data page is the source of these numbers, for the citation check and the fact check.
             url = (result_urls(block) or [""])[0]

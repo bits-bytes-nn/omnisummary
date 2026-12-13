@@ -479,7 +479,10 @@ class TestThreadsItemOverhead:
             ],
         )
         _, replies = render_threads_posts(content)
-        assert len(replies[0]) == THREADS_MAX_POST_CHARS
+        from domain.formatting import threads_len
+
+        # Measured as Threads counts it: the 👍 in the metrics costs its UTF-8 bytes.
+        assert threads_len(replies[0]) == THREADS_MAX_POST_CHARS
         assert body in replies[0] and implication in replies[0]
 
     def test_trimmed_items_are_reported_by_count(self):
@@ -701,3 +704,29 @@ def test_the_aws_template_title_carries_its_marker_and_dates():
     config = Config.from_yaml(str(template))
     title = root_title(config.pipeline.threads_root_title, date(2026, 12, 18), 7)
     assert title == "☁️ AWS AI/ML 새소식 (12/12~12/18)"
+
+
+def test_threads_counts_an_emoji_as_its_utf8_bytes_and_hangul_as_one():
+    from domain.formatting import threads_len
+
+    assert threads_len("☁️") == 6
+    assert threads_len("▶️ 조회") == 9
+    assert threads_len("AWS AI/ML 새소식") == len("AWS AI/ML 새소식")
+
+
+def test_an_emoji_title_root_stays_inside_the_cap_threads_counts():
+    """☁️ is 2 characters to len() but 6 to Threads: a root packed to the cap by len() would be refused."""
+    from datetime import date
+
+    from domain.formatting import threads_len
+    from domain.models import DigestContent, DigestItem
+    from domain.renderers import render_threads_posts
+
+    items = [DigestItem(title=f"기사 제목 {i} " + "가" * 40, body="본문.", url=f"https://e.com/{i}") for i in range(12)]
+    content = DigestContent(lead="리드 문장이다. " * 20, items=items)
+    from domain.renderers import root_title
+
+    title = root_title("☁️ AWS AI/ML 새소식 ({start}~{end})", date(2026, 12, 18), 7)
+    root, _ = render_threads_posts(content, title=title)
+    assert root.startswith("☁️ AWS AI/ML 새소식 (12/12~12/18)")
+    assert threads_len(root) <= 500

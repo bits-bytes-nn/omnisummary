@@ -9,7 +9,7 @@ import pytest
 import research_cli
 from adapters import agentcore_runtime
 from adapters.agentcore_runtime import RuntimeClientError, invocation_url, invoke_research_runtime
-from entrypoints import research_run, research_runtime
+from entrypoints import research_contract, research_run, research_runtime
 
 ARN = "arn:aws:bedrock-agentcore:ap-northeast-2:123456789012:runtime/omnisummary_dev_research-AbCdE"
 
@@ -111,14 +111,14 @@ def test_the_cli_runs_on_the_runtime_by_default_and_saves_the_report(monkeypatch
 def test_an_unreachable_runtime_still_answers_one_json_object(tmp_path):
     with patch.object(research_cli, "invoke_research_runtime", side_effect=RuntimeClientError("not configured: X")):
         result, code = research_cli.run(["주제", "--output-dir", str(tmp_path)])
-    assert code == research_run.EXIT_FAILED and "not configured" in result["error"]
+    assert code == research_contract.EXIT_FAILED and "not configured" in result["error"]
 
 
 def test_rejected_input_is_rejected_before_any_call(tmp_path):
     with patch.object(research_cli, "invoke_research_runtime") as remote:
         result, code = research_cli.run(["  ", "--output-dir", str(tmp_path)])
     remote.assert_not_called()
-    assert code == research_run.EXIT_REJECTED and result["status"] == "rejected"
+    assert code == research_contract.EXIT_REJECTED and result["status"] == "rejected"
 
 
 def test_local_runs_the_agent_in_this_process(tmp_path):
@@ -132,7 +132,7 @@ def test_local_runs_the_agent_in_this_process(tmp_path):
 def test_the_runtime_passes_the_request_as_the_cli_arguments(tmp_path):
     argv = research_runtime._argv({"topic": "-topic", "publish": "threads", "edition": "invest"}, tmp_path)
     assert argv == ["--output-dir", str(tmp_path), "--publish", "threads", "--edition", "invest", "--", "-topic"]
-    assert research_run.parse_args(argv).topic == "-topic"
+    assert research_contract.parse_args(argv).topic == "-topic"
 
 
 def test_the_runtime_keeps_the_report_and_returns_it_inline():
