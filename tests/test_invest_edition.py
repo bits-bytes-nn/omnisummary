@@ -131,6 +131,8 @@ async def test_the_quote_uses_exchange_dates_labels_a_live_session_and_survives_
     # 2026-10-30 15:00 UTC is 2026-10-31 in Seoul; the session is open right now.
     import time
 
+    # The last trade is stamped "now", not a minute earlier: a minute before Seoul midnight fell on the previous
+    # day and the session read as closed (failed on main at 2026-12-14 00:00 KST).
     stamp, now = 1793372400, int(time.time())
     payloads.append(
         {
@@ -143,7 +145,7 @@ async def test_the_quote_uses_exchange_dates_labels_a_live_session_and_survives_
                             "exchangeTimezoneName": "Asia/Seoul",
                             "currentTradingPeriod": {"regular": {"start": now - 60, "end": now + 3600}},
                         },
-                        "timestamp": [stamp, now - 60],
+                        "timestamp": [stamp, now],
                         "indicators": {"quote": [{"close": [100.0, 101.0]}]},
                     }
                 ]

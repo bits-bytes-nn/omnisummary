@@ -148,6 +148,7 @@ jobs:
         with:
           context: .
           file: Dockerfile
+          target: lambda
           platforms: linux/amd64
           provenance: false
           load: true
@@ -170,6 +171,37 @@ jobs:
         run: >
           docker run --rm --network none -e OMNISUMMARY_EDITION=aws --entrypoint python omnisummary-digest:ci
           -m entrypoints.image_check
+
+  docker-research:
+    name: Research image build & import check (arm64)
+    # Native ARM64, the AgentCore Runtime's architecture: the research target is built and run where it runs.
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - name: Build research image
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          file: Dockerfile
+          target: research
+          platforms: linux/arm64
+          provenance: false
+          load: true
+          tags: omnisummary-research:ci
+          build-args: BASE_IMAGE=mirror.gcr.io/library/python:3.12-slim@sha256:5e2bdb1b0d542d5039cffb8181c65930093949194a65c365dfb1b0fe13a4fa5b
+          cache-from: type=gha,scope=research
+          cache-to: type=gha,mode=max,scope=research
+      # The server and every tracked edition config import and load with no network, as release.sh checks the
+      # operator's image before pushing it.
+      - name: Import- and config-check research image
+        run: >
+          docker run --rm --network none --entrypoint python omnisummary-research:ci -c
+          "import entrypoints.research_runtime; from shared import Config; [Config.load(e) for e in (None, 'invest', 'aws')]"
 
   security:
     name: Dependency & secret scan

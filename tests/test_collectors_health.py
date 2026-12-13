@@ -222,3 +222,52 @@ async def test_a_long_rsshub_detail_keeps_its_actionable_hint():
 
     assert len(report.sources[0].detail) > 200
     assert "TWITTER_AUTH_TOKEN" in report.summary()
+
+
+class _FollowUp(_Collector):
+    """A collector with a second pass over the other sources' items (the web search's story queries)."""
+
+    def __init__(self, extra, fail=False) -> None:
+        super().__init__()
+        self.extra = extra
+        self.fail = fail
+        self.seen: list[str] = []
+
+    async def follow_up(self, others):
+        self.seen = [it.url for it in others]
+        if self.fail:
+            raise RuntimeError("tavily down")
+        return self.extra
+
+
+@pytest.mark.asyncio
+async def test_a_follow_up_sees_the_other_sources_and_its_items_join_the_run():
+    from application import digest_pipeline as runner
+
+    async def rss():
+        return [_item("http://rss/1")]
+
+    async def web():
+        return []
+
+    follow = _FollowUp([_item("http://web/story")])
+    items, report = await runner.run_collectors_with_health(
+        Config(), _sources([rss(), web()], ["rss", "web_search"], [_Collector(), follow])
+    )
+    assert follow.seen == ["http://rss/1"]
+    assert {i.url for i in items} == {"http://rss/1", "http://web/story"}
+    by_name = {s.name: s for s in report.sources}
+    assert (by_name["web_search"].status, by_name["web_search"].item_count) == (SourceStatus.OK, 1)
+
+
+@pytest.mark.asyncio
+async def test_a_failed_follow_up_keeps_the_first_pass():
+    from application import digest_pipeline as runner
+
+    async def web():
+        return [_item("http://web/1")]
+
+    items, report = await runner.run_collectors_with_health(
+        Config(), _sources([web()], ["web_search"], [_FollowUp([], fail=True)])
+    )
+    assert [i.url for i in items] == ["http://web/1"]

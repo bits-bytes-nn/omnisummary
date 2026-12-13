@@ -330,6 +330,23 @@ Rules:
     human_prompt_template = "Article titles already found:\n{titles}"
 
 
+class StoryQueryPrompt(BasePrompt):
+    """Web searches for the open original of what the day's other sources are discussing (web_search.story_queries)."""
+
+    input_variables = ["titles", "max_queries", "today", "domain", "refine_rules"]
+
+    system_prompt_template = """\
+Today is {today}. The titles below were collected today from feeds, X and YouTube for a {domain} digest. Pick the \
+{max_queries} most significant distinct stories among them and write ONE web search query for each that finds \
+the story's original report, filing, paper or an in-depth analysis of it.
+
+Rules:
+{refine_rules}
+- Output ONLY a JSON array of strings"""
+
+    human_prompt_template = "Titles collected today:\n{titles}"
+
+
 class VisualEditorPrompt(BasePrompt):
     """Write the daily comic for the HEADLINE story. The headline is chosen upstream (the digest's
     lead is about it), so the editor doesn't pick the story; it writes the comic for it."""

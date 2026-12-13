@@ -191,7 +191,7 @@ config에 두지 않고 `bootstrap.collectors`가 수집기 생성자로 넘긴�
 | `rss` | `feeds`, `max_concurrency`(기본 5) | RSS 피드 URL 목록과 동시 fetch 상한 |
 | `reddit` | `subreddits`, `sort`, `limit` | 서브레딧, 정렬, 개수 |
 | `youtube` | `channels`, `max_videos_per_channel`, `resolve_timeout`, `transcript_timeout`, `transcript_language`, `max_concurrency`, `park_required` | 채널, 영상 수, 자막 관련 설정, 동시 채널 상한, AWS에서 park 파일 부재를 DEGRADED로 볼지([§4.2](#42-s3-park-파일-로더)) |
-| `web_search` | `trend_searches`, `max_results_per_query`, `max_refine_queries`, `refine_rules`, `max_concurrency` | Tavily 검색과 정제 쿼리의 규칙(판마다 다르다, 정제 모델은 `models.stages.query-refine`). 정제가 묻는 분야는 `pipeline.domain`을 그대로 쓴다 |
+| `web_search` | `trend_searches`, `max_results_per_query`, `max_refine_queries`, `refine_rules`, `max_concurrency`, `full_text`, `story_queries`, `story_query_rules` | Tavily 검색과 정제 쿼리의 규칙(판마다 다르다, 정제 모델은 `models.stages.query-refine`). 정제가 묻는 분야는 `pipeline.domain`을 그대로 쓴다. `full_text`는 페이지 확인을 통과한 결과의 페이지 본문을 붙이고(Tavily extract, 5페이지당 1크레딧), `story_queries`는 다른 소스가 모인 뒤 그 제목에서 그날 주요 사건의 원문·분석을 찾는 쿼리를 그만큼 만든다(`StoryQueryPrompt`). 둘 다 꺼져 있고 `scripts/web_ab.py`로 1주일 A/B 중이다([결정 기록](decisions.md)) |
 | `rsshub` | `base_url`, `accounts`, `max_concurrency` | X 계정(로컬 컨테이너 또는 S3)과 동시 fetch 상한 |
 | `aws_whats_new` | `include_tags`, `max_pages`(기본 10, 쪽당 100건), `page_delay_sec` | AWS What's New 공지 중 태그가 맞는 것([§4.4a](#44a-aws-whats-new-aws_whats_newpy)). 기본은 꺼짐이고 주간 AWS판이 켠다 |
 | `naver_research` | `categories`(코드 기본 company·industry·invest·economy, 투자판은 debenture를 더한다; 같은 종목·같은 날 기업 리포트는 한 건으로 묶는다), `max_pages`(기본 10, 쪽당 50건), `page_delay_sec` | 네이버 증권 리서치의 국내 증권사 리포트([§4.4](#44-네이버-증권-리서치-naver_researchpy)). 기본은 꺼짐이고 투자판이 켠다 |
@@ -1820,7 +1820,7 @@ no-op이다.
 자율 에이전트다. 다이제스트와 분리된 독립 리서치이며 다이제스트 항목에 묶이지 않는다. 에이전트는 Amazon Bedrock
 AgentCore Runtime에서 Strands로 돈다([결정 기록](decisions.md#2026-12-13-리서치-에이전트를-agentcore-runtime으로-운영자-결정)).
 
-**실행 위치와 인증.** `omnisummary-dev-research` 스택이 Runtime(ARM64 컨테이너, `Dockerfile.research`), 그 IAM 역할,
+**실행 위치와 인증.** `omnisummary-dev-research` 스택이 Runtime(ARM64 컨테이너, Dockerfile의 `research` 타깃), 그 IAM 역할,
 Cognito 사용자 풀과 M2M 앱 클라이언트(클라이언트 자격증명 흐름, 범위 `omnisummary-research/invoke`)를 만든다. Runtime은 JWT
 인증기로 그 앱 클라이언트가 받은 토큰만 받는다. `research_cli.py`는 토큰을 받아(`adapters/agentcore_runtime.py`) Runtime을 HTTPS로
 부르고 Runtime의 JSON을 그대로 출력한다. 그래서 호출자(Discord의 OpenClaw)에게는 AWS 자격증명도 SSO 로그인도 필요 없고, 저장소
@@ -2390,7 +2390,7 @@ uv run pre-commit install                               # 1회 — 커밋 전 �
 
 배포 명령은 README의 [AWS 배포](../README.ko.md#aws-배포)를 따른다. 핵심은 둘이다. 푸시한 이미지의 sha256 digest를
 `DIGEST_IMAGE_REF`로 넘긴다(태그 문자열이 그대로면 CloudFormation이 Lambda를 다시 배포하지 않으니 `deploy.py`는 없으면
-거부한다). 리서치 Runtime의 ARM64 이미지(`Dockerfile.research`, `research-<커밋>` 태그)는 `RESEARCH_IMAGE_REF`로 같은 방식으로 넘긴다. `FOUNDATION_ONLY=1`은 bootstrap과 빈 계정의 첫 foundation 배포에만 쓴다(배포된 계정에서 foundation만 synth하면
+거부한다). 리서치 Runtime의 ARM64 이미지(Dockerfile의 `research` 타깃, `research-<커밋>` 태그)는 `RESEARCH_IMAGE_REF`로 같은 방식으로 넘긴다. `FOUNDATION_ONLY=1`은 bootstrap과 빈 계정의 첫 foundation 배포에만 쓴다(배포된 계정에서 foundation만 synth하면
 application 스택이 쓰는 export가 빠져 업데이트가 실패한다).
 
 **다이어그램.** README가 싣는 두 그림은 관리 방식이 다르다.

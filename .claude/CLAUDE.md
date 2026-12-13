@@ -17,7 +17,7 @@ Proactive AI/ML digests on Threads: collectors (RSS, Reddit, YouTube, X via RSSH
        → Korean comic, form picked per story (gpt-image-2.5-sunburst) + Threads root/reply chain
 
 [OpenClaw skill / terminal] → research_cli.py (Cognito client-credentials token, HTTPS; --local runs in-process)
-  → [AgentCore Runtime, Dockerfile.research] → Deep Research Strands Agent, Claude Opus 5.5 (web_search, community_search, search_papers,
+  → [AgentCore Runtime, Dockerfile target research] → Deep Research Strands Agent, Claude Opus 5.5 (web_search, community_search, search_papers,
     read_url, recall_trends, recall_digest, attach_image, deliver_report)
   → JSON on stdout + reports/*.md; Threads only with --publish threads
 ```
