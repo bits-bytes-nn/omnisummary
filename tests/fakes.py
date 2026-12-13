@@ -65,6 +65,7 @@ class FakeSources:
 
     def __init__(self, *, search: str = "", papers: str = "", page: str = "", image=None, quote: str = "") -> None:
         self.failures: Counter[str] = Counter()
+        self.refused: Counter[str] = Counter()
         self.web_search = AsyncMock(return_value=search)
         self.market_quote = AsyncMock(return_value=quote)
         self.analyst_ratings = AsyncMock(return_value=quote)

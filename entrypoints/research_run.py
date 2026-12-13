@@ -176,6 +176,9 @@ def run(argv: list[str] | None = None) -> tuple[dict[str, Any], int]:
             markdown = delivery.report if MARKDOWN in delivery.delivered_channels else ""
         else:
             result["usage"] = _usage(run_result, config.models.info(config.models.for_stage(ModelStage.RESEARCH)))
+            sources = delivery.ports.sources if delivery.ports else None
+            # Hosts that refused a read or market call, by host: the Runtime reads from a datacenter address.
+            result["usage"]["refused_hosts"] = dict(sources.refused) if sources is not None else {}
             result["stop_reason"] = str(getattr(run_result, "stop_reason", "") or "")
             markdown = delivery.report
             if MARKDOWN not in delivery.delivered_channels:

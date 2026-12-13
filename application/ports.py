@@ -264,11 +264,23 @@ class AvailabilityFacts(Protocol):
     async def search_documentation(self, query: str, limit: int) -> list[DocChunk]: ...
 
 
+class SourceRefusedError(RuntimeError):
+    """A data source refused the request (401/403/429): not a bad ticker or a missing page."""
+
+    def __init__(self, host: str, status: int) -> None:
+        super().__init__(f"{host} answered {status}")
+        self.host = host
+        self.status = status
+
+
 class ResearchSources(Protocol):
     """What the research agent reads. Each search answers formatted text, one "URL:" line per result."""
 
     # Failed searches so far, by "<backend> <status>" (counts only): a failure answers text like an empty search.
     failures: Counter[str]
+    # Hosts that refused a read or a market-data call (401/403/429) so far, by host: from a datacenter address
+    # (the Runtime) many sites refuse, and the run's `usage` reports how often.
+    refused: Counter[str]
 
     async def web_search(
         self,
