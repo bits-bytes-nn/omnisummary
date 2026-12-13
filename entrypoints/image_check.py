@@ -3,18 +3,28 @@ cannot drift): every Lambda handler imports with no network or credentials, and 
 deployable one. `python -m entrypoints.image_check`; OMNISUMMARY_EDITION picks the edition."""
 
 import os
+import sys
 from pathlib import Path
 
 import entrypoints.digest_handler  # noqa: F401
 import entrypoints.threads_refresh_handler  # noqa: F401
 import entrypoints.visual_handler  # noqa: F401
 from shared import Config
-from shared.config import EDITION_ENV
+from shared.config import EDITION_ENV, local_editions
 
 
 def main() -> None:
-    expected = os.environ.get(EDITION_ENV, "").strip()
-    config = Config.load()
+    """`--all` checks the AI/ML edition and every local edition in one run (release.sh, CI); otherwise the one
+    OMNISUMMARY_EDITION names."""
+    if "--all" in sys.argv[1:]:
+        for edition in ["", *local_editions()]:
+            check(edition)
+    else:
+        check(os.environ.get(EDITION_ENV, "").strip())
+
+
+def check(expected: str) -> None:
+    config = Config.load(expected or None)
     problems = [
         # A wrong file baked under the edition's name (or a missing one) would deploy the wrong edition.
         f"loaded edition '{config.edition}', expected '{expected}'" if config.edition != expected else "",

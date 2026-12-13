@@ -42,3 +42,20 @@ def test_the_investing_template_keeps_its_disclaimer_footer():
 
     template = Path(__file__).resolve().parent.parent / "config" / "invest-template.yaml"
     assert Config.from_yaml(str(template)).pipeline.threads_footer.strip()
+
+
+def test_all_checks_the_ai_edition_and_every_local_edition(capsys, monkeypatch):
+    checked = []
+    monkeypatch.setattr(image_check, "local_editions", lambda: ["invest", "aws"])
+    monkeypatch.setattr(image_check, "check", lambda edition: checked.append(edition))
+    monkeypatch.setattr(image_check.sys, "argv", ["image_check", "--all"])
+    image_check.main()
+    assert checked == ["", "invest", "aws"]
+
+
+def test_local_editions_skip_the_ai_config_and_templates(tmp_path):
+    from shared.config import local_editions
+
+    for name in ("config", "config-template", "invest", "invest-template", "aws"):
+        (tmp_path / f"{name}.yaml").write_text("")
+    assert local_editions(tmp_path) == ["aws", "invest"]

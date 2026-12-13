@@ -23,6 +23,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from adapters.aws import available_boto_profile
 from shared import Config
+from shared.config import local_editions
 
 CONFIG_DIR = Path(__file__).resolve().parent.parent / "config"
 # The Lambdas every deployment has; each edition with a local config/<edition>.yaml adds its digest and visual pair
@@ -31,9 +32,7 @@ SHARED_FUNCTIONS = ("digest", "visual")
 
 
 def functions(config_dir: Path = CONFIG_DIR) -> list[str]:
-    editions = sorted(
-        path.stem for path in config_dir.glob("*.yaml") if path.stem != "config" and not path.stem.endswith("-template")
-    )
+    editions = local_editions(config_dir)
     return [*SHARED_FUNCTIONS, *(f"{e}-{kind}" for e in editions for kind in ("digest", "visual"))]
 
 

@@ -35,6 +35,7 @@ from application.daily_visual import recent_comics  # noqa: E402
 from domain.digest_snapshot import DigestSnapshot  # noqa: E402
 from entrypoints import bootstrap  # noqa: E402
 from shared import Config, ModelStage, logger, parse_json_from_llm_output  # noqa: E402
+from shared.config import local_editions  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[1] / "evals"
 
@@ -114,8 +115,7 @@ _JUDGE = ChatPromptTemplate.from_messages(
 
 def _other_editions(config: Config) -> list[str]:
     """Every other edition with a config in config/ ("" is the AI/ML one): what shares the account."""
-    found = {"" if p.stem == "config" else p.stem for p in (ROOT.parent / "config").glob("*.yaml")}
-    return sorted(e for e in found if not e.endswith("-template") and e != config.edition)
+    return sorted(e for e in ["", *local_editions(ROOT.parent / "config")] if e != config.edition)
 
 
 def _posted_before(snapshots: list[DigestSnapshot], replayed: DigestSnapshot) -> list[DigestSnapshot]:

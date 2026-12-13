@@ -30,6 +30,7 @@ CONFIG_PATH = Path(__file__).resolve().parent.parent / "config" / "config.yaml"
 
 from adapters.bedrock import BedrockCrossRegionModelHelper  # noqa: E402
 from shared import Config  # noqa: E402
+from shared.config import local_editions  # noqa: E402
 from shared.models import ModelStage  # noqa: E402
 
 
@@ -50,9 +51,7 @@ def _configured_models(configs: list[Config]) -> dict[str, str]:
 def _edition_configs(config_dir: Path) -> list[Config]:
     """The AI config plus every edition with its own `config/<edition>.yaml` (the editions share one AWS
     stage, so one profile per model covers them all)."""
-    editions = sorted(
-        path.stem for path in config_dir.glob("*.yaml") if path.stem != "config" and not path.stem.endswith("-template")
-    )
+    editions = local_editions(config_dir)
     return [Config.load(""), *(Config.load(edition) for edition in editions)]
 
 

@@ -636,6 +636,16 @@ class AWSConfig(_StrictModel):
 EDITION_ENV = "OMNISUMMARY_EDITION"
 
 
+def local_editions(config_dir: Path | None = None) -> list[str]:
+    """The editions beside the AI/ML one that have a local config/<edition>.yaml (templates excluded), sorted:
+    the one discovery deploy.py, release.sh, cost_report, put_inference_profiles, eval_harness and the image
+    check share, so a new edition is picked up everywhere at once."""
+    directory = config_dir or Path(__file__).resolve().parent.parent / "config"
+    return sorted(
+        path.stem for path in directory.glob("*.yaml") if path.stem != "config" and not path.stem.endswith("-template")
+    )
+
+
 class Config(_StrictModel):
     # Which edition this config is ("" is the AI/ML digest). One codebase runs several editions, each
     # from its own config/<edition>.yaml with its own state prefix and memory sessions.
