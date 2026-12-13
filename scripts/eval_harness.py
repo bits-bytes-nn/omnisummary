@@ -310,7 +310,17 @@ def _research(label: str, topics: list[str]) -> None:
     for topic in topics:
         with_tmp = _case_dir("research", label) / "reports"
         proc = subprocess.run(
-            [sys.executable, "research_cli.py", topic, "--publish", "threads-preview", "--output-dir", str(with_tmp)],
+            # --local: an eval measures the code in this checkout, not the deployed Runtime.
+            [
+                sys.executable,
+                "research_cli.py",
+                "--local",
+                topic,
+                "--publish",
+                "threads-preview",
+                "--output-dir",
+                str(with_tmp),
+            ],
             capture_output=True,
             text=True,
             cwd=Path(__file__).resolve().parents[1],

@@ -20,7 +20,7 @@ AWS · Amazon Bedrock(Claude, GPT) · Bedrock AgentCore Memory
 ## 하는 일
 
 - **데일리 다이제스트(AWS, 정기 실행).** RSS와 Substack, Reddit, YouTube, X, 웹 검색에서 AI 소식을 모아 채점하고, 에디터 모델이 가장 좋은 기사 다섯 개를 고른다. 한국어 다이제스트를 쓰고 헤드라인을 한국어 만화로 그려 Threads 스레드 하나로 올린다. 첫 글에는 만화와 리드, 나머지 기사 제목이 들어가고 기사마다 답글이 하나씩 달린다.
-- **딥 리서치(로컬 CLI).** 주제를 주면 에이전트가 웹과 논문, 커뮤니티 논의를 읽고 다이제스트와 같은 말투로 출처를 단 한국어 리포트를 쓴다. 결과는 JSON 한 개로 출력하고, Threads 게시는 `--publish threads`를 줄 때만 한다.
+- **딥 리서치(Amazon Bedrock AgentCore Runtime).** 주제를 주면 에이전트가 웹과 논문, 커뮤니티 논의를 읽고 다이제스트와 같은 말투로 출처를 단 한국어 리포트를 쓴다. 에이전트는 AgentCore Runtime에서 돌고 모델은 Amazon Bedrock(Claude Opus 5.5)이다. `research_cli.py`는 Cognito 클라이언트 자격증명으로 토큰을 받아 Runtime을 부르는 클라이언트라 AWS 자격증명이나 SSO 로그인이 필요 없다. 결과는 JSON 한 개로 출력하고, Threads 게시는 `--publish threads`를 줄 때만 한다.
 
 ![다이제스트 동작 방식](docs/diagrams/concept-pipeline.png)
 
@@ -53,7 +53,8 @@ uv run python main.py --dry-run --sources web_search   # 다이제스트를 출�
 uv run python main.py --dry-run --sources rss reddit   # 출력만
 uv run python main.py                                  # 저장, 만화, 게시(켜져 있을 때)
 
-# 딥 리서치: stdout에 JSON 한 개, 리포트는 reports/ 아래 (research extra 필요: `uv sync --extra research --inexact`, `--extra dev`에 포함, Lambda 이미지에는 없다)
+# 딥 리서치: AgentCore Runtime에서 돌고 stdout에 JSON 한 개, 리포트는 reports/ 아래 (.env의 OMNISUMMARY_RESEARCH_* 다섯 값이 필요하다)
+# --local은 이 프로세스에서 로컬 AWS 프로필로 돌린다(research extra 필요: `uv sync --extra research --inexact`, `--extra dev`에 포함)
 uv run python research_cli.py "<주제>"
 uv run python research_cli.py "<주제>" --publish threads           # threads-preview는 게시하지 않는다
 uv run python research_cli.py "<주제>" --edition invest            # 시장, 주식, 가상화폐
@@ -134,7 +135,7 @@ docker run -d --name rsshub --restart unless-stopped -p 1200:1200 \
 
 ## 딥 리서치
 
-`research_cli.py`는 도구 8개를 쓰는 Strands 에이전트를 돌린다. `web_search`, `community_search`(Reddit, X, HN, Substack), `search_papers`(OpenAlex), `read_url`, `recall_trends`, `recall_digest`, `attach_image`, `deliver_report`다.
+딥 리서치 에이전트는 Amazon Bedrock AgentCore Runtime(`omnisummary-dev-research` 스택, ARM64 컨테이너 `Dockerfile.research`)에서 돈다. `research_cli.py`는 Cognito 앱 클라이언트의 클라이언트 자격증명으로 토큰을 받아 Runtime의 JWT 인증을 거쳐 HTTPS로 호출하고, 같은 JSON을 출력한다. `--local`은 같은 실행을 이 프로세스에서 로컬 AWS 프로필로 돌린다(개발과 평가용). 에이전트는 도구 8개를 쓰는 Strands 에이전트다. `web_search`, `community_search`(Reddit, X, HN, Substack), `search_papers`(OpenAlex), `read_url`, `recall_trends`, `recall_digest`, `attach_image`, `deliver_report`다.
 
 공개하기 전에 `deliver_report`가 검사한다. 인용한 URL이 모두 도구 호출 결과에서 나왔는지, 별도 모델이 보기에 주장마다 출처가 뒷받침하는지, Threads 한도 안에 드는지, 이미지가 인용한 페이지의 것인지 본다. 검사에 걸리면 고쳐 쓰도록 돌려보낸다.
 
@@ -166,10 +167,13 @@ unset FOUNDATION_ONLY   # application 스택이 생긴 뒤에는 설정하지 �
 ECR_URI="$(aws sts get-caller-identity --query Account --output text).dkr.ecr.<region>.amazonaws.com/omnisummary-<stage>-agent"
 aws ecr get-login-password --region <region> | docker login --username AWS --password-stdin "${ECR_URI%%/*}"
 docker build --platform linux/amd64 --provenance=false -t "${ECR_URI}:latest" . && docker push "${ECR_URI}:latest"
+docker buildx build --platform linux/arm64 --provenance=false -f Dockerfile.research -t "${ECR_URI}:research-latest" --push .
 
 # 3. 이미지의 sha256 digest로 고정해 배포
 export DIGEST_IMAGE_REF=$(aws ecr describe-images --region <region> --repository-name omnisummary-<stage>-agent \
   --image-ids imageTag=latest --query 'imageDetails[0].imageDigest' --output text)
+export RESEARCH_IMAGE_REF=$(aws ecr describe-images --region <region> --repository-name omnisummary-<stage>-agent \
+  --image-ids imageTag=research-latest --query 'imageDetails[0].imageDigest' --output text)
 npx cdk deploy --all -a "uv run python scripts/deploy.py"
 
 # 4. 비밀값과 비용 추적

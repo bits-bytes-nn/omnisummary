@@ -10,6 +10,7 @@ from dotenv import load_dotenv
 
 from infrastructure.application_stack import OmniSummaryApplicationStack
 from infrastructure.foundation_stack import OmniSummaryFoundationStack
+from infrastructure.research_stack import OmniSummaryResearchStack
 from shared import Config
 
 CONFIG_PATH = Path(__file__).resolve().parent.parent / "config" / "config.yaml"
@@ -101,6 +102,22 @@ def main():
         # deploy to write the real values as SecureStrings.
         digest_image_ref=image_ref,
         editions=editions,
+        env=env,
+    )
+
+    research_ref = os.getenv("RESEARCH_IMAGE_REF", "")
+    if not research_ref.startswith("sha256:"):
+        # Same reason as DIGEST_IMAGE_REF: an unpinned Runtime would move to whatever image was pushed last.
+        raise SystemExit(
+            f"RESEARCH_IMAGE_REF is unset or not a sha256 digest ({research_ref!r}): scripts/release.sh builds and "
+            "pushes the research image (Dockerfile.research) and exports its digest."
+        )
+    OmniSummaryResearchStack(
+        app,
+        f"{config.aws.project_name}-{config.aws.stage}-research",
+        config=config,
+        foundation=foundation,
+        research_image_ref=research_ref,
         env=env,
     )
 
