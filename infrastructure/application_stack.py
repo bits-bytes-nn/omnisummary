@@ -259,7 +259,7 @@ class OmniSummaryApplicationStack(Stack):
         events.Rule(
             self,
             f"{ids}DailyDigestRule" if daily else f"{ids}DigestRule",
-            rule_name=f"{names}-daily-digest" if daily else f"{names}-digest-{weekday.lower().replace(',', '-')}",
+            rule_name=f"{names}-daily-digest" if daily else f"{names}-digest-{weekday.lower()}",
             schedule=events.Schedule.cron(
                 hour=config.aws.digest_cron_hour,
                 minute=config.aws.digest_cron_minute,

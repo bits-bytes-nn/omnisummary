@@ -13,7 +13,7 @@ from langchain_core.runnables import RunnableLambda
 from adapters import aws_knowledge
 from adapters.aws_knowledge import AwsKnowledgeAvailability
 from application.availability import add_availability_facts
-from application.ports import BedrockModel, Catalog, DocChunk
+from application.ports import BedrockModel, Catalog, DocChunk, InferenceProfile
 from domain.models import AvailabilityMatch, AvailabilityMatches, CollectedItem, RankedItem, SourceStatus
 from shared.config import AvailabilityConfig, AWSConfig
 from shared.constants import SourceType
@@ -23,7 +23,7 @@ CONFIG = AvailabilityConfig(region="ap-northeast-2", region_name="Asia Pacific (
 TODAY = date(2026, 12, 18)
 
 
-def _adapter(monkeypatch, answer, **config) -> tuple[AwsKnowledgeAvailability, list[dict]]:
+def _adapter(monkeypatch, answer) -> tuple[AwsKnowledgeAvailability, list[dict]]:
     seen: list[dict] = []
 
     def handle(request: httpx.Request) -> httpx.Response:
@@ -35,7 +35,7 @@ def _adapter(monkeypatch, answer, **config) -> tuple[AwsKnowledgeAvailability, l
     monkeypatch.setattr(
         aws_knowledge.httpx, "AsyncClient", lambda **kw: real(transport=httpx.MockTransport(handle), **kw)
     )
-    return AwsKnowledgeAvailability(CONFIG.model_copy(update=config), AWSConfig()), seen
+    return AwsKnowledgeAvailability(CONFIG, AWSConfig()), seen
 
 
 class TestAwsKnowledgeAdapter:
@@ -54,9 +54,8 @@ class TestAwsKnowledgeAdapter:
         }
 
     async def test_a_catalog_cut_at_the_page_cap_says_it_is_incomplete(self, monkeypatch):
-        adapter, _ = _adapter(
-            monkeypatch, lambda body: httpx.Response(200, json=FIXTURE["catalog_pages"][0]), catalog_max_pages=1
-        )
+        monkeypatch.setattr(aws_knowledge, "_CATALOG_MAX_PAGES", 1)
+        adapter, _ = _adapter(monkeypatch, lambda body: httpx.Response(200, json=FIXTURE["catalog_pages"][0]))
         catalog = await adapter.catalog()
         assert not catalog.complete and "Quick Agents" in catalog.products
 
@@ -92,7 +91,11 @@ class TestAwsKnowledgeAdapter:
         client.list_foundation_models.return_value = {
             "modelSummaries": [
                 {"modelId": "openai.gpt-6.2-astra", "modelName": "GPT-6.2 Astra"},
-                {"modelId": "anthropic.claude-sonnet-5", "modelName": "Claude Sonnet 5"},
+                {
+                    "modelId": "anthropic.claude-sonnet-5",
+                    "modelName": "Claude Sonnet 5",
+                    "inferenceTypesSupported": ["ON_DEMAND", "INFERENCE_PROFILE"],
+                },
             ]
         }
 
@@ -100,6 +103,7 @@ class TestAwsKnowledgeAdapter:
             return {
                 "inferenceProfileId": profile_id,
                 "inferenceProfileName": name,
+                "description": f"Routes requests to {name}",
                 "models": [
                     {"modelArn": f"arn:aws:bedrock:::foundation-model/{model_id}"},
                     {"modelArn": f"arn:aws:bedrock:ap-northeast-2::foundation-model/{model_id}"},
@@ -120,22 +124,39 @@ class TestAwsKnowledgeAdapter:
         with patch.object(aws_knowledge.boto3, "Session", return_value=session):
             models = AwsKnowledgeAvailability(CONFIG, AWSConfig())._bedrock_models()
         assert models["openai.gpt-6.2-astra"] == BedrockModel(
-            "GPT-6.2 Astra", ("global.openai.gpt-6.2-astra", "apac.openai.gpt-6.2-astra")
+            "GPT-6.2 Astra",
+            False,
+            (
+                InferenceProfile("global.openai.gpt-6.2-astra", "Routes requests to Global GPT-6.2 Astra"),
+                InferenceProfile("apac.openai.gpt-6.2-astra", "Routes requests to APAC GPT-6.2 Astra"),
+            ),
         )
-        assert models["anthropic.claude-sonnet-5"].profiles == ()
-        assert models["zai.glm-5.4"] == BedrockModel("Global Z.AI GLM 5.4", ("global.zai.glm-5.4",))
+        assert models["anthropic.claude-sonnet-5"] == BedrockModel("Claude Sonnet 5", True, ())
+        assert models["zai.glm-5.4"] == BedrockModel(
+            "Global Z.AI GLM 5.4",
+            False,
+            (InferenceProfile("global.zai.glm-5.4", "Routes requests to Global Z.AI GLM 5.4"),),
+        )
         session.client.assert_called_once_with("bedrock", region_name="ap-northeast-2")
 
 
 class _Facts:
     catalog_source = "CATALOG"
     models_source = "MODELS"
+    status_legend = "LEGEND"
 
     def __init__(self, *, catalog=None, models=None, docs=None, fail=(), complete=True):
         products = {"AWS Quick": "isAvailableIn", "Quick Agents": "isNotExpandingIn", "Amazon Bedrock": "isAvailableIn"}
         self._catalog = Catalog(products if catalog is None else catalog, complete)
         self._models = (
-            {"openai.gpt-6.2-astra": BedrockModel("GPT-6.2 Astra", ("global.openai.gpt-6.2-astra",))}
+            {
+                "openai.gpt-6.2-astra": BedrockModel(
+                    "GPT-6.2 Astra",
+                    False,
+                    (InferenceProfile("global.openai.gpt-6.2-astra", "Routes requests globally"),),
+                ),
+                "anthropic.claude-sonnet-5": BedrockModel("Claude Sonnet 5", True, ()),
+            }
             if models is None
             else models
         )
@@ -260,8 +281,9 @@ class TestAddAvailabilityFacts:
         )
         await add_availability_facts(CONFIG, models, _Facts(), pool, TODAY)
         assert (
-            "- MODELS: openai.gpt-6.2-astra (GPT-6.2 Astra) is listed; system inference profiles: "
-            "global.openai.gpt-6.2-astra"
+            "- MODELS: openai.gpt-6.2-astra (GPT-6.2 Astra) is NOT invocable in ap-northeast-2 on demand; it is "
+            "reachable from ap-northeast-2 only through the cross-Region inference profiles "
+            "global.openai.gpt-6.2-astra (Routes requests globally)"
         ) in _facts_of(pool[0])
         assert "- MODELS: the announced model is not listed" in _facts_of(pool[1])
         assert "gpt-6.3" not in _facts_of(pool[1])
@@ -308,7 +330,7 @@ class TestAddAvailabilityFacts:
         facts = _facts_of(pool[0])
         assert "- CATALOG: could not be read this run" in facts
         assert "no entry" not in facts
-        assert "openai.gpt-6.2-astra (GPT-6.2 Astra) is listed" in facts
+        assert "openai.gpt-6.2-astra (GPT-6.2 Astra) is NOT invocable" in facts
         assert "  could not be read this run" in facts
         assert health.status is SourceStatus.DEGRADED
         assert "regional catalog could not be read this run" in health.detail
@@ -346,3 +368,86 @@ class TestAddAvailabilityFacts:
         health = await add_availability_facts(CONFIG, models, _Facts(), pool, TODAY)
         assert pool[0].item.text == "Today, AWS announces it."
         assert health.status is SourceStatus.DEGRADED
+
+
+class TestRoutingAndScope:
+    async def test_an_on_demand_model_is_invocable_in_the_region(self):
+        pool = _pool("Sonnet 5 on Bedrock")
+        models = _models(
+            AvailabilityMatch(
+                index=1,
+                title="Sonnet 5 on Bedrock",
+                announces_bedrock_model=True,
+                bedrock_model_ids=["anthropic.claude-sonnet-5"],
+            )
+        )
+        await add_availability_facts(CONFIG, models, _Facts(), pool, TODAY)
+        assert (
+            "- MODELS: anthropic.claude-sonnet-5 (Claude Sonnet 5) is invocable in ap-northeast-2 on demand (in-Region)"
+        ) in _facts_of(pool[0])
+
+    async def test_a_named_feature_keeps_only_pages_about_that_feature(self):
+        facts = _Facts(
+            docs=[
+                DocChunk("GPT-5.5 on Amazon Bedrock", "https://aws.amazon.com/a", "Processing stays in the Region."),
+                DocChunk("GPT-6.3 Astra on Amazon Bedrock", "https://docs.aws.amazon.com/b", "Languages: Korean."),
+            ]
+        )
+        pool = _pool("A model")
+        models = _models(
+            AvailabilityMatch(
+                index=1,
+                title="A model",
+                docs_query="GPT-6.3 Astra languages",
+                docs_product="Amazon Bedrock",
+                docs_feature="GPT-6.3 Astra",
+            )
+        )
+        await add_availability_facts(CONFIG, models, facts, pool, TODAY)
+        text = _facts_of(pool[0])
+        assert "GPT-6.3 Astra on Amazon Bedrock" in text and "GPT-5.5" not in text
+
+    async def test_the_legend_comes_from_the_provider(self):
+        pool = _pool("Launch")
+        await add_availability_facts(CONFIG, _models(AvailabilityMatch(index=1, title="Launch")), _Facts(), pool, TODAY)
+        assert "(LEGEND):" in _facts_of(pool[0])
+
+    async def test_language_searches_run_at_most_four_at_a_time(self):
+        import asyncio
+
+        active = peak = 0
+
+        class Slow(_Facts):
+            async def search_documentation(self, query, limit):
+                nonlocal active, peak
+                active += 1
+                peak = max(peak, active)
+                await asyncio.sleep(0.01)
+                active -= 1
+                return []
+
+        titles = [f"Launch {n}" for n in range(9)]
+        pool = _pool(*titles)
+        models = _models(
+            *(
+                AvailabilityMatch(index=n + 1, title=t, docs_query=f"q{n}", docs_product="AWS Quick")
+                for n, t in enumerate(titles)
+            )
+        )
+        await add_availability_facts(CONFIG, models, Slow(), pool, TODAY)
+        assert peak == 4
+
+
+class TestMcpRetries:
+    async def test_a_429_is_retried_and_a_later_answer_is_used(self, monkeypatch):
+        monkeypatch.setattr(aws_knowledge, "_BACKOFF_SEC", 0.0)
+        answers = iter([httpx.Response(429), httpx.Response(200, json=FIXTURE["catalog_pages"][1])])
+        adapter, seen = _adapter(monkeypatch, lambda body: next(answers))
+        assert "AWS Quick" in (await adapter.catalog()).products
+        assert len(seen) == 2
+
+    async def test_a_4xx_other_than_429_is_not_retried(self, monkeypatch):
+        adapter, seen = _adapter(monkeypatch, lambda body: httpx.Response(400))
+        with pytest.raises(httpx.HTTPStatusError):
+            await adapter.catalog()
+        assert len(seen) == 1

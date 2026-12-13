@@ -68,7 +68,7 @@ uv run python recall_cli.py trends
 
 | `main.py` flag | Effect |
 |----------------|--------|
-| `--sources ...` | Collect only from `rss reddit youtube web_search rsshub naver_research` (`rsshub` is X; `naver_research` is the investing edition's Korean broker research) |
+| `--sources ...` | Collect only from `rss reddit youtube web_search rsshub naver_research aws_whats_new` (`rsshub` is X; `naver_research` is the investing edition's Korean broker research; `aws_whats_new` the weekly AWS edition's announcements) |
 | `--dry-run` | Print the digest; save and post nothing |
 | `--top-n 5` | Number of stories |
 | `--date 2026-03-28` | Digest date (default: today in `aws.timezone`) |

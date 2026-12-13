@@ -80,9 +80,9 @@ def clear_openalex_key_cache():
     """The OpenAlex key is read once per process; a key one test set must not reach the next."""
     from adapters import research_backends
 
-    research_backends._openalex_key.cache_clear()
+    research_backends._openalex_key_cache.clear()
     yield
-    research_backends._openalex_key.cache_clear()
+    research_backends._openalex_key_cache.clear()
 
 
 @pytest.fixture(autouse=True)

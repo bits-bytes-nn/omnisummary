@@ -56,7 +56,7 @@ async def test_openalex_counts_its_status_and_never_logs_the_key(monkeypatch):
     assert all("secret-key-value" not in str(call) for call in warn.call_args_list)
 
 
-def test_the_openalex_key_comes_from_ssm_when_the_env_has_none(monkeypatch):
+async def test_the_openalex_key_comes_from_ssm_when_the_env_has_none(monkeypatch):
     """The Lambdas carry no OPENALEX_API_KEY variable: the key is read from its SSM parameter, once per process."""
     calls = []
 
@@ -65,6 +65,14 @@ def test_the_openalex_key_comes_from_ssm_when_the_env_has_none(monkeypatch):
         return "from-ssm"
 
     monkeypatch.setattr(research_backends, "resolve_secret", fake_resolve)
-    assert research_backends._openalex_key() == "from-ssm"
-    assert research_backends._openalex_key() == "from-ssm"
+    assert await research_backends._openalex_key() == "from-ssm"
+    assert await research_backends._openalex_key() == "from-ssm"
     assert calls == [("OPENALEX_API_KEY", "openalex-api-key")]
+
+
+async def test_a_failed_key_read_is_retried_on_the_next_search(monkeypatch):
+    """resolve_secret answers "" when SSM fails; keeping that sent the warm container's later searches keyless."""
+    answers = iter(["", "from-ssm"])
+    monkeypatch.setattr(research_backends, "resolve_secret", lambda env_var, suffix, **kwargs: next(answers))
+    assert await research_backends._openalex_key() == ""
+    assert await research_backends._openalex_key() == "from-ssm"

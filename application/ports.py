@@ -246,11 +246,21 @@ class ContentSource(Protocol):
     async def collect(self) -> list[CollectedItem]: ...
 
 
+class InferenceProfile(NamedTuple):
+    """A system inference profile that serves a model from the region, with AWS's own description of where it
+    routes requests ("Routes requests to … globally across all supported AWS Regions")."""
+
+    id: str
+    routing: str
+
+
 class BedrockModel(NamedTuple):
-    """One foundation model the region's Bedrock lists, with the system inference profiles that serve it there."""
+    """One foundation model the region's Bedrock lists: whether the region invokes it on demand itself
+    (in-Region), and the system inference profiles that serve it there."""
 
     name: str
-    profiles: tuple[str, ...]
+    in_region: bool
+    profiles: tuple[InferenceProfile, ...]
 
 
 class Catalog(NamedTuple):
@@ -267,13 +277,13 @@ class DocChunk(NamedTuple):
 
 
 class AvailabilityFacts(Protocol):
-    """Where AWS offers what, for one region: its regional availability catalog (name -> status, where status
-    is AWS's own word: isAvailableIn, isPlannedIn, isBeingPlannedIn, isNotExpandingIn), its Bedrock model
-    list, and a documentation search. `catalog_source` and `models_source` name where those answers come
-    from, for the reader."""
+    """Where a provider offers what, for one region: its regional availability catalog (name -> the provider's
+    status word, explained by `status_legend`), its model list, and a documentation search. `catalog_source`
+    and `models_source` name where those answers come from, for the reader."""
 
     catalog_source: str
     models_source: str
+    status_legend: str
 
     async def catalog(self) -> Catalog: ...
 

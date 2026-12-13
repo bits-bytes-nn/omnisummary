@@ -117,3 +117,19 @@ def test_rows_are_tallied_per_local_day_and_function_with_the_unpriced_counted(r
     assert dict(unpriced) == {("2026-11-10", "visual"): 1}
     usd, _, _ = report.tally(rows, prefix=prefix, tz=ZoneInfo("Asia/Seoul"), by="stage")
     assert dict(usd) == {("2026-11-10", "llm:ranking"): 1.5, ("2026-11-11", "llm:digest"): 0.25}
+
+
+def test_every_edition_with_a_local_config_is_reported(tmp_path):
+    from scripts import cost_report
+
+    for name in ("config.yaml", "invest.yaml", "aws.yaml", "aws-template.yaml", "config-template.yaml"):
+        (tmp_path / name).write_text("{}", encoding="utf-8")
+    assert cost_report.functions(tmp_path) == [
+        "digest",
+        "visual",
+        "comment-replies",
+        "aws-digest",
+        "aws-visual",
+        "invest-digest",
+        "invest-visual",
+    ]

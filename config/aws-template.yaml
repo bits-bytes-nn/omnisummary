@@ -102,8 +102,6 @@ pipeline:
 
 models:
   default: "anthropic.claude-sonnet-5-5"
-  stages:
-    ranking: "anthropic.claude-sonnet-5-5"
   image: "gpt-image-2.5-sunburst"
 
 aws:

@@ -3,7 +3,7 @@
 `Image usage`, `Search usage`). Read-only: one CloudWatch Logs Insights query per day of the window
 (billed per GB scanned, cents for these log groups).
 
-Cost Explorer cannot answer this: both editions share the tagged inference profiles, and the bill is per
+Cost Explorer cannot answer this: the editions share the tagged inference profiles, and the bill is per
 model while several stages share one. Bedrock prices are the global-profile list price; Tavily is
 reported in credits because a credit's price depends on the plan.
 
@@ -16,6 +16,7 @@ import sys
 import time
 from collections import defaultdict
 from datetime import datetime, timedelta
+from pathlib import Path
 from zoneinfo import ZoneInfo
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -23,7 +24,19 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from adapters.aws import available_boto_profile
 from shared import Config
 
-FUNCTIONS = ("digest", "visual", "invest-digest", "invest-visual", "comment-replies")
+CONFIG_DIR = Path(__file__).resolve().parent.parent / "config"
+# The Lambdas every deployment has; each edition with a local config/<edition>.yaml adds its digest and visual pair
+# (scripts/deploy.py builds them from the same files).
+SHARED_FUNCTIONS = ("digest", "visual", "comment-replies")
+
+
+def functions(config_dir: Path = CONFIG_DIR) -> list[str]:
+    editions = sorted(
+        path.stem for path in config_dir.glob("*.yaml") if path.stem != "config" and not path.stem.endswith("-template")
+    )
+    return [*SHARED_FUNCTIONS, *(f"{e}-{kind}" for e in editions for kind in ("digest", "visual"))]
+
+
 # Logs Insights' row cap: a longer window is queried in several pieces rather than silently cut.
 ROW_LIMIT = 10000
 # The Logs Insights patterns over the emitters' usage lines (adapters/bedrock.py, adapters/openai_images.py,
@@ -82,7 +95,7 @@ def main() -> None:
     # Local calendar days, today included up to now, so every printed day is one whole local day.
     today = datetime.now(tz).replace(hour=0, minute=0, second=0, microsecond=0)
     existing = {g["logGroupName"] for g in logs.describe_log_groups(logGroupNamePrefix=prefix)["logGroups"]}
-    groups = [prefix + name for name in FUNCTIONS if prefix + name in existing]
+    groups = [prefix + name for name in functions() if prefix + name in existing]
     if not groups:
         sys.exit(f"No log groups under {prefix}")
     rows: list = []

@@ -15,15 +15,18 @@ from shared import logger
 from shared.config import AvailabilityConfig
 from shared.models import ModelStage
 
-# Bounded: the step sits before the editor on the digest Lambda's critical path.
+# Bounded: the step sits before the editor on the digest Lambda's critical path (a 900 s Lambda that has
+# already collected and ranked); past this the editor writes without facts and the run is DEGRADED.
 _TIMEOUT_SEC = 240
 HEALTH_NAME = "availability"
-# AWS's status words, explained once in each block so the editor reads them as AWS means them.
-_STATUS_LEGEND = (
-    "isAvailableIn = offered there now; isPlannedIn = planned there, with AWS's launch quarter in parentheses; "
-    "isBeingPlannedIn = being planned, no date; isNotExpandingIn = AWS does not plan to offer it there"
-)
 _UNREAD = "could not be read this run"
+# Documentation pages kept per language query, and how much of each the editor reads.
+_DOCS_RESULTS = 2
+_DOCS_CHUNK_CHARS = 1500
+# How much of each candidate the matcher reads to tell what was announced.
+_CANDIDATE_CHARS = 800
+# Language searches in flight at once against the documentation server.
+_DOCS_CONCURRENCY = 4
 
 
 async def add_availability_facts(
@@ -81,10 +84,13 @@ async def _add(
 
     matches = await _match(config, models, ranked_items, catalog, bedrock or {})
     queries = {i: m for i, m in matches.items() if m.docs_query.strip()}
-    found = await asyncio.gather(
-        *(facts.search_documentation(m.docs_query.strip(), config.docs_results) for m in queries.values()),
-        return_exceptions=True,
-    )
+    gate = asyncio.Semaphore(_DOCS_CONCURRENCY)
+
+    async def search(query: str) -> list[DocChunk]:
+        async with gate:
+            return await facts.search_documentation(query, _DOCS_RESULTS)
+
+    found = await asyncio.gather(*(search(m.docs_query.strip()) for m in queries.values()), return_exceptions=True)
     docs: dict[int, list[DocChunk] | None] = {}
     for i, result in zip(queries, found, strict=True):
         if isinstance(result, BaseException):
@@ -98,7 +104,7 @@ async def _add(
         lines = _fact_lines(config, facts, matches.get(i), catalog, bedrock, docs.get(i, []))
         header = (
             f"AVAILABILITY FACTS for {config.region_name} ({config.region}) and {config.language}, "
-            f"looked up {today.isoformat()} ({_STATUS_LEGEND}):"
+            f"looked up {today.isoformat()} ({facts.status_legend}):"
         )
         ranked.item.text = "\n\n".join(filter(None, (ranked.item.text.strip(), header + "\n" + "\n".join(lines))))
     logger.info(
@@ -142,15 +148,7 @@ def _fact_lines(
             lines.append(f"- {facts.models_source}: {_UNREAD}")
         else:
             ids = [m for m in dict.fromkeys(match.bedrock_model_ids) if m in bedrock]
-            lines += [
-                f"- {facts.models_source}: {model_id} ({bedrock[model_id].name}) is listed"
-                + (
-                    f"; system inference profiles: {', '.join(bedrock[model_id].profiles)}"
-                    if bedrock[model_id].profiles
-                    else ""
-                )
-                for model_id in ids
-            ]
+            lines += [_model_line(facts, config, model_id, bedrock[model_id]) for model_id in ids]
             if not ids:
                 lines.append(f"- {facts.models_source}: the announced model is not listed")
     if match.docs_query.strip():
@@ -158,15 +156,35 @@ def _fact_lines(
         if chunks is None:
             lines.append(f"  {_UNREAD}")
         else:
-            product = match.docs_product.strip()
-            # Only pages about the product: its name must be in the page title (exact text, no guessing).
-            kept = [c for c in chunks if product and product in c.title]
+            # Only pages about the announced thing: its name must be in the page title (exact text, no guessing) —
+            # the feature's or model's when the matcher names one (a GPT-5.5 page is about Amazon Bedrock too,
+            # and not about GPT-6.3), else the product's.
+            subject = match.docs_feature.strip() or match.docs_product.strip()
+            kept = [c for c in chunks if subject and subject in c.title]
             if len(kept) < len(chunks):
-                logger.info("Dropped %d documentation chunk(s) not about '%s'", len(chunks) - len(kept), product)
-            lines += [f'  page "{c.title}" ({c.url}): {c.text[: config.docs_chunk_chars].strip()}' for c in kept]
+                logger.info("Dropped %d documentation chunk(s) not about '%s'", len(chunks) - len(kept), subject)
+            lines += [f'  page "{c.title}" ({c.url}): {c.text[:_DOCS_CHUNK_CHARS].strip()}' for c in kept]
             if not kept:
-                lines.append(f"  no documentation page about {product or 'the announced product'} was found")
+                lines.append(f"  no documentation page about {subject or 'the announced product'} was found")
     return lines
+
+
+def _model_line(facts: AvailabilityFacts, config: AvailabilityConfig, model_id: str, model: BedrockModel) -> str:
+    """How the region reaches the model, as Bedrock states it: invoking it there on demand keeps the request in the
+    region; a model served only through a cross-Region profile is processed where that profile routes it, which
+    is not "offered in the region" to a reader who cares where the data goes."""
+    head = f"- {facts.models_source}: {model_id} ({model.name})"
+    routes = "; ".join(f"{p.id} ({p.routing})" if p.routing else p.id for p in model.profiles)
+    if model.in_region:
+        also = f"; also through the cross-Region inference profiles {routes}" if routes else ""
+        return f"{head} is invocable in {config.region} on demand (in-Region){also}"
+    if routes:
+        return (
+            f"{head} is NOT invocable in {config.region} on demand; it is reachable from {config.region} only "
+            f"through the cross-Region inference profiles {routes}, so requests are processed in the Regions those "
+            "profiles route to, not necessarily in this one"
+        )
+    return f"{head} is listed in {config.region}, but neither on demand nor through a system inference profile"
 
 
 async def _match(
@@ -177,8 +195,7 @@ async def _match(
     bedrock: dict[str, BedrockModel],
 ) -> dict[int, AvailabilityMatch]:
     candidates = "\n\n".join(
-        f"[{i}] TITLE: {r.item.title}\n{r.item.text[: config.candidate_chars]}"
-        for i, r in enumerate(ranked_items, start=1)
+        f"[{i}] TITLE: {r.item.title}\n{r.item.text[:_CANDIDATE_CHARS]}" for i, r in enumerate(ranked_items, start=1)
     )
     chain = AvailabilityMatchPrompt.get_prompt() | models.get_model(ModelStage.AVAILABILITY).with_structured_output(
         AvailabilityMatches, method="json_schema"

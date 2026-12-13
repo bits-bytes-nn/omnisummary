@@ -246,6 +246,7 @@ class AvailabilityMatch(BaseModel):
     bedrock_model_ids: list[str] = Field(default_factory=list)
     docs_query: str = ""
     docs_product: str = ""
+    docs_feature: str = ""
 
 
 class AvailabilityMatches(BaseModel):

@@ -67,7 +67,7 @@ uv run python recall_cli.py trends
 
 | `main.py` 옵션 | 효과 |
 |----------------|------|
-| `--sources ...` | `rss reddit youtube web_search rsshub naver_research` 중 이 소스만 수집한다(`rsshub`이 X, `naver_research`가 투자판의 국내 증권사 리서치) |
+| `--sources ...` | `rss reddit youtube web_search rsshub naver_research aws_whats_new` 중 이 소스만 수집한다(`rsshub`이 X, `naver_research`가 투자판의 국내 증권사 리서치, `aws_whats_new`가 주간 AWS판의 AWS 공지) |
 | `--dry-run` | 다이제스트를 출력만 하고 저장도 게시도 하지 않는다 |
 | `--top-n 5` | 기사 개수 |
 | `--date 2026-03-28` | 다이제스트 날짜(기본: `aws.timezone` 기준 오늘) |
