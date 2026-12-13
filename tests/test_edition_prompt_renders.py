@@ -7,24 +7,27 @@ from pathlib import Path
 
 import pytest
 
+from application.daily_visual import visual_editor_vars
+from application.digest_generator import digest_prompt_vars
 from application.prompts import DigestPrompt, EvidenceImplicationPrompt, VisualEditorPrompt
 from shared import Config
 
 CONFIG_DIR = Path(__file__).resolve().parent.parent / "config"
 
 # Renders after the 2026-12-13 friendly-voice (e1213d-cand2) and comic-parody (e1213c-c3) arms shipped to the AI
-# and investing editions. The AWS digest hash equals its render on main a5562fd: those changes did not touch it.
+# and investing editions, built by the production builders since loop 3 (so they now include each edition's ranking
+# criteria, selection guidance, language rules and the comic's domain rules; no prompt text changed with that).
 PINS = {
     "config-template.yaml": {
-        "digest": "42c91b64d5e89b8ed3aab2a922a6fa1974fc3f91ba6991ecef3cd8519ee5afc9",
+        "digest": "cdeb6922418e85fd84bf3f02f6b40900ef95d7464643e7ada3a5684a5707ce9d",
         "visual": "f21731042347f56e48681763ec9c47f2fe2d9a689e354b2f827dcd60eb4893eb",
     },
     "invest-template.yaml": {
-        "digest": "c28823ea118d94e69417b1340b0c39c019b89ad66f444830e654b70e696493b5",
-        "visual": "531073105c36f0082942eefb87cf0a783f698600fb3def6a5b9dde91c6a78308",
+        "digest": "1d47bb667bde15d037111e740f5148ac8a1315f7f16be4f5ea743a5e4e8e0796",
+        "visual": "35106ee90a09fe0e1ac970b266f3f3f890c87101c9d9c5d30892e279193dca7a",
     },
     "aws-template.yaml": {
-        "digest": "c7895083a6114bff1cdd9bcc41f3cc7eb79ce21835a0d036ee7c68bc10b53418",
+        "digest": "0bdf8018218c8d8aae4876e1a7f548eae07eee3475af1a804d652b7deb817482",
     },
 }
 EVIDENCE_PIN = "4aa88b9723b6a6797ce334b8da3c3ddb67c16f81a6fec5ff434387e421c4c184"
@@ -35,31 +38,21 @@ def _sha(messages) -> str:
 
 
 def _renders(template: str) -> dict[str, str]:
+    """The prompts through the same builders production calls; only the day's parts are fixed placeholders, so
+    every edition field (criteria, selection guidance, the comic's domain rules) is inside the pin."""
     p = Config.from_yaml(str(CONFIG_DIR / template)).pipeline
     digest = DigestPrompt.get_prompt().format_messages(
-        items_text="x",
-        body_guidance=p.digest_body_guidance,
-        trends_context="t",
-        language_rules="l",
-        audience=p.digest_audience_description,
-        voice_guidance="\n".join(filter(None, (p.digest_voice_guidance, p.domain_rules.strip()))),
-        target_count=p.top_n,
-        recent_leads="r",
-        recent_titles="t",
-        prose_budget_rule=" b",
-        implication_guidance=p.digest_implication_guidance,
-        lead_guidance=p.digest_lead_guidance.replace("{lead_budget}", "470"),
-        criteria="1. c",
-        selection_guidance="",
+        **digest_prompt_vars(
+            p,
+            items_text="x",
+            trends_context="t",
+            target_count=p.top_n,
+            recent_leads="r",
+            recent_titles="t",
+            lead_budget=470,
+        )
     )
-    visual = VisualEditorPrompt.get_prompt().format_messages(
-        headline="h",
-        recent_comics="c",
-        audience=p.visual_audience_description,
-        on_image_language=p.visual_on_image_language,
-        domain_rules="",
-        claim_guidance=p.visual_claim_guidance,
-    )
+    visual = VisualEditorPrompt.get_prompt().format_messages(**visual_editor_vars(p, headline="h", recent_comics="c"))
     return {"digest": _sha(digest), "visual": _sha(visual)}
 
 
