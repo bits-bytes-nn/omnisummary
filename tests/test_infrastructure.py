@@ -832,7 +832,10 @@ class TestFoundationRefsWithoutExports:
         template = Template.from_stack(foundation)
         repo = next(iter(template.find_resources("AWS::ECR::Repository").values()))
         statements = repo["Properties"]["RepositoryPolicyText"]["Statement"]
-        assert any(s["Principal"] == {"Service": "lambda.amazonaws.com"} for s in statements)
+        [pull] = [s for s in statements if s["Principal"] == {"Service": "lambda.amazonaws.com"}]
+        # Without the account condition any account's Lambda service could pull the image (confused deputy).
+        source = pull["Condition"]["ArnLike"]["aws:SourceArn"]
+        assert source == f"arn:aws:lambda:{foundation.region}:{foundation.account}:function:*"
         for policy in template.find_resources("AWS::IAM::Policy").values():
             roles = json.dumps(policy["Properties"]["Roles"])
             if "TokenRefresh" in roles:
@@ -841,3 +844,17 @@ class TestFoundationRefsWithoutExports:
                 a for s in policy["Properties"]["PolicyDocument"]["Statement"] for a in json.dumps(s["Action"]).split()
             ]
             assert any("sqs:SendMessage" in a for a in actions), roles
+
+    def test_every_stack_tags_its_resources_managed_by_cdk(self, stacks):
+        """OPS-1 asks for Project, Stage and ManagedBy on every resource; the SSM parameters keep their pinned tags."""
+        for stack in stacks:
+            template = Template.from_stack(stack).to_json()
+            tagged = [
+                r
+                for r in template["Resources"].values()
+                if r["Type"] in ("AWS::Lambda::Function", "AWS::S3::Bucket", "AWS::SNS::Topic", "AWS::IAM::Role")
+                and "Tags" in r.get("Properties", {})
+            ]
+            assert tagged, stack.stack_name
+            for resource in tagged:
+                assert {"Key": "ManagedBy", "Value": "CDK"} in resource["Properties"]["Tags"], resource["Type"]

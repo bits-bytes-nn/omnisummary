@@ -11,6 +11,7 @@ import boto3
 
 from adapters.alerts import publish_alert
 from adapters.metrics import emit_emf
+from application.availability import HEALTH_NAME as AVAILABILITY_HEALTH_NAME
 from application.digest_pipeline import (
     already_published,
     persist_digest,
@@ -39,21 +40,20 @@ def _maybe_alert(
     alert_on_empty: list[str] | None,
     state_store: StateStore | None,
     today: date,
+    known: set[str] | None = None,
 ) -> None:
     """Email the source health only on a change (domain.alerting): a newly unhealthy or recovered source, or a
     FAILED one failing for a new reason; an unchanged failure is logged, with a weekly reminder. A STALE source
     (its park file's local sync stopped), a DEGRADED one (a fraction of its feeds answered) and an EMPTY one that
     config watches (collectors.alert_on_empty) count as unhealthy. Without a state store (a local run) every
-    unhealthy report is emailed, as before."""
+    unhealthy report is emailed, as before. The state is saved only once the email went out (or none was due), so
+    a transition whose email failed is sent again next run. `known` names every source the edition still has; a
+    remembered source outside it is forgotten instead of being reported ongoing forever."""
     previous = _alert_state(state_store)
-    decision = decide(previous, health, today, alert_on_empty)
-    if state_store is not None:
-        try:
-            state_store.write(ALERT_STATE_KEY, decision.state.model_dump_json())
-        except Exception:
-            logger.warning("Could not save the source-alert state", exc_info=True)
+    decision = decide(previous, health, today, alert_on_empty, known)
     unhealthy_now = unhealthy(health, alert_on_empty)
     if not decision.email and (state_store is not None or not unhealthy_now):
+        _save_alert_state(state_store, decision.state)
         if decision.ongoing:
             logger.info("Source health unchanged (ongoing: %s); no email", ", ".join(decision.ongoing))
         return
@@ -72,7 +72,17 @@ def _maybe_alert(
     # The sources ride in the subject, so a new failure never hides under a known one's subject.
     named = decision.changed or decision.recovered or decision.ongoing or list(unhealthy_now)
     kind = "Source Health reminder" if decision.reminder else "Source Health"
-    publish_alert(f"{kind} ({', '.join(named)})", "ALERT" if decision.changed or unhealthy_now else "OK", fields)
+    if publish_alert(f"{kind} ({', '.join(named)})", "ALERT" if decision.changed or unhealthy_now else "OK", fields):
+        _save_alert_state(state_store, decision.state)
+
+
+def _save_alert_state(state_store: StateStore | None, state: AlertState) -> None:
+    if state_store is None:
+        return
+    try:
+        state_store.write(ALERT_STATE_KEY, state.model_dump_json())
+    except Exception:
+        logger.warning("Could not save the source-alert state", exc_info=True)
 
 
 def _alert_state(state_store: StateStore | None) -> AlertState:
@@ -90,8 +100,8 @@ def _alert_state(state_store: StateStore | None) -> AlertState:
 def _maybe_alert_ranking(digest: DigestResult | None, digest_date: date, min_coverage: float) -> None:
     """Notice when the digest was built on an INCOMPLETE candidate pool (a ranking batch that failed every retry
     deletes ~40 candidates from the day). The digest itself reads normally, which is why it needs saying — but
-    only below `pipeline.ranking_alert_min_coverage`: the three 30-day cases (87-88% coverage, a model parse
-    failure) had nothing for the operator to do, so above the floor it is logged."""
+    only below `pipeline.ranking_alert_min_coverage`: above it the operator had nothing to do (docs/decisions.md,
+    2026-12-13), so it is logged."""
     health = digest.ranking_health if digest else None
     if not isinstance(health, RankingHealth) or not health.degraded:
         return
@@ -174,7 +184,10 @@ async def _run(event: dict[str, Any] | None = None) -> None:
     )
     logger.info("Collected %d total items", len(collected_items))
     logger.info("Source health report:\n%s", health.summary())
-    _maybe_alert(health, config.collectors.alert_on_empty, state_store, digest_date)
+    known = {source.name for source in health.sources}
+    if config.pipeline.availability is not None:
+        known.add(AVAILABILITY_HEALTH_NAME)
+    _maybe_alert(health, config.collectors.alert_on_empty, state_store, digest_date, known)
 
     if not collected_items:
         logger.warning("No items collected. Exiting.")

@@ -29,7 +29,7 @@ load_dotenv()
 # would just re-upload it).
 os.environ.pop("STATE_BUCKET", None)
 
-from adapters.aws import session as aws_session
+from adapters.aws import operator_session as aws_session
 from adapters.collectors.base import PARK_META_PREVIOUS_SYNC_AT, dump_items_envelope, park_file_key
 from adapters.collectors.rsshub import RSSHubCollector
 from adapters.collectors.youtube import TRANSCRIPT_FLAG, YouTubeCollector

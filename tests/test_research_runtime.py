@@ -250,3 +250,22 @@ def test_an_unanswered_run_says_it_may_still_finish_and_post(tmp_path, publish, 
     assert code == 1 and result["status"] == "failed"
     assert "may still be finishing" in result["error"] and "digest_state/research/" in result["error"]
     assert ("do NOT re-run" in result["error"]) is warned
+
+
+def test_a_non_http_request_logs_one_short_warning_without_its_bytes(caplog):
+    import logging
+
+    caplog.set_level(logging.INFO)
+    handler = research_runtime._Handler.__new__(research_runtime._Handler)
+    handler.client_address = ("10.0.0.1", 5000)
+    handler.requestline = "\x16\x03\x01\x02\x00\x01\x00\x01\xfc\x03\x03garbage"
+    handler.log_message("code %d, message %s", 400, "Bad request version ('\x16\x03')")
+    handler.log_message('"%s" %s %s', handler.requestline, "400", "-")
+    assert [r.levelno for r in caplog.records] == [logging.WARNING]
+    assert "\x16" not in caplog.text
+    caplog.clear()
+    handler = research_runtime._Handler.__new__(research_runtime._Handler)
+    handler.client_address = ("10.0.0.1", 5000)
+    handler.requestline = "POST /invocations HTTP/1.1"
+    handler.log_message('"%s" %s %s', handler.requestline, "200", "-")
+    assert [r.levelno for r in caplog.records] == [logging.INFO]

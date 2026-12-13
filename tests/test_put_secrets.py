@@ -28,6 +28,8 @@ def put_secrets():
 def _config_yaml_present(put_secrets, monkeypatch):
     # config/config.yaml is gitignored, so CI has none; main() refuses to run without it.
     monkeypatch.setattr(put_secrets, "CONFIG_PATH", _SCRIPT)
+    # The operator session refuses an unresolved profile; these tests fake the session itself.
+    monkeypatch.setattr("adapters.aws.available_boto_profile", lambda profile: profile or None)
 
 
 class _ParameterNotFound(ClientError):

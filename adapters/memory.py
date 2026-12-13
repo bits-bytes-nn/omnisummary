@@ -226,8 +226,8 @@ class AgentCoreMemoryStore(MemoryStore):
 
 
 def _deployed_memory_id(config: Config, session: boto3.Session) -> str:
-    """The stack's memory id, found by name. CDK sets MEMORY_ID only on the Lambdas, so a local run
-    (main.py, research_cli.py) used to fall back to the local store and read none of the snapshots
+    """The stack's memory id, found by name. CDK sets MEMORY_ID on the Lambdas and the research Runtime, so a
+    local run (main.py, a --local research or recall) used to fall back to the local store and read none of the snapshots
     production writes: cross-day dedup saw no yesterday and recall_digest found nothing.
 
     "" only when the listing succeeded and matched nothing. A lookup that FAILED (expired SSO, denied,

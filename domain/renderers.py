@@ -11,6 +11,7 @@ from domain.formatting import (
     strip_markup,
     threads_len,
     threads_meta_line,
+    threads_prefix,
     truncate_at_word,
 )
 from domain.models import DigestContent
@@ -200,7 +201,7 @@ def _trim_long_sentence(sentence: str, max_len: int) -> str:
         return truncate_at_word(sentence, max_len)
     tail = _trim_url(urls[-1])
     if threads_len(tail) >= max_len:  # the URL alone overflows — nothing useful to keep but the URL
-        return tail[:max_len]
+        return threads_prefix(tail, max_len)
     prose = sentence[: sentence.rfind(tail)].rstrip(" (")
     trimmed = truncate_at_word(prose, max_len - threads_len(tail) - 1)
     return f"{trimmed} {tail}".strip()

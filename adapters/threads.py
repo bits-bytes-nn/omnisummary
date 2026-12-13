@@ -9,6 +9,7 @@ import httpx
 
 from adapters.aws import resolve_secret, state_location
 from adapters.og_image import extension_for
+from domain.formatting import threads_prefix
 from domain.models import ThreadsDelivery
 from shared import THREADS_MAX_POST_CHARS, logger
 from shared.config import Config
@@ -108,7 +109,7 @@ async def _publish_post(
 ) -> str:
     params: dict[str, Any] = {"media_type": "IMAGE" if image_url else "TEXT"}
     if text:
-        params["text"] = text[:THREADS_MAX_POST_CHARS]
+        params["text"] = threads_prefix(text, THREADS_MAX_POST_CHARS)
     if image_url:
         params["image_url"] = image_url
         if image_alt:
@@ -322,7 +323,7 @@ async def post_to_threads(
 
     # Renderer already fits each item into one <=500-char post at a sentence boundary; keep the
     # one-item-one-reply mapping and only hard-cap as a last-resort safety net (no re-splitting).
-    posts: list[str] = [r[:THREADS_MAX_POST_CHARS] for r in (replies or []) if r.strip()]
+    posts: list[str] = [threads_prefix(r, THREADS_MAX_POST_CHARS) for r in (replies or []) if r.strip()]
 
     try:
         async with httpx.AsyncClient(timeout=request_timeout) as client:
@@ -330,7 +331,7 @@ async def post_to_threads(
                 client,
                 user_id,
                 token,
-                text=root_text[:THREADS_MAX_POST_CHARS],
+                text=threads_prefix(root_text, THREADS_MAX_POST_CHARS),
                 topic_tag=topic_tag,
                 image_url=image_url,
                 image_alt=image_alt,

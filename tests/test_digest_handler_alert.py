@@ -1,8 +1,10 @@
 from datetime import date, timedelta
 from unittest.mock import MagicMock, patch
 
+from domain.alerting import AlertState
 from domain.models import HealthReport, SourceHealth, SourceStatus
 from entrypoints import digest_handler
+from shared.constants import ALERT_STATE_KEY
 from tests.fakes import MemoryStateStore
 
 DAY = date(2026, 12, 14)
@@ -262,6 +264,28 @@ class TestChangeOnlySourceHealth:
         availability = HealthReport(sources=[SourceHealth(name="availability", item_count=4)])
         assert self._send(availability, store, DAY) == []
         assert self._send(_report_with_failure(), store, DAY + timedelta(days=1)) == []
+
+    def test_a_transition_whose_email_failed_is_sent_again_next_run(self, monkeypatch):
+        # Saving the state before the publish turned one SNS error into a silently lost transition.
+        monkeypatch.setenv("ALERT_SNS_TOPIC_ARN", "arn:aws:sns:::topic")
+        store = MemoryStateStore()
+        sns = MagicMock()
+        sns.publish.side_effect = Exception("throttled")
+        with patch("entrypoints.digest_handler.boto3.client", return_value=sns):
+            digest_handler._maybe_alert(_report_with_failure(), None, store, DAY)
+        assert store.read(ALERT_STATE_KEY) is None
+        assert len(self._send(_report_with_failure(), store, DAY + timedelta(days=1))) == 1
+
+    def test_a_source_removed_from_config_is_forgotten_not_reminded(self, monkeypatch):
+        monkeypatch.setenv("ALERT_SNS_TOPIC_ARN", "arn:aws:sns:::topic")
+        store = MemoryStateStore()
+        self._send(_report_with_failure(), store, DAY)
+        without_reddit = HealthReport(sources=[SourceHealth(name="rss", item_count=5)])
+        sns = MagicMock()
+        with patch("entrypoints.digest_handler.boto3.client", return_value=sns):
+            digest_handler._maybe_alert(without_reddit, None, store, DAY + timedelta(days=8), {"rss"})
+        sns.publish.assert_not_called()
+        assert "reddit" not in AlertState.model_validate_json(store.read(ALERT_STATE_KEY) or "{}").sources
 
 
 class TestRankingFloor:
