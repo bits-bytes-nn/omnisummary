@@ -5,7 +5,6 @@ OpenAI or AWS whatever it does."""
 from __future__ import annotations
 
 from collections import Counter
-from contextlib import asynccontextmanager
 from unittest.mock import AsyncMock, MagicMock, create_autospec
 
 from adapters.threads import ThreadsGateway
@@ -24,30 +23,18 @@ class MemoryStateStore(StateStore):
         self.blobs[key] = content
 
 
-class FakeComments:
-    def __init__(self, posts=None, conversation=None, publish=None) -> None:
-        self.fetch_own_posts = AsyncMock(return_value=list(posts or []))
-        self.fetch_conversation = AsyncMock(return_value=list(conversation or []))
-        self.publish_reply = publish or AsyncMock(return_value="reply-id")
-
-
 class FakeThreads:
-    """`post_thread` is an AsyncMock answering `outcome`; `comments()` yields `session`."""
+    """`post_thread` is an autospecced AsyncMock answering `outcome`."""
 
     publish_budget_sec = ThreadsGateway.publish_budget_sec
     reply_publish_reserve_sec = ThreadsGateway.reply_publish_reserve_sec
 
-    def __init__(self, outcome: ThreadsDelivery | None = None, *, side_effect=None, session=None) -> None:
+    def __init__(self, outcome: ThreadsDelivery | None = None, *, side_effect=None) -> None:
         # Specced on the port: a bare AsyncMock accepted any arguments, so a caller passing a renamed or
         # missing keyword still passed every test.
         self.post_thread = create_autospec(ThreadsGateway, instance=True).post_thread
         self.post_thread.return_value = outcome or ThreadsDelivery(2, 2)
         self.post_thread.side_effect = side_effect
-        self.session = session or FakeComments()
-
-    @asynccontextmanager
-    async def comments(self):
-        yield self.session
 
 
 class FakeRenderer:

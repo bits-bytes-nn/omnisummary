@@ -99,7 +99,6 @@ pipeline:
   threads_topic_tag: "AWS"
   enable_comic: false
   enable_threads_post: false
-  enable_comment_replies: false
 
 models:
   default: "anthropic.claude-sonnet-5-5"

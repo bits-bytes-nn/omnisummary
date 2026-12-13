@@ -10,7 +10,6 @@ import application.prompts as prompts
 
 # sha256 of each text as main fec7974 defined it in shared/config.py.
 _PINNED = {
-    "KOREAN_PROSE_RULES": "f42a5b4c3823d190c7a28e857de1e3bed7f6d2aee037a3802f68a4edd489f997",
     "KOREAN_STYLE_RULES": "e95c94297f0d1f5f805f8c1a879059eddcbe3649963cdbc11ef2a4d92eb02036",
     "DIGEST_LANGUAGE_RULES": "beaa0b956bef4b336b7818fbd74dabfeaba89ef0ec5f20766985f1aca653bf6d",
     "VISUAL_STYLE_GUIDANCE": "8bfc2d13c5cf36c234672160fbc0f711c2c4b7d77eda6f2d5c1e447d3ebc3577",

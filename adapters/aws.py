@@ -91,7 +91,7 @@ def available_boto_profile(profile: str) -> str | None:
         logger.debug("Could not enumerate AWS profiles (%s); using ambient credentials", e)
         return None
     if profile not in _UNRESOLVED_PROFILES_LOGGED:
-        # Once per process: every boto session asks, and a warm comment-reply container logged it 1,760 times.
+        # Once per process: every boto session asks, and a warm container logged it 1,760 times.
         _UNRESOLVED_PROFILES_LOGGED.add(profile)
         logger.info("AWS profile '%s' is not configured here; using ambient credentials", profile)
     return None

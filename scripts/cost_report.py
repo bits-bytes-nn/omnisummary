@@ -27,7 +27,7 @@ from shared import Config
 CONFIG_DIR = Path(__file__).resolve().parent.parent / "config"
 # The Lambdas every deployment has; each edition with a local config/<edition>.yaml adds its digest and visual pair
 # (scripts/deploy.py builds them from the same files).
-SHARED_FUNCTIONS = ("digest", "visual", "comment-replies")
+SHARED_FUNCTIONS = ("digest", "visual")
 
 
 def functions(config_dir: Path = CONFIG_DIR) -> list[str]:

@@ -15,8 +15,6 @@ Proactive AI/ML digests on Threads: collectors (RSS, Reddit, YouTube, X via RSSH
   → TrendTracker (structured trends.json from the written stories; skipped on --dry-run)
   → AgentCore Memory (digest snapshot) → Daily Visual Lambda (async)
        → Korean comic, form picked per story (gpt-image-2.5-sunburst) + Threads root/reply chain
-[EventBridge hourly] → [Comment-reply Lambda] → answers readers' new comments (Sonnet 5.5, or declines);
-  OFF in every config since 2026-12-01 (pipeline.enable_comment_replies), so it exits at once
 
 [OpenClaw skill / terminal] → research_cli.py (local)
   → Deep Research Strands Agent, Claude Opus 5.5 (web_search, community_search, search_papers,
@@ -83,14 +81,14 @@ are used, Telegram is not (docs/design.md, 수집 원칙). consensus.hankyung.co
 ## Project Structure
 Ports and adapters (hexagonal). Dependencies point inward only, checked in CI by `uv run lint-imports`
 (`[tool.importlinter]` in pyproject): entrypoints → adapters → application → domain → shared.
-- `entrypoints/` - `bootstrap.py` (the composition root: builds every adapter and hands it to the use cases) + the four Lambda handlers (digest, daily visual, Threads token refresh, comment replies), `invocation.py` (payload and deadline helpers), `image_check.py` (the built image's import and config check, run by CI and release.sh)
+- `entrypoints/` - `bootstrap.py` (the composition root: builds every adapter and hands it to the use cases) + the three Lambda handlers (digest, daily visual, Threads token refresh), `invocation.py` (payload and deadline helpers), `image_check.py` (the built image's import and config check, run by CI and release.sh)
 - `adapters/` - the port implementations: `bedrock.py` (LLM factory + model registry), `aws.py` (sessions, SSM secrets), `state_store.py`, `memory.py` (AgentCore digest snapshots), `alerts.py` (SNS), `metrics.py` (EMF), `threads.py` (Threads API + `ThreadsGateway`), `openai_images.py`, `research_backends.py` (Tavily + OpenAlex + `WebResearchSources`), `og_image.py`, `collectors/` (RSS, Reddit, RSSHub, YouTube, WebSearch, NaverResearch, AWSWhatsNew + the S3 park loader), `research_agent.py` + `research_tools.py` (Strands; the tools only carry the spec the model reads), `aws_knowledge.py` (AWS Knowledge MCP + Bedrock lists for availability facts)
-- `application/` - `ports.py` + the use cases: `digest_pipeline.py` (collect/rank/write, `persist_digest`, `publish_inline`), ranker, digest_generator, trend_tracker, daily_visual + visual_generator, digest_publisher, comment_replies, `research.py` (citation guard, fact check, delivery), `history.py` (dedup ledger, rolling logs, Threads ledger, comment-reply ledger), `evidence.py` (evidence searches), `availability.py` (region and language facts for an AWS-launch edition), `prompts/` (the prompt classes, and `rules.py`: the Korean rules and comic text no edition sets)
+- `application/` - `ports.py` + the use cases: `digest_pipeline.py` (collect/rank/write, `persist_digest`, `publish_inline`), ranker, digest_generator, trend_tracker, daily_visual + visual_generator, digest_publisher, `research.py` (citation guard, fact check, delivery), `history.py` (dedup ledger, rolling logs, Threads ledger), `evidence.py` (evidence searches), `availability.py` (region and language facts for an AWS-launch edition), `prompts/` (the prompt classes, and `rules.py`: the Korean rules and comic text no edition sets)
 - `domain/` - models, aggregator (URL normalization + dedup), formatting, renderers (Threads posts), digest_snapshot (`DigestSnapshot` value object)
 - `shared/` - the kernel: config, constants, models (stage names, built-in model flags and prices), logger, naming (names CDK and code share), utils (retry, LLM-JSON parsing)
 - `research_cli.py`, `recall_cli.py`, `main.py` - local CLIs; they get their adapters from `entrypoints/bootstrap.py`
 - `infrastructure/` - CDK stacks (foundation + application)
-- `scripts/` - release.sh, deploy, put_secrets, put_inference_profiles, ci_synth, sync_to_s3 + sync_all_to_s3.sh, sample_digest, sample_visual_brief, sample_comment_replies, cost_report, eval_harness, render_excalidraw.mjs
+- `scripts/` - release.sh, deploy, put_secrets, put_inference_profiles, ci_synth, sync_to_s3 + sync_all_to_s3.sh, sample_digest, sample_visual_brief, cost_report, eval_harness, render_excalidraw.mjs
 - Tests hand the core fakes (`tests/fakes.py`: FakeThreads, FakeRenderer, FakeSources, MemoryStateStore) instead of patching clients. A new outside dependency goes behind a port in `application/ports.py`, an adapter, and one line in `bootstrap.py`.
 
 ## Config
@@ -130,8 +128,7 @@ Ports and adapters (hexagonal). Dependencies point inward only, checked in CI by
   lead comments on stories already written (measured overlap with the headline reply: 0.21-0.41 →
   0.03-0.21). The headline is always `items[0]`. **Do NOT reorder the requested
   keys to match `DigestContent`'s field order.**
-- On AWS the visual Lambda is the ONLY digest publish path (the comment-reply Lambda only answers comments; a local
-  `main.py` run publishes inline): it loads the snapshot for the date the digest Lambda passed it, and both Lambdas
+- On AWS the visual Lambda is the ONLY publish path (a local `main.py` run publishes inline): it loads the snapshot for the date the digest Lambda passed it, and both Lambdas
   re-raise on failure (retry_attempts=0, so a re-raise cannot duplicate a post).
 - Prompt changes must SIMPLIFY or restructure AND win a blind both-order judge on stored days
   (`scripts/eval_harness.py`) — iteratively adding rules to these prompts has a documented history of
@@ -142,8 +139,7 @@ Ports and adapters (hexagonal). Dependencies point inward only, checked in CI by
   deleted whole: over the stored corpus it found ONE true positive among its firings, and its remedy, a
   byte-identical re-ask, only re-rolled the dice (docs/decisions.md, 2026-10). Prose rules belong in
   `KOREAN_STYLE_RULES` (`application/prompts/rules.py`), which the prompt reads. `_verify_grounding` is NOT a precedent: it
-  checks containment in the source text, not grammar. Nor is `unsafe_reply_reason` in `application/comment_replies.py`:
-  it is a security gate that keeps links, domains, other handles and hashtags out of auto-posted comment replies.
+  checks containment in the source text, not grammar.
 - **Quality-first selection**: source slots and `max_per_origin` shape the candidate POOL; the editor
   picks what ships. There is no per-collector cap past the slot (a cap of 2 kept 0.72-0.80 items out of
   the pool while 0.60 ones got in on 9/16 days); the ranker sees recent digest titles so a story back

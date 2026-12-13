@@ -420,7 +420,7 @@ class TestSecretParameterName:
 
 
 def test_an_unresolvable_profile_is_logged_once_per_process(monkeypatch):
-    """A warm comment-reply container logged the same line 1,760 times in 30 days."""
+    """A warm container logged the same line 1,760 times in 30 days."""
     import adapters.aws as aws
 
     monkeypatch.setattr(aws, "_UNRESOLVED_PROFILES_LOGGED", set())
