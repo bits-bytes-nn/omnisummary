@@ -244,6 +244,22 @@ class TestAddAvailabilityFacts:
         assert "\"Amazon Bedrock\" isAvailableIn (the parent's status, not the announced feature's)" in facts
         assert '- CATALOG: "Amazon Bedrock" isAvailableIn\n' not in facts
 
+    async def test_an_announcement_shipping_in_all_parent_regions_is_offered_where_the_parent_is(self):
+        # Owner's call 2026-12-13: "available in all Regions where Amazon SES is offered" + SES in Seoul = offered.
+        pool = _pool("SES adds autonomous replies")
+        models = _models(
+            AvailabilityMatch(
+                index=1,
+                title="SES adds autonomous replies",
+                parent_catalog_names=["Amazon Bedrock"],
+                all_regions_of="Amazon Bedrock",
+            )
+        )
+        await add_availability_facts(CONFIG, models, _Facts(), pool, TODAY)
+        facts = _facts_of(pool[0])
+        assert 'the announced feature is offered in ap-northeast-2 (announcement: all "Amazon Bedrock" Regions' in facts
+        assert "its own status there is unknown" not in facts
+
     async def test_an_answer_naming_another_candidate_is_dropped(self):
         pool = _pool("First launch", "Second launch")
         models = _models(

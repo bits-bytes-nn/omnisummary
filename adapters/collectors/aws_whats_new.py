@@ -106,7 +106,10 @@ class AWSWhatsNewCollector(BaseCollector):
         published = _posted(row)
         title = str(fields.get("headline") or "").strip()
         path = str(fields.get("headlineUrl") or "").strip()
-        if not (title and path and wanted & set(tags)):
+        # A configured tag keeps a row; so does a row with no product tag at all (AWS left "Introducing the new
+        # Amazon Bedrock console" untagged, 12-07): the ranker's rubric, not the tag list, judges those.
+        has_product_tag = any(tag.startswith(f"{_PRODUCT_NAMESPACE}#") for tag in tags)
+        if not (title and path and (wanted & set(tags) or not has_product_tag)):
             return None
         if not in_collection_window(
             published, lookback_hours=self.config.lookback_hours, reference_time=self.reference_time

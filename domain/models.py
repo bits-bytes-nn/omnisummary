@@ -247,6 +247,16 @@ class AvailabilityMatch(BaseModel):
     docs_query: str = ""
     docs_product: str = ""
     docs_feature: str = ""
+    # The announcement's own region claim, read by the matcher from its text: the catalog name of the parent whose
+    # every Region the announcement says it ships in ("available in all Regions where Amazon SES is offered"), or
+    # empty when it names specific Regions or none.
+    all_regions_of: str = Field(
+        default="",
+        description=(
+            "Catalog name of the parent service when the announcement says the feature is available in ALL Regions "
+            "where that parent is offered; empty when it lists specific Regions or says nothing about Regions."
+        ),
+    )
 
 
 class AvailabilityMatches(BaseModel):

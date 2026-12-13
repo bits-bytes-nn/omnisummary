@@ -90,10 +90,17 @@ async def test_only_announcements_with_a_configured_tag_are_kept(monkeypatch):
             _row("bedrock-only", "2026-12-11T10:00:00Z", "general-products#amazon-bedrock"),
             _row("rds", "2026-12-11T09:00:00Z", "general-products#amazon-rds"),
             _row("ai", "2026-12-11T08:00:00Z", AI),
+            _row("untagged", "2026-12-11T07:00:00Z", "year#2026"),
         ],
         page_size=10,
     )
-    assert [item.title for item in await collector.collect()] == ["Launch bedrock-only", "Launch ai"]
+    # A row with no product tag at all reaches the ranker too (the new Bedrock console shipped that way on 12-07);
+    # one tagged with an unconfigured product (RDS) does not.
+    assert [item.title for item in await collector.collect()] == [
+        "Launch bedrock-only",
+        "Launch ai",
+        "Launch untagged",
+    ]
 
 
 @pytest.mark.asyncio
