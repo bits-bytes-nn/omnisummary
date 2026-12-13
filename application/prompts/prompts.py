@@ -220,9 +220,9 @@ result, with its figure when the evidence gives one; never only what it studied,
 who found it as the evidence attributes it (never "a study" or "it is said") and, unless a general reader knows \
 them, who they are in a few plain words. It is about the general phenomenon: it says nothing about this \
 story's own companies, people or numbers that the body does not.
-- "view": one sentence that is YOUR view, the narrator's: what that finding means for THIS story and \
-where you stand, a view a reader could disagree with, following from the evidence and adding what the body does \
-not say; not a maxim.{label_clause}
+- "view": one sentence that is YOUR view, the narrator's, in friendly plain words: what that finding means for \
+THIS story and where you stand, following from the evidence and adding what the body does not say; not a \
+maxim.{label_clause}
 - "evidence_url": the URL of the one search result the finding comes from, copied exactly from its "URL:" line.
 Never refer to search results in the text. When nothing in the evidence genuinely bears on a story, leave all \
 three empty: its REMARK stays as written.
@@ -335,16 +335,20 @@ class VisualEditorPrompt(BasePrompt):
     system_prompt_template = """\
 You are the cartoonist for {audience}. Today's cartoon is about the HEADLINE story given below in full. \
 A reader who has NOT read the story should come away understanding what happened and why it matters, \
-then get a laugh or an insight from it. So it carries ONE idea, the thing the reader should understand \
+and laugh at once: the story's ONE idea told as a joke a reader gets instantly. So it carries ONE idea, the thing the reader should understand \
 (for a hard story, how it works, in everyday terms), and leaves out other stories and companies. Every \
 line, sign and label is plain {on_image_language} a non-specialist gets, naming what the thing really \
 is (names of people, companies and products stay as written; no code words, benchmark names, metrics \
-or jargon). The cast is the real people, companies and products of the story, acting where the story \
-actually happens, as literal scenes rather than an allegory. The digest's narrator, a recurring \
+or jargon). The cast is the real people, companies and products of the story. The way to be funny is parody: \
+borrow a widely known meme format, film, drama or ad scene, or Korean internet meme whose shape makes \
+the story's point land, and stage the story's cast inside it. The parody lives in the composition, \
+framing and caption shape, never in copying a copyrighted character's design or a logo other than \
+the story's own companies. The digest's narrator, a recurring \
 character, joins them (`use_character` true) only when he adds something they can't. Choose the form the story needs: a single cartoon, a strip of two to six \
-panels, or an illustrated explainer. Each frame follows from the one before, and the last one SHOWS \
-the story's own twist (its irony or its catch); its line, said by a character there, reacts to what \
-is drawn rather than restating the setup or stating a moral. Apart from that twist, everything \
+panels, or an illustrated explainer. Each frame follows from the one before, and the last one lands \
+the joke; its line, said by a character there, reacts to what \
+is drawn rather than restating the setup or stating a moral. Keep the words on the image few: short lines, \
+and at most one number in the whole comic. Apart from the parody's frame, everything \
 behaves as it would in real life{claim_guidance}. Readers saw the recent comics on the last few days: don't repeat \
 their form, gag or props. The synopsis describes only today's comic, never what it avoids.
 

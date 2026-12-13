@@ -252,7 +252,7 @@ DEGRADED 사유는 덮어쓰지 않고 이어 붙인다. park 파일이 없다�
 | 첫 글 제목, 리드·끝문장 스펙 | `threads_root_title`(기본 ""; `{start}`·`{end}`는 실행이 다루는 첫날과 마지막 날, M/D), `digest_lead_guidance`, `digest_implication_guidance`(기본은 지금 문구 그대로라 AI·투자판 프롬프트는 바이트 단위로 같다) | 주간 AWS판은 제목 "AWS 새소식 ({start}~{end})", 리드는 출시 한 문장, 끝문장은 제공 사실만 쓴다(운영자 결정 2026-12-13) |
 | 만화 | `enable_comic`(기본 on) | 끄면 비주얼 Lambda가 만화 없이 글만 올리고 TEXT-ONLY 알림을 보내지 않는다(주간 AWS판) |
 | 시각화 | `image_sizes`, `visual_image_quality`(`xhigh`), `visual_editor_source_max_tokens`, `visual_synopsis_source_max_tokens`, `visual_image_timeout_sec`(기본 300)과 `visual_image_max_retries`(기본 0), `visual_character_enabled`, `visual_character_reference`(`assets/persona.jpg`) | 품질 등급(이미지 모델은 `models.image`), orientation에서 size로 가는 딕셔너리(키는 `VisualOrientation` 어휘로 고정이고 값만 튜닝한다), 입력 상한, 이미지 HTTP 호출 상한. SDK 기본값 600초씩 2회는 비주얼 Lambda의 15분 예산을 넘길 수 있어서 config로 고정했다 |
-| 프롬프트 주입 | `digest_voice_guidance`, `digest_body_guidance`(본문이 다룰 것. 투자판만 "두세 개의 수치를 말로", [결정 기록](decisions.md#2026-12-13-투자판-독자-한-사람-184)), `ranking_scoring_rubric`, `ranking_audience_description`, `digest_audience_description`, `visual_audience_description`, `visual_on_image_language`, `visual_claim_guidance`(만화에서 예상·주장을 말하는 장면으로. 투자판만, [결정 기록](decisions.md#2026-12-13-예상주장은-말하는-장면으로는-투자판에만)) | 판마다 다를 수 있는 대상 독자, 톤, 채점 기준. `digest_voice_guidance`는 Gruber 톤이며, 단일 냉소 프레임으로 기본 고정하지 말고 그날 사실이 정당화할 때만 각을 세우도록 쓰여 있다. 어느 판도 바꾸지 않는 공유 문구(한국어 규칙과 번역 용어집, 만화 화풍·가드레일·모더레이션 완화 문구, 화자 시트)는 설정이 아니라 `application/prompts/rules.py`의 상수다. 바꾸면 프롬프트 변경이라 블라인드 판정을 거친다 |
+| 프롬프트 주입 | `digest_voice_guidance`, `digest_body_guidance`(본문이 다룰 것. 투자판만 "두세 개의 수치를 말로", [결정 기록](decisions.md#2026-12-13-투자판-독자-한-사람-184)), `ranking_scoring_rubric`, `ranking_audience_description`, `digest_audience_description`, `visual_audience_description`, `visual_on_image_language`, `visual_claim_guidance`(만화에서 예상·주장을 말하는 장면으로. 투자판만, [결정 기록](decisions.md#2026-12-13-예상주장은-말하는-장면으로는-투자판에만)) | 판마다 다를 수 있는 대상 독자, 톤, 채점 기준. `digest_voice_guidance`는 친근하고 쉬운 설명형 화자다. 먼저 설명하고 근거와 함께 생각을 밝히되 비꼬거나 깎아내리지 않는다(2026-12-13 Gruber 톤에서 바꿈, [결정 기록](decisions.md#2026-12-13-친근한-문체2차안-두-판-모두-운영자-결정)). `digest_implication_guidance`·`digest_lead_guidance`는 마무리 한 문장과 리드가 무엇을 말할지다(AWS판만 다른 값). 어느 판도 바꾸지 않는 공유 문구(한국어 규칙과 번역 용어집, 만화 화풍·가드레일·모더레이션 완화 문구, 화자 시트)는 설정이 아니라 `application/prompts/rules.py`의 상수다. 바꾸면 프롬프트 변경이라 블라인드 판정을 거친다 |
 
 `visual_on_image_language`는 "short, natural Korean"이다. 이미지 안의 말풍선과 라벨을 짧은 한국어로 쓴다.
 시험한 이미지 모델은 모두 한국어 문자열을 정확히 렌더했다([§5.6](#56-데일리-비주얼-daily_visualpy)). `gpt-image-2.6-sunburst`는
@@ -856,8 +856,9 @@ unmatched-key 경고 경로를 요구한다. 권위는 프롬프트의 *Source A
 Claude Sonnet 5.5로 `DigestPrompt`를 호출해 구조화 `DigestContent`를 얻는다(모델 선택의 측정은 [§6](#모델-팩토리)). Pydantic 모델이며 `lead`와, 각각 title, url, source_tag, metrics, body, implication을 가진 `items[]`로 이루어진다.
 헤드라인은 늘 `items[0]`이다.
 
-**항목 스펙은 메뉴가 아니다.** `implication`의 요구는 하나다. 업계 일반론이 아니라 **이 스토리에** 독자가 반대할 수
-있는 입장을, 친구에게 설명하다 이어 덧붙이는 말처럼 본문과 같은 담백한 목소리로 쓰는 한국어 한 문장이다. '미검증', '자체 보고' 같은
+**항목 스펙은 메뉴가 아니다.** `implication`의 요구는 하나다. 업계 일반론이 아니라 **이 스토리에** 서는 입장과
+원문이 말하지 않는 것을, 독자가 써먹을 수 있게(무슨 뜻인지, 무엇을 지켜볼지) 친근하고 쉬운 말로 쓰는 한국어 한 문장이다. 비꼬지 않는다.
+입장 문구를 빼고 말투만 친근하게 한 안은 통찰을 잃고 졌다([결정 기록](decisions.md#2026-12-13-친근한-문체2차안-두-판-모두-운영자-결정)). '미검증', '자체 보고' 같은
 단서까지 중요한 단서는 본문에 둔다. 금지 목록(조건절, `~수 있다`)으로 정의하면 모델이 단서 절로 방어하고, 형태를 여러 개 제시하면
 (단정, 질문, 반증 가능한 예측, 결정적 수치 하나, 반박 초대) 그중 가장 안전한 조건부 헤지를 고른다. 표어형 마무리를 피하려고
 `KOREAN_STYLE_RULES` 첫 줄은 "한국어로 먼저 쓴다: 구체적인 주어와 동사, 추상명사를 주어로 세우지 않는다"이다([결정 기록](decisions.md#2026-10-implication-스펙-이-스토리에-대한-입장-한-문장),
@@ -952,7 +953,7 @@ AgentCore 스냅샷이 그것을 쓴다. 트렌드 분류기는 lead와 implicat
 확립된 이론, 연구, 과거 사례와 데이터를 검색하고(`application/evidence.py`: Sonnet이 질의를 한 번에 쓰고 스토리마다
 Tavily 웹 검색 하나와 OpenAlex 논문 검색 하나), 별도 단계(`EvidenceImplicationPrompt`)가 implication만 그 근거로 다시 쓴다.
 답은 세 칸이다(`EvidenceRemarks`, json_schema 제약 출력): 근거 하나가 밝힌 결과를 누가 밝혔는지와 숫자까지 한 문장으로 쓴
-`evidence`, 그 결과로 이 스토리에 서는 화자의 입장 한 문장 `view`, 그 결과가 나온 검색 결과의 `evidence_url`. "누가 무엇을
+`evidence`, 그 결과로 이 스토리에 서는 화자의 입장을 친근하고 쉬운 말로 쓴 한 문장 `view`, 그 결과가 나온 검색 결과의 `evidence_url`. "누가 무엇을
 분석했다"처럼 주제만 말하는 것은 결과가 아니다. `evidence_url`이 그 스토리의 검색 결과에 실제로 있는 URL이어야 반영하고(포함
 검사, 한국어를 읽지 않는다), 맞는 근거가 없으면 세 칸을 비워 에디터의 문장을 그대로 둔다. 반영하면 `DigestItem.evidence`,
 `evidence_url`, `implication`(=view)으로 스냅샷에 저장되어 인용을 나중에 확인할 수 있고(`recall_cli`도 내보낸다), 게시물에는
@@ -1057,10 +1058,13 @@ reply 하나를 만든다. 500자 이하로 문장 경계에서 트림하며 tit
 고르게 하고, 프레임마다 짧은 한국어 대사 또는 내레이션 한 줄을 요구한다. 편집기 출력은 `{skip, use_character, instruction}`이고,
 `instruction`은 시놉시스 틀을 따른다. LOGLINE(무슨 일이 있었고 어떤 반전으로 이어지는지 한 문장), COMPOSITION(형식과 배치),
 그리고 FRAME n마다 장소, 인물(독자가 알아볼 실존 인물은 이름으로, 나머지는 역할로. 화자는 외모를 쓰지 않는다. 기준 시트가 정한다), 행동, 대사 한
-줄이다. 목표는 기사를 읽지 않은 독자가 무슨 일이 있었고 왜 중요한지 이해한 뒤 웃음이나 인사이트를 얻는 것이다. 각 프레임은
-앞 프레임에서 이어지고, 마지막 프레임이 기사 자체의 반전(아이러니나 함정)을 그림으로 보여 준다. 그 대사는 그 프레임의 인물이
-그려진 장면에 반응할 뿐, 앞 내용을 되풀이하거나 교훈을 말하지 않는다. 그 반전 하나를 빼면 모든 것은 현실처럼 움직인다.
-배역은 기사의 실존 인물, 회사, 제품이고, 기사가 실제로 벌어지는 곳에서 비유가 아닌 실제 장면으로 움직인다. 대사와
+줄이다. 목표는 기사를 읽지 않은 독자가 무슨 일이 있었고 왜 중요한지 이해하면서 바로 웃는 것이다. 기사의 아이디어 하나를 한눈에 알아듣는 농담으로
+그린다. 웃기는 기본 방법은 패러디다. 누구나 아는 밈 형식, 영화·드라마·광고 장면, 한국 인터넷 밈 가운데 기사의 요점을 살리는 틀을 빌려
+기사의 배역을 그 안에 세운다. 패러디는 구도, 장면 구성, 대사 형식에만 있고, 저작권 캐릭터의 디자인이나 기사 밖 회사의 로고를 베끼지 않는다.
+각 프레임은 앞 프레임에서 이어지고, 마지막 프레임이 농담을 완성한다. 그 대사는 그 프레임의 인물이 그려진 장면에 반응할 뿐, 앞 내용을
+되풀이하거나 교훈을 말하지 않는다. 그림 속 글자는 짧게, 숫자는 만화 전체에 많아야 하나다. 패러디의 틀 밖에서는 모든 것이 현실처럼
+움직인다(2026-12-13 반전·아이러니 중심에서 바꿈, [결정 기록](decisions.md#2026-12-13-만화는-유머패러디밈-두-판-모두-운영자-결정)).
+배역은 기사의 실존 인물, 회사, 제품이다. 대사와
 간판·라벨은 비전문가가 아는 한국어로 쓰고(인명·회사·제품명은 그대로), 벤치마크명·지표·전문용어는 넣지 않는다.
 화자가 이끄는 2x2 4컷 고정 틀은 매일 같은 박자와 같은 화자 관찰 구도를 만들어서 쓰지 않는다([결정 기록](decisions.md#2026-11-01-만화-재설계-형식은-기사가-정한다-scriptseval_harnesspy)).
 인물은 배경 인물까지 모두 눈과 표정이 있는 얼굴로 그린다(스타일 문구. 이름 없는 인물이 얼굴 없이 나왔다). 회사를 표현할 때는 실존

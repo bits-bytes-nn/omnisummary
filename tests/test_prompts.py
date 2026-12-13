@@ -112,14 +112,14 @@ class TestRankingCostShape:
         assert rendered.index('"score"') < rendered.index('"reasoning"')
 
 
-def test_the_default_body_guidance_renders_the_digest_prompt_byte_identical():
-    """digest_body_guidance became an edition knob (2026-12-13); its default must leave the AI edition's prompt
-    exactly as it was (sha256 of the render on main fec7974)."""
+def test_the_default_digest_prompt_is_the_measured_friendly_arm():
+    """The code defaults render the friendly-voice arm measured 2026-12-13 (e1213d-cand2: AI 16:6, investing
+    12:10; docs/decisions.md). A prompt change must change this pin on purpose, after a blind eval."""
     import hashlib
 
     rendered = _render(DigestPrompt)
     assert hashlib.sha256(rendered.encode()).hexdigest() == (
-        "a863d199880a0305666d5d09f526b7dfce629f508c06cf9c1bc5fb2ce6f660c6"
+        "fbb4fec2ae6829e241afa1bbe8c099471e06cd2449adb3e40211026a885fb323"
     )
     assert "to a smart friend outside the field, using the room its PROSE BUDGET leaves: the context" in rendered
 
@@ -142,14 +142,14 @@ def test_the_investing_body_guidance_is_the_measured_arm():
     assert "outside the field: the context they need" in rendered and "PROSE BUDGET leaves" not in rendered
 
 
-def test_the_default_claim_guidance_renders_the_comic_editor_prompt_byte_identical():
-    """visual_claim_guidance became an edition knob (2026-12-13); its default must leave the AI edition's comic
-    editor prompt exactly as it was (sha256 of the render on main 3ca6f7d)."""
+def test_the_default_comic_editor_prompt_is_the_measured_parody_arm():
+    """The comic editor renders the humor-through-parody arm measured 2026-12-13 (e1213c-c3: investing 17:5 against
+    an 8:14 control, AI 12:10; docs/decisions.md). A prompt change must change this pin on purpose."""
     import hashlib
 
     rendered = _render(VisualEditorPrompt)
     assert hashlib.sha256(rendered.encode()).hexdigest() == (
-        "f63eb086e861a24d95bc1a17c605666cec48caac1f2dc56e50d075befb996fcf"
+        "82564109852edef6c46cef3b304f00e376d89411d542dc17706205caf2685a0a"
     )
 
 
