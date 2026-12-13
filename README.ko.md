@@ -20,8 +20,7 @@ AWS · Amazon Bedrock(Claude, GPT) · Bedrock AgentCore Memory
 ## 하는 일
 
 - **데일리 다이제스트(AWS, 정기 실행).** RSS와 Substack, Reddit, YouTube, X, 웹 검색에서 AI 소식을 모아 채점하고, 에디터 모델이 가장 좋은 기사 다섯 개를 고른다. 한국어 다이제스트를 쓰고 헤드라인을 한국어 만화로 그려 Threads 스레드 하나로 올린다. 첫 글에는 만화와 리드, 나머지 기사 제목이 들어가고 기사마다 답글이 하나씩 달린다.
-- **딥 리서치(로컬 CLI).** 주제를 주면 에이전트가 웹과 논문, 커뮤니티 논의를 읽고 다이제스트와 같은 말투로 출처를 단 한국어 리포트를 쓴다. 결과는 JSON 한 개로 출력하고, Threads 게시는 `--publish threads`를 줄 때만 한다.
-- **댓글 답글(선택).** 한 시간마다 최근 일주일 게시물의 독자 댓글에 답한다. 링크, 도메인, 핸들, 해시태그가 들어간 답글은 게시하지 않는다.
+- **딥 리서치(Amazon Bedrock AgentCore Runtime).** 주제를 주면 에이전트가 웹과 논문, 커뮤니티 논의를 읽고 다이제스트와 같은 말투로 출처를 단 한국어 리포트를 쓴다. 에이전트는 AgentCore Runtime에서 돌고 모델은 Amazon Bedrock(Claude Opus 5.5)이다. `research_cli.py`는 Cognito 클라이언트 자격증명으로 토큰을 받아 Runtime을 부르는 클라이언트라 AWS 자격증명이나 SSO 로그인이 필요 없다. 결과는 JSON 한 개로 출력하고, Threads 게시는 `--publish threads`를 줄 때만 한다.
 
 ![다이제스트 동작 방식](docs/diagrams/concept-pipeline.png)
 
@@ -46,7 +45,6 @@ uv run python main.py --dry-run --sources web_search   # 다이제스트를 출�
 | X 게시물, YouTube 자막 | [로컬 동기화](#x와-youtube의-로컬-동기화)(둘 다 데이터센터 IP를 막는다) |
 | 데일리 만화 | `OPENAI_API_KEY` |
 | Threads 게시 | `THREADS_ACCESS_TOKEN`, `THREADS_USER_ID`, `pipeline.enable_threads_post: true` |
-| 댓글 답글 | Threads 자격 증명과 `pipeline.enable_comment_replies: true` |
 
 ## 사용법
 
@@ -55,7 +53,8 @@ uv run python main.py --dry-run --sources web_search   # 다이제스트를 출�
 uv run python main.py --dry-run --sources rss reddit   # 출력만
 uv run python main.py                                  # 저장, 만화, 게시(켜져 있을 때)
 
-# 딥 리서치: stdout에 JSON 한 개, 리포트는 reports/ 아래 (research extra 필요: `uv sync --extra research --inexact`, `--extra dev`에 포함, Lambda 이미지에는 없다)
+# 딥 리서치: AgentCore Runtime에서 돌고 stdout에 JSON 한 개, 리포트는 reports/ 아래 (.env의 OMNISUMMARY_RESEARCH_* 다섯 값이 필요하다)
+# --local은 이 프로세스에서 로컬 AWS 프로필로 돌린다(research extra 필요: `uv sync --extra research --inexact`, `--extra dev`에 포함)
 uv run python research_cli.py "<주제>"
 uv run python research_cli.py "<주제>" --publish threads           # threads-preview는 게시하지 않는다
 uv run python research_cli.py "<주제>" --edition invest            # 시장, 주식, 가상화폐
@@ -67,7 +66,7 @@ uv run python recall_cli.py trends
 
 | `main.py` 옵션 | 효과 |
 |----------------|------|
-| `--sources ...` | `rss reddit youtube web_search rsshub naver_research` 중 이 소스만 수집한다(`rsshub`이 X, `naver_research`가 투자판의 국내 증권사 리서치) |
+| `--sources ...` | `rss reddit youtube web_search rsshub naver_research aws_whats_new` 중 이 소스만 수집한다(`rsshub`이 X, `naver_research`가 투자판의 국내 증권사 리서치, `aws_whats_new`가 주간 AWS판의 AWS 공지) |
 | `--dry-run` | 다이제스트를 출력만 하고 저장도 게시도 하지 않는다 |
 | `--top-n 5` | 기사 개수 |
 | `--date 2026-03-28` | 다이제스트 날짜(기본: `aws.timezone` 기준 오늘) |
@@ -93,7 +92,7 @@ uv run python recall_cli.py trends
 | 단계 | 기본값 |
 |------|--------|
 | 랭킹(`ranking`) | Sonnet 5.5(AI판 설정은 Opus 5.5) |
-| 나머지 파이프라인 단계, 댓글 답글, 리서치 사실 확인 | Sonnet 5.5(`models.default`) |
+| 나머지 파이프라인 단계, 리서치 사실 확인 | Sonnet 5.5(`models.default`) |
 | 딥 리서치(`research`), 평가 판정(`eval-judge`) | Opus 5.5 |
 | CountTokens(`token-count`) | Sonnet 4.6 |
 | 만화 이미지(`models.image`) | `gpt-image-2.5-sunburst` |
@@ -110,6 +109,8 @@ uv run python recall_cli.py trends
 | `THREADS_ACCESS_TOKEN`, `THREADS_USER_ID` | Threads 게시(AWS에서는 매주 갱신) |
 | `ALERT_EMAIL` | 이메일 알림. 배포에 필요하다 |
 | `S3_SYNC_ACCESS_KEY_ID`, `S3_SYNC_SECRET_ACCESS_KEY` | 무인 로컬 동기화용 키(선택) |
+| `OPENALEX_API_KEY` | 프로젝트 몫 한도로 OpenAlex 논문 검색(키 없이 부르면 IP당 작은 공용 한도라 429가 난다) |
+| `OMNISUMMARY_RESEARCH_RUNTIME_ARN`, `_TOKEN_URL`, `_CLIENT_ID`, `_SCOPE`, `_CLIENT_SECRET` | `research_cli.py`와 `recall_cli.py`를 리서치 Runtime으로 부른다. 배포 뒤에 적는다(docs/operations.md) |
 
 ### RSSHub로 X 읽기
 
@@ -136,7 +137,7 @@ docker run -d --name rsshub --restart unless-stopped -p 1200:1200 \
 
 ## 딥 리서치
 
-`research_cli.py`는 도구 8개를 쓰는 Strands 에이전트를 돌린다. `web_search`, `community_search`(Reddit, X, HN, Substack), `search_papers`(OpenAlex), `read_url`, `recall_trends`, `recall_digest`, `attach_image`, `deliver_report`다.
+딥 리서치 에이전트는 Amazon Bedrock AgentCore Runtime(`omnisummary-dev-research` 스택, ARM64 컨테이너 `Dockerfile.research`)에서 돈다. `research_cli.py`는 Cognito 앱 클라이언트의 클라이언트 자격증명으로 토큰을 받아 Runtime의 JWT 인증을 거쳐 HTTPS로 호출하고, 같은 JSON을 출력한다. `--local`은 같은 실행을 이 프로세스에서 로컬 AWS 프로필로 돌린다(개발과 평가용). 에이전트는 도구 8개를 쓰는 Strands 에이전트다. `web_search`, `community_search`(Reddit, X, HN, Substack), `search_papers`(OpenAlex), `read_url`, `recall_trends`, `recall_digest`, `attach_image`, `deliver_report`다.
 
 공개하기 전에 `deliver_report`가 검사한다. 인용한 URL이 모두 도구 호출 결과에서 나왔는지, 별도 모델이 보기에 주장마다 출처가 뒷받침하는지, Threads 한도 안에 드는지, 이미지가 인용한 페이지의 것인지 본다. 검사에 걸리면 고쳐 쓰도록 돌려보낸다.
 
@@ -168,10 +169,13 @@ unset FOUNDATION_ONLY   # application 스택이 생긴 뒤에는 설정하지 �
 ECR_URI="$(aws sts get-caller-identity --query Account --output text).dkr.ecr.<region>.amazonaws.com/omnisummary-<stage>-agent"
 aws ecr get-login-password --region <region> | docker login --username AWS --password-stdin "${ECR_URI%%/*}"
 docker build --platform linux/amd64 --provenance=false -t "${ECR_URI}:latest" . && docker push "${ECR_URI}:latest"
+docker buildx build --platform linux/arm64 --provenance=false -f Dockerfile.research -t "${ECR_URI}:research-latest" --push .
 
 # 3. 이미지의 sha256 digest로 고정해 배포
 export DIGEST_IMAGE_REF=$(aws ecr describe-images --region <region> --repository-name omnisummary-<stage>-agent \
   --image-ids imageTag=latest --query 'imageDetails[0].imageDigest' --output text)
+export RESEARCH_IMAGE_REF=$(aws ecr describe-images --region <region> --repository-name omnisummary-<stage>-agent \
+  --image-ids imageTag=research-latest --query 'imageDetails[0].imageDigest' --output text)
 npx cdk deploy --all -a "uv run python scripts/deploy.py"
 
 # 4. 비밀값과 비용 추적
@@ -194,7 +198,6 @@ scripts/release.sh
 | Lambda: digest | 수집, 랭킹, 작성(매일, `aws.digest_cron_hour`는 UTC 기준) |
 | Lambda: visual | 만화를 그리고 Threads에 게시한다. 유일한 게시 경로 |
 | Lambda: 토큰 갱신 | 매주 Threads 토큰을 갱신한다 |
-| Lambda: 댓글 답글 | 매시간 |
 | AgentCore Memory | 날짜마다 다이제스트 스냅샷 하나 |
 | S3, SSM, SQS, SNS, CloudWatch, ECR | 상태, 비밀값, DLQ, 알림과 알람, 이미지 |
 

@@ -25,10 +25,29 @@ from application.visual_generator import VisualGenerator
 from domain.aggregator import normalize_url
 from domain.models import DigestContent, DigestItem, RankedItem, RecentComic, ThreadsDelivery, VisualBrief, VisualPlan
 from shared import logger, parse_json_from_llm_output
-from shared.config import Config
+from shared.config import Config, PipelineConfig
 from shared.models import ModelStage
 
 VISUAL_BRIEFS_PREFIX = "visual_briefs/"
+
+
+def visual_editor_vars(pipeline: PipelineConfig, *, headline: str, recent_comics: str) -> dict[str, str]:
+    """VisualEditorPrompt's inputs; one builder for the editor and the prompt pins."""
+    return {
+        "headline": headline,
+        "recent_comics": recent_comics,
+        "audience": pipeline.visual_audience_description,
+        "on_image_language": pipeline.visual_on_image_language,
+        "claim_guidance": pipeline.visual_claim_guidance,
+        # The edition's rules reach the cartoon too: a broker note's "Buy, target 580,000원" must not become the
+        # comic's own call, and the sourcing rules keep its facts straight (docs/decisions.md). Empty for the
+        # AI/ML edition, whose prompt is unchanged.
+        "domain_rules": (
+            f"\n\nRules for this edition, which the cartoon follows too:\n{rules}"
+            if (rules := pipeline.domain_rules.strip())
+            else ""
+        ),
+    }
 
 
 class DailyVisualMaker:
@@ -305,22 +324,13 @@ class DailyVisualMaker:
         panel adding a fact, a company and a new set (docs/decisions.md)."""
         chain = VisualEditorPrompt.get_prompt() | self.llm | StrOutputParser()
         raw = await chain.ainvoke(
-            {
-                "headline": self.models.truncate_to_tokens(
+            visual_editor_vars(
+                self.config.pipeline,
+                headline=self.models.truncate_to_tokens(
                     headline_source.strip(), self.config.pipeline.visual_editor_source_max_tokens
                 ),
-                "recent_comics": _format_recent_comics(recent_comics),
-                "audience": self.config.pipeline.visual_audience_description,
-                "on_image_language": self.config.pipeline.visual_on_image_language,
-                # The edition's rules reach the cartoon too: a broker note's "Buy, target 580,000원" must
-                # not become the comic's own call, and the sourcing rules keep its facts straight
-                # (docs/decisions.md). Empty for the AI/ML edition, whose prompt is unchanged.
-                "domain_rules": (
-                    f"\n\nRules for this edition, which the cartoon follows too:\n{rules}"
-                    if (rules := self.config.pipeline.domain_rules.strip())
-                    else ""
-                ),
-            }
+                recent_comics=_format_recent_comics(recent_comics),
+            )
         )
         try:
             return VisualPlan.model_validate(parse_json_from_llm_output(raw))

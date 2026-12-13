@@ -118,15 +118,36 @@ class TestModels:
     def test_a_registry_entry_makes_a_new_model_selectable(self):
         models = ModelsConfig(
             stages={"digest": "anthropic.claude-new"},
-            registry={"anthropic.claude-new": {"max_output_tokens": 32000, "effort": "high"}},
+            registry={"anthropic.claude-new": {"provider": "anthropic", "max_output_tokens": 32000, "effort": "high"}},
         )
         assert models.for_stage(ModelStage.DIGEST) == "anthropic.claude-new"
         assert models.info("anthropic.claude-new").effort == "high"
 
     def test_a_registry_entry_overrides_a_built_in(self):
-        models = ModelsConfig(registry={CLAUDE_SONNET_5_5: {"max_output_tokens": 8000}})
+        models = ModelsConfig(registry={CLAUDE_SONNET_5_5: {"provider": "anthropic", "max_output_tokens": 8000}})
         assert models.info(CLAUDE_SONNET_5_5).max_output_tokens == 8000
         assert BUILTIN_MODELS[CLAUDE_SONNET_5_5].max_output_tokens == 64000
+
+    def test_a_registry_entry_must_state_its_provider(self):
+        with pytest.raises(ValidationError, match="provider"):
+            ModelsConfig(registry={"openai.gpt-new": {"max_output_tokens": 32000}})
+
+    def test_the_token_counter_must_support_count_tokens(self):
+        with pytest.raises(ValidationError, match="CountTokens"):
+            ModelsConfig(stages={"token-count": CLAUDE_SONNET_5_5})
+
+    @pytest.mark.parametrize(
+        "template", sorted((Path(__file__).resolve().parent.parent / "config").glob("*-template.yaml")), ids=str
+    )
+    def test_every_stage_of_a_tracked_template_runs_on_a_priced_model(self, template):
+        """An unpriced model's calls are logged as "unpriced" and the cost report undercounts them."""
+        models = Config.from_yaml(str(template)).models
+        unpriced = {
+            stage.value: models.for_stage(stage)
+            for stage in ModelStage
+            if stage is not ModelStage.TOKEN_COUNT and models.info(models.for_stage(stage)).price is None
+        }
+        assert unpriced == {}
 
     def test_in_use_lists_each_model_with_its_stages(self):
         used = ModelsConfig(stages={"ranking": CLAUDE_OPUS_5_5}).in_use()
@@ -381,12 +402,12 @@ class TestCollectionWindowCoversTheGapBetweenRuns:
 
     @pytest.mark.parametrize(
         ("weekday", "days"),
-        [("*", 1), ("FRI", 7), ("6", 7), ("MON,THU", 4), ("MON-FRI", 3), ("SAT-MON", 5)],
+        [("*", 1), ("FRI", 7), ("6", 7), ("fri", 7)],
     )
     def test_the_gap_between_runs_follows_the_day_of_week(self, weekday, days):
         assert AWSConfig(digest_cron_weekday=weekday).days_between_runs == days
 
-    @pytest.mark.parametrize("weekday", ["?", "L", "6#3", "6L", "FRY", "8", "", "MON,"])
+    @pytest.mark.parametrize("weekday", ["?", "L", "6#3", "6L", "FRY", "8", "", "MON,", "MON,THU", "MON-FRI"])
     def test_a_day_of_week_with_no_fixed_gap_is_refused_at_load(self, weekday):
         with pytest.raises(ValidationError, match="digest_cron_weekday"):
             AWSConfig(digest_cron_weekday=weekday)
@@ -401,20 +422,3 @@ class TestCollectionWindowCoversTheGapBetweenRuns:
 def test_a_primary_quota_needs_its_sources_and_leaves_room(quota, types):
     with pytest.raises(ValueError):
         PipelineConfig(primary_quota=quota, primary_source_types=types, top_n=5)
-
-
-class TestMovedModelKeys:
-    """A stale operator config (per-stage model keys from before the models: section) fails with the migration."""
-
-    @pytest.mark.parametrize(
-        ("raw", "named"),
-        [
-            ({"pipeline": {"ranking_model": "anthropic.claude-opus-5-5"}}, "pipeline.ranking_model"),
-            ({"pipeline": {"image_model": "gpt-image-2.5-sunburst"}}, "pipeline.image_model"),
-            ({"collectors": {"web_search": {"refine_model": "x"}}}, "collectors.web_search.refine_model"),
-            ({"agent": {"model_id": "x"}}, "agent.model_id"),
-        ],
-    )
-    def test_each_moved_key_is_named_with_where_it_went(self, raw, named):
-        with pytest.raises(ValidationError, match=f"{named}.*moved to the models: section"):
-            Config(**raw)

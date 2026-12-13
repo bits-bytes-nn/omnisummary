@@ -28,6 +28,11 @@ LEAKY_ENV_VARS = (
     "MEMORY_ID",
     "ALERT_SNS_TOPIC_ARN",
     "VISUAL_FUNCTION_NAME",
+    "OMNISUMMARY_RESEARCH_RUNTIME_ARN",
+    "OMNISUMMARY_RESEARCH_TOKEN_URL",
+    "OMNISUMMARY_RESEARCH_CLIENT_ID",
+    "OMNISUMMARY_RESEARCH_CLIENT_SECRET",
+    "OMNISUMMARY_RESEARCH_SCOPE",
     # research_cli / recall_cli call load_dotenv() at import, i.e. during collection.
     "PROJECT_NAME",
     "STAGE",
@@ -80,9 +85,9 @@ def clear_openalex_key_cache():
     """The OpenAlex key is read once per process; a key one test set must not reach the next."""
     from adapters import research_backends
 
-    research_backends._openalex_key.cache_clear()
+    research_backends._openalex_key_cache.clear()
     yield
-    research_backends._openalex_key.cache_clear()
+    research_backends._openalex_key_cache.clear()
 
 
 @pytest.fixture(autouse=True)

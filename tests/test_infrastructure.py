@@ -134,6 +134,13 @@ class TestFoundationStack:
             },
         )
 
+    def test_the_item_texts_kept_for_ranking_replays_expire_after_a_month(self, templates):
+        foundation, _ = templates
+        [bucket] = foundation.find_resources("AWS::S3::Bucket").values()
+        rules = bucket["Properties"]["LifecycleConfiguration"]["Rules"]
+        texts = [r for r in rules if r.get("Prefix", "").endswith("digest_state/scored_texts/")]
+        assert texts and all(r["ExpirationInDays"] == 30 for r in texts)
+
     def test_s3_bucket_encrypted_and_versioned(self, templates):
         foundation, _ = templates
         foundation.has_resource_properties(
@@ -153,8 +160,7 @@ class TestFoundationStack:
         assert "CloudWatchLogsFullAccess" not in rendered
 
     def test_each_role_holds_only_what_its_lambda_calls(self, templates):
-        # The comment-reply Lambda reads strangers' text: it must not be able to rewrite the Threads
-        # token, fire the publish Lambda or write digest memory.
+        # The token-refresh Lambda writes the token and nothing else; the pipeline roles never write it.
         foundation, _ = templates
         policies = foundation.find_resources("AWS::IAM::Policy")
 
@@ -168,38 +174,24 @@ class TestFoundationStack:
                         found |= {acts} if isinstance(acts, str) else set(acts)
             return found
 
-        comment, refresh, pipeline = (
-            actions_of("CommentReplyRole"),
-            actions_of("TokenRefreshRole"),
-            actions_of("LambdaRole"),
-        )
-        assert comment and refresh and pipeline
+        refresh, pipeline = actions_of("TokenRefreshRole"), actions_of("LambdaRole")
+        assert refresh and pipeline
         forbidden = {
-            "ssm:PutParameter",
             "lambda:InvokeFunction",
             "bedrock-agentcore:CreateEvent",
             "bedrock-agentcore:ListEvents",
             "sns:Publish",
             "sqs:SendMessage",
+            "s3:PutObject",
+            "bedrock:InvokeModel",
         }
-        assert not comment & forbidden
         assert "ssm:PutParameter" in refresh
-        assert not refresh & (forbidden - {"ssm:PutParameter"} | {"s3:PutObject", "bedrock:InvokeModel"})
+        assert not refresh & forbidden
         assert "ssm:PutParameter" not in pipeline and "lambda:InvokeFunction" in pipeline
 
-    def test_the_comment_role_reaches_only_its_own_ledger_and_threads_secrets(self, templates):
-        from application.history import COMMENT_REPLIES_KEY
-
+    def test_no_role_is_left_for_the_removed_comment_replies(self, templates):
         foundation, _ = templates
-        rendered = [
-            str(p["Properties"]["PolicyDocument"])
-            for p in foundation.find_resources("AWS::IAM::Policy").values()
-            if "CommentReplyRole" in str(p["Properties"].get("Roles"))
-        ]
-        assert len(rendered) == 1
-        assert f"digest_state/{COMMENT_REPLIES_KEY}" in rendered[0]
-        assert "omnisummary/*" not in rendered[0].replace("log-group", "")
-        assert "threads-access-token" in rendered[0] and "openai" not in rendered[0].lower()
+        assert not [k for k in foundation.find_resources("AWS::IAM::Role") if k.startswith("CommentReply")]
 
     def test_scoped_logs_policy(self, templates):
         foundation, _ = templates
@@ -302,9 +294,8 @@ class TestNoPrivilegedNoOpBuildProject:
 class TestApplicationStack:
     def test_cloudwatch_alarms(self, templates):
         _, app = templates
-        # 4 lambdas (digest, visual, threads-refresh, comment-replies) × (errors + timeout) + empty-digest
-        # + async-DLQ = 10
-        app.resource_count_is("AWS::CloudWatch::Alarm", 10)
+        # 3 lambdas (digest, visual, threads-refresh) × (errors + timeout) + empty-digest + async-DLQ = 8
+        app.resource_count_is("AWS::CloudWatch::Alarm", 8)
         # the symptomless-failure alarms specifically exist (count alone wouldn't catch a swap)
         app.has_resource_properties("AWS::CloudWatch::Alarm", {"MetricName": "DigestItemsPublished"})
         app.has_resource_properties("AWS::CloudWatch::Alarm", {"MetricName": "ApproximateNumberOfMessagesVisible"})
@@ -366,18 +357,6 @@ class TestApplicationStack:
                 {"Namespace": METRIC_NAMESPACE, "MetricName": metric_name, "Dimensions": expected},
             )
 
-    def test_the_comment_reply_lambda_runs_one_at_a_time_inside_its_interval(self, templates):
-        # Two concurrent runs reading the same conversation would both answer a comment.
-        _, app = templates
-        config = Config.from_yaml(str(CONFIG_TEMPLATE))
-        fn = next(
-            r["Properties"]
-            for r in app.find_resources("AWS::Lambda::Function").values()
-            if r["Properties"].get("FunctionName", "").endswith("-comment-replies")
-        )
-        assert fn["ReservedConcurrentExecutions"] == 1
-        assert fn["Timeout"] <= config.aws.comment_reply_interval_minutes * 60
-
     def test_the_visual_lambda_runs_one_at_a_time(self, templates):
         # The post ledger is a read-modify-write: a duplicate async delivery running alongside the first
         # could pass its check and post the day twice.
@@ -402,7 +381,7 @@ class TestApplicationStack:
         # them (a retried digest re-posts, a retried refresh re-calls the Threads endpoint).
         _, app = templates
         configs = app.find_resources("AWS::Lambda::EventInvokeConfig")
-        assert len(configs) == 4  # digest, visual, threads-refresh, comment-replies
+        assert len(configs) == 3  # digest, visual, threads-refresh
         assert all(v["Properties"]["MaximumRetryAttempts"] == 0 for v in configs.values())
 
 
@@ -539,8 +518,8 @@ class TestThePushedImageDigestReachesEveryFunction:
 
     def test_every_lambda_image_uri_carries_the_digest(self, pinned_template):
         image_uris = self._image_uris(pinned_template)
-        # digest + visual + threads-refresh + comment-replies: each takes the pin separately.
-        assert len(image_uris) == 4, image_uris
+        # digest + visual + threads-refresh: each takes the pin separately.
+        assert len(image_uris) == 3, image_uris
         for logical_id, uri in image_uris.items():
             assert f"@{_PUSHED_DIGEST}" in uri, logical_id
             assert ":latest" not in uri, logical_id
@@ -548,7 +527,7 @@ class TestThePushedImageDigestReachesEveryFunction:
     def test_the_unpinned_stack_falls_back_to_the_latest_tag(self, templates):
         _, app = templates
         image_uris = self._image_uris(app)
-        assert len(image_uris) == 4, image_uris
+        assert len(image_uris) == 3, image_uris
         for logical_id, uri in image_uris.items():
             assert ":latest" in uri, logical_id
 
@@ -564,7 +543,7 @@ def test_every_lambda_command_names_a_callable_handler(templates):
         for r in application.find_resources("AWS::Lambda::Function").values()
         if "ImageConfig" in r["Properties"]
     ]
-    assert len(commands) == 4
+    assert len(commands) == 3
     for command in commands:
         module, _, attr = command.rpartition(".")
         assert callable(getattr(importlib.import_module(module), attr)), command
@@ -651,10 +630,14 @@ class TestAWeeklyEdition:
             for a in alarms
             if a.get("MetricName") == DIGEST_ITEMS_METRIC
         }
-        assert (empty[edition.edition]["EvaluationPeriods"], empty[edition.edition]["DatapointsToAlarm"]) == (7, 7)
-        assert empty[edition.edition]["Period"] * 7 <= 604_800
+        weekly_alarm = empty[edition.edition]
+        # Any empty run in the week alarms; the quiet days and the days before the first run do not.
+        assert (weekly_alarm["EvaluationPeriods"], weekly_alarm["DatapointsToAlarm"]) == (7, 1)
+        assert weekly_alarm["TreatMissingData"] == "notBreaching"
+        assert weekly_alarm["Period"] * 7 <= 604_800
         daily = next(a for key, a in empty.items() if key != edition.edition)
         assert daily["EvaluationPeriods"] == 1 and "DatapointsToAlarm" not in daily
+        assert daily["TreatMissingData"] == "breaching"
 
     def test_only_its_role_may_list_the_regions_bedrock_models(self, weekly):
         _, edition, foundation = weekly

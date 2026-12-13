@@ -10,14 +10,13 @@ import json
 from abc import ABC, abstractmethod
 from collections import Counter
 from collections.abc import Sequence
-from contextlib import AbstractAsyncContextManager
-from datetime import date, datetime, timedelta
+from datetime import date, timedelta
 from typing import Any, Literal, NamedTuple, Protocol
 
 from langchain_core.language_models import BaseChatModel
 
 from domain.digest_snapshot import DigestSnapshot
-from domain.models import CollectedItem, ImageAsset, SourceStatus, ThreadsComment, ThreadsDelivery
+from domain.models import CollectedItem, ImageAsset, SourceStatus, ThreadsDelivery
 from shared.logger import logger
 from shared.models import ModelStage
 
@@ -52,6 +51,9 @@ class StateStore(ABC):
 
     @abstractmethod
     def write(self, key: str, content: str) -> None: ...
+
+    @abstractmethod
+    def write_bytes(self, key: str, data: bytes) -> None: ...
 
     def read_json(self, key: str, default: Any = None) -> Any:
         """Read and parse a JSON blob; return default on missing/corrupt content.
@@ -175,31 +177,6 @@ class ImageRenderer(Protocol):
     def is_moderation_error(self, exc: Exception) -> bool: ...
 
 
-class PublishError(RuntimeError):
-    """Threads refused or failed a post. `may_be_live`: the failure came back from the publish step in
-    a way that can answer a post that went up, so posting the same text again may duplicate it.
-    `transient`: another attempt may succeed."""
-
-    def __init__(self, status: int, detail: str, *, may_be_live: bool, transient: bool) -> None:
-        super().__init__(f"Threads publish failed ({status}): {detail}")
-        self.status = status
-        self.detail = detail
-        self.may_be_live = may_be_live
-        self.transient = transient
-
-
-class ThreadsComments(Protocol):
-    """One authenticated session over the account's posts and the comments under them."""
-
-    async def fetch_own_posts(self, since: datetime) -> list[ThreadsComment]: ...
-
-    async def fetch_conversation(self, media_id: str) -> list[ThreadsComment]: ...
-
-    async def publish_reply(self, text: str, reply_to_id: str) -> str:
-        """The reply's id. Raises PublishError when Threads refuses or fails it."""
-        ...
-
-
 class ThreadsPublisher(Protocol):
     # Seconds a post set may still need once its image is ready (the root and the reply chain), so a caller
     # under a deadline stops the image work in time.
@@ -220,8 +197,6 @@ class ThreadsPublisher(Protocol):
         """A root post (with the image when there is one) and one flat reply per entry of `replies`.
         Never raises for a Threads failure: the verdict says what landed."""
         ...
-
-    def comments(self) -> AbstractAsyncContextManager[ThreadsComments]: ...
 
 
 class PaidPageCheck(Protocol):
@@ -246,11 +221,21 @@ class ContentSource(Protocol):
     async def collect(self) -> list[CollectedItem]: ...
 
 
+class InferenceProfile(NamedTuple):
+    """A system inference profile that serves a model from the region, with AWS's own description of where it
+    routes requests ("Routes requests to … globally across all supported AWS Regions")."""
+
+    id: str
+    routing: str
+
+
 class BedrockModel(NamedTuple):
-    """One foundation model the region's Bedrock lists, with the system inference profiles that serve it there."""
+    """One foundation model the region's Bedrock lists: whether the region invokes it on demand itself
+    (in-Region), and the system inference profiles that serve it there."""
 
     name: str
-    profiles: tuple[str, ...]
+    in_region: bool
+    profiles: tuple[InferenceProfile, ...]
 
 
 class Catalog(NamedTuple):
@@ -267,13 +252,13 @@ class DocChunk(NamedTuple):
 
 
 class AvailabilityFacts(Protocol):
-    """Where AWS offers what, for one region: its regional availability catalog (name -> status, where status
-    is AWS's own word: isAvailableIn, isPlannedIn, isBeingPlannedIn, isNotExpandingIn), its Bedrock model
-    list, and a documentation search. `catalog_source` and `models_source` name where those answers come
-    from, for the reader."""
+    """Where a provider offers what, for one region: its regional availability catalog (name -> the provider's
+    status word, explained by `status_legend`), its model list, and a documentation search. `catalog_source`
+    and `models_source` name where those answers come from, for the reader."""
 
     catalog_source: str
     models_source: str
+    status_legend: str
 
     async def catalog(self) -> Catalog: ...
 
@@ -282,11 +267,23 @@ class AvailabilityFacts(Protocol):
     async def search_documentation(self, query: str, limit: int) -> list[DocChunk]: ...
 
 
+class SourceRefusedError(RuntimeError):
+    """A data source refused the request (401/403/429): not a bad ticker or a missing page."""
+
+    def __init__(self, host: str, status: int) -> None:
+        super().__init__(f"{host} answered {status}")
+        self.host = host
+        self.status = status
+
+
 class ResearchSources(Protocol):
     """What the research agent reads. Each search answers formatted text, one "URL:" line per result."""
 
     # Failed searches so far, by "<backend> <status>" (counts only): a failure answers text like an empty search.
     failures: Counter[str]
+    # Hosts that refused a read or a market-data call (401/403/429) so far, by host: from a datacenter address
+    # (the Runtime) many sites refuse, and the run's `usage` reports how often.
+    refused: Counter[str]
 
     async def web_search(
         self,

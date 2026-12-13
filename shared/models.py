@@ -24,7 +24,6 @@ class ModelStage(str, Enum):
     QUERY_REFINE = "query-refine"
     VISUAL_EDITOR = "visual-editor"
     VISUAL_SYNOPSIS = "visual-synopsis"
-    COMMENT_REPLY = "comment-reply"
     RESEARCH = "research"
     RESEARCH_FACT_CHECK = "research-fact-check"
     EVAL_JUDGE = "eval-judge"
@@ -103,9 +102,12 @@ class LanguageModelInfo(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
-    provider: Literal["anthropic", "openai"] = "anthropic"
+    # Stated, never defaulted: a config-added model that omitted it was built with Claude-only request fields.
+    provider: Literal["anthropic", "openai"]
     max_output_tokens: int
     supports_temperature: bool = False
+    # Bedrock CountTokens answers only for Sonnet 4.6 (the 5.5 models answer "doesn't support counting tokens").
+    supports_count_tokens: bool = False
     supports_forced_tool_choice: bool = True
     effort: str | None = None
     # None for a model no pipeline stage runs on: its calls log tokens and no dollar figure.
@@ -123,13 +125,19 @@ class LanguageModelInfo(BaseModel):
 # 64000, not the 128K ceiling: every pipeline call is a non-streaming ainvoke, and a higher cap would
 # only raise the HTTP-timeout risk with no caller needing that much output.
 BUILTIN_MODELS: dict[str, LanguageModelInfo] = {
-    CLAUDE_SONNET_4_6: LanguageModelInfo(max_output_tokens=64000, supports_temperature=True),
-    CLAUDE_HAIKU_5_5: LanguageModelInfo(max_output_tokens=64000, effort="high"),
+    CLAUDE_SONNET_4_6: LanguageModelInfo(
+        provider="anthropic", max_output_tokens=64000, supports_temperature=True, supports_count_tokens=True
+    ),
+    CLAUDE_HAIKU_5_5: LanguageModelInfo(provider="anthropic", max_output_tokens=64000, effort="high"),
     CLAUDE_SONNET_5_5: LanguageModelInfo(
-        max_output_tokens=64000, supports_forced_tool_choice=False, price=SONNET_5_5_PRICE
+        provider="anthropic", max_output_tokens=64000, supports_forced_tool_choice=False, price=SONNET_5_5_PRICE
     ),
     CLAUDE_OPUS_5_5: LanguageModelInfo(
-        max_output_tokens=64000, supports_forced_tool_choice=False, effort="high", price=OPUS_5_5_PRICE
+        provider="anthropic",
+        max_output_tokens=64000,
+        supports_forced_tool_choice=False,
+        effort="high",
+        price=OPUS_5_5_PRICE,
     ),
     GPT_6_1_TERRA: LanguageModelInfo(provider="openai", max_output_tokens=64000, effort="high"),
     GPT_6_1_SOL: LanguageModelInfo(provider="openai", max_output_tokens=64000, effort="high"),

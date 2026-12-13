@@ -16,7 +16,14 @@ from constructs import Construct
 
 from shared import Config
 from shared.constants import THREADS_TOKEN_SECRET, THREADS_USER_SECRET
-from shared.naming import THREADS_IMAGE_PREFIX, digest_memory_name, state_bucket_name
+from shared.naming import (
+    SCORED_TEXTS_DAYS,
+    SCORED_TEXTS_PREFIX,
+    STATE_DIR,
+    THREADS_IMAGE_PREFIX,
+    digest_memory_name,
+    state_bucket_name,
+)
 
 
 class OmniSummaryFoundationStack(Stack):
@@ -61,7 +68,9 @@ class OmniSummaryFoundationStack(Stack):
             repository_name=f"{project_name}-{stage}-agent",
             removal_policy=RemovalPolicy.DESTROY,
             # Headroom over the pushes between deploys: an expired image is the digest the Lambdas run on.
-            lifecycle_rules=[ecr.LifecycleRule(max_image_count=30)],
+            # Each release pushes two images (the Lambda image and the research Runtime's), so 60 keeps the
+            # last 30 releases for a rollback.
+            lifecycle_rules=[ecr.LifecycleRule(max_image_count=60)],
             # Basic scanning (no charge): an OS package CVE in the base image is otherwise invisible.
             image_scan_on_push=True,
         )
@@ -94,10 +103,9 @@ class OmniSummaryFoundationStack(Stack):
             actions=["bedrock:GetInferenceProfile", "bedrock:ListInferenceProfiles"],
             resources=["*"],
         )
-        # One role per kind of work, so the Lambda that reads strangers' comments holds neither the
-        # token write nor the publish fan-out: each edition's digest and visual Lambdas share one role
-        # (lambda_role for AI/ML, edition_roles[name] otherwise), the comment-reply and token-refresh
-        # Lambdas get only what they call. Per edition, so one edition cannot rewrite the other's S3 ledgers
+        # One role per kind of work: each edition's digest and visual Lambdas share one role
+        # (lambda_role for AI/ML, edition_roles[name] otherwise), and the token-refresh Lambda gets only
+        # what it calls. Per edition, so one edition cannot rewrite the other's S3 ledgers
         # and park files or fire the other's publish Lambda. The AgentCore memory is shared: editions keep
         # apart by session prefix, not by IAM.
         self.lambda_role = iam.Role(
@@ -113,11 +121,6 @@ class OmniSummaryFoundationStack(Stack):
                 assumed_by=iam.ServicePrincipal("lambda.amazonaws.com"),
             )
         pipeline_roles = list(self.edition_roles.values())
-        self.comment_reply_role = iam.Role(
-            self,
-            "CommentReplyRole",
-            assumed_by=iam.ServicePrincipal("lambda.amazonaws.com"),
-        )
         self.token_refresh_role = iam.Role(
             self,
             "TokenRefreshRole",
@@ -129,8 +132,8 @@ class OmniSummaryFoundationStack(Stack):
             actions=["logs:CreateLogStream", "logs:PutLogEvents"],
             resources=[f"arn:aws:logs:{self.region}:{self.account}:log-group:/aws/lambda/{project_name}-{stage}-*:*"],
         )
-        # The comment-reply and refresh Lambdas read only the Threads token and user id, not the
-        # OpenAI/Tavily/YouTube keys under the same path.
+        # The refresh Lambda reads only the Threads token and user id, not the OpenAI/Tavily/YouTube keys
+        # under the same path.
         threads_secrets_read = iam.PolicyStatement(
             actions=["ssm:GetParameter"],
             resources=[
@@ -138,13 +141,12 @@ class OmniSummaryFoundationStack(Stack):
                 for name in (THREADS_TOKEN_SECRET, THREADS_USER_SECRET)
             ],
         )
-        for role in (*pipeline_roles, self.comment_reply_role, self.token_refresh_role):
+        for role in (*pipeline_roles, self.token_refresh_role):
             role.add_to_policy(logs_statement)
         for role in pipeline_roles:
             role.add_to_policy(ssm_read_statement)
-        self.comment_reply_role.add_to_policy(threads_secrets_read)
         self.token_refresh_role.add_to_policy(threads_secrets_read)
-        for role in (*pipeline_roles, self.comment_reply_role):
+        for role in pipeline_roles:
             role.add_to_policy(bedrock_invoke_statement)
             role.add_to_policy(bedrock_profile_statement)
         # Read-only, and only for an edition with pipeline.availability: it reads which foundation models its
@@ -165,8 +167,6 @@ class OmniSummaryFoundationStack(Stack):
         # An empty s3_prefix keeps the bucket-wide object scope.
         prefix = config.aws.s3_prefix.strip("/")
         root = f"{prefix}/" if prefix else ""
-        # The comment-reply Lambda writes one object, its own ledger: it cannot touch the post ledger,
-        # the published-URL ledger, trends or the park files. (COMMENT_REPLIES_KEY under digest_state.)
         # An edition lives under its own prefix inside the AI/ML one (deploy.py checks), so the AI/ML
         # role's grant would cover it: an explicit Deny keeps the AI/ML Lambdas out of it.
         # deploy.py always passes each edition's own prefix; without them (tests, bootstrap) the edition
@@ -178,9 +178,12 @@ class OmniSummaryFoundationStack(Stack):
         # Staged comics are read once by Threads at publish time; nothing reads them back.
         for staged in dict.fromkeys([root, *edition_roots.values()]):
             self.state_bucket.add_lifecycle_rule(prefix=f"{staged}{THREADS_IMAGE_PREFIX}", expiration=Duration.days(7))
+            # Each run's item texts are for replaying ranking changes, not a record: a month is enough.
+            self.state_bucket.add_lifecycle_rule(
+                prefix=f"{staged}{STATE_DIR}{SCORED_TEXTS_PREFIX}", expiration=Duration.days(SCORED_TEXTS_DAYS)
+            )
         object_scopes = {
             self.lambda_role: f"{root}*",
-            self.comment_reply_role: f"{root}digest_state/comment_replies.json",
             **{self.edition_roles[edition]: f"{edition_root}*" for edition, edition_root in edition_roots.items()},
         }
         for role, objects in object_scopes.items():
@@ -198,7 +201,7 @@ class OmniSummaryFoundationStack(Stack):
                     resources=[self.state_bucket.arn_for_objects(f"{r}*") for r in edition_roots.values()],
                 )
             )
-        for role in (*pipeline_roles, self.comment_reply_role):
+        for role in pipeline_roles:
             role.add_to_policy(
                 iam.PolicyStatement(
                     actions=["s3:ListBucket"],

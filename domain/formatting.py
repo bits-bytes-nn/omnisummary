@@ -18,6 +18,21 @@ YOUTUBE_VIEWS_LABEL = "조회"
 RSS_NAME_DELIMITERS = (" - ", " — ", ": ")
 
 
+_EMOJI_CATEGORIES = {"So", "Sk", "Cf"}
+_VARIATION_SELECTORS = range(0xFE00, 0xFE10)
+
+
+def threads_len(text: str) -> int:
+    """Length as Threads counts it against its 500-character cap: an emoji (and its variation selector, joiner or
+    skin-tone modifier) counts as its UTF-8 bytes ("☁️" is 6, "▶️" is 6), every other character as one. Every cap
+    the renderers enforce goes through this, so a title or footer with an emoji cannot overrun a full post."""
+    total = 0
+    for char in text:
+        emoji_part = unicodedata.category(char) in _EMOJI_CATEGORIES or ord(char) in _VARIATION_SELECTORS
+        total += len(char.encode("utf-8")) if emoji_part else 1
+    return total
+
+
 # The longest subject Amazon SNS accepts: it must be shorter than 100 characters.
 SNS_SUBJECT_MAX_CHARS = 99
 
@@ -529,12 +544,12 @@ def threads_item_overhead_chars(meta: str, url: str, implication_label: str = ""
     Lives beside the other post-length primitives (not in the renderer) so the pipeline can derive
     the editor's budget without importing an output channel."""
     blocks = [p for p in (url.strip(),) if p]
-    inline_meta = len(meta.strip()) + len(" ()") if meta.strip() else 0
+    inline_meta = threads_len(meta.strip()) + len(" ()") if meta.strip() else 0
     return (
         inline_meta
-        + sum(len(p) for p in blocks)
+        + sum(threads_len(p) for p in blocks)
         + len(THREADS_POST_SEPARATOR) * (len(blocks) + 2)
-        + len(implication_label)
+        + threads_len(implication_label)
     )
 
 

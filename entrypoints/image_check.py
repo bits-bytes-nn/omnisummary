@@ -3,19 +3,28 @@ cannot drift): every Lambda handler imports with no network or credentials, and 
 deployable one. `python -m entrypoints.image_check`; OMNISUMMARY_EDITION picks the edition."""
 
 import os
+import sys
 from pathlib import Path
 
-import entrypoints.comment_reply_handler  # noqa: F401
 import entrypoints.digest_handler  # noqa: F401
 import entrypoints.threads_refresh_handler  # noqa: F401
 import entrypoints.visual_handler  # noqa: F401
 from shared import Config
-from shared.config import EDITION_ENV
+from shared.config import EDITION_ENV, local_editions
 
 
 def main() -> None:
-    expected = os.environ.get(EDITION_ENV, "").strip()
-    config = Config.load()
+    """`--all` checks the AI/ML edition and every local edition in one run (release.sh, CI); otherwise the one
+    OMNISUMMARY_EDITION names."""
+    if "--all" in sys.argv[1:]:
+        for edition in ["", *local_editions()]:
+            check(edition)
+    else:
+        check(os.environ.get(EDITION_ENV, "").strip())
+
+
+def check(expected: str) -> None:
+    config = Config.load(expected or None)
     problems = [
         # A wrong file baked under the edition's name (or a missing one) would deploy the wrong edition.
         f"loaded edition '{config.edition}', expected '{expected}'" if config.edition != expected else "",
@@ -28,10 +37,11 @@ def main() -> None:
             else ""
         ),
         "persona sheet missing" if not Path(config.pipeline.visual_character_reference).is_file() else "",
-        # Every edition beside the AI one posts to the same account under its own rules and footer.
+        # Every edition beside the AI one posts to the same account under its own rules (its footer, where it
+        # needs one, is its own config's: the investing disclaimer is pinned by tests/test_image_check.py).
         (
-            f"edition '{config.edition}' has no footer or domain rules"
-            if config.edition and not (config.pipeline.threads_footer and config.pipeline.domain_rules)
+            f"edition '{config.edition}' has no domain rules"
+            if config.edition and not config.pipeline.domain_rules
             else ""
         ),
     ]

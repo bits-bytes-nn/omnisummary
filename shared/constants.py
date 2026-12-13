@@ -45,6 +45,9 @@ RSSHUB_PORT: int = 1200
 # lives in the core rather than in either consuming workload.
 TRENDS_KEY: str = "trends.json"
 
+# State-store key for the last source-health state the digest Lambda alerted on (domain.alerting).
+ALERT_STATE_KEY: str = "alert_state.json"
+
 # SSM parameter name (under /{PROJECT_NAME}/{STAGE}/) -> the environment variable holding its
 # value locally. The CDK stack creates each parameter holding SSM_PLACEHOLDER so no secret ever
 # enters a CloudFormation template; scripts/put_secrets.py writes the real values as SecureStrings.
@@ -61,6 +64,10 @@ SSM_SECRET_ENV_VARS: dict[str, str] = {
     THREADS_TOKEN_SECRET: "THREADS_ACCESS_TOKEN",
     THREADS_USER_SECRET: "THREADS_USER_ID",
 }
+
+# The SSM secrets a deep-research run reads (web and paper search, and its Threads account): the research
+# Runtime's role may read these and no other secret.
+RESEARCH_SECRETS: tuple[str, ...] = ("tavily-api-key", "openalex-api-key", THREADS_TOKEN_SECRET, THREADS_USER_SECRET)
 
 # Value the stack writes instead of a real secret. resolve_secret() treats it as "unset" so a
 # deploy whose put_secrets step was skipped degrades to the normal missing-credential path

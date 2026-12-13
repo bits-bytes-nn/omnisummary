@@ -11,6 +11,7 @@ from aws_cdk import App, Environment
 
 from infrastructure.application_stack import OmniSummaryApplicationStack
 from infrastructure.foundation_stack import OmniSummaryFoundationStack
+from infrastructure.research_stack import OmniSummaryResearchStack
 from shared import Config
 
 # Synth the TRACKED template, not Config.load(): config/config.yaml is gitignored, so in CI
@@ -56,6 +57,14 @@ def main() -> None:
         foundation=foundation,
         digest_image_ref=os.getenv("DIGEST_IMAGE_REF", "sha256:" + "0" * 64),
         editions=editions,
+        env=env,
+    )
+    OmniSummaryResearchStack(
+        app,
+        f"{config.aws.project_name}-{config.aws.stage}-research",
+        config=config,
+        foundation=foundation,
+        research_image_ref=os.getenv("RESEARCH_IMAGE_REF", "sha256:" + "1" * 64),
         env=env,
     )
     app.synth()

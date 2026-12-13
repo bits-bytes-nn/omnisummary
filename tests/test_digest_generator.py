@@ -11,6 +11,7 @@ from domain.aggregator import normalize_url
 from domain.models import CollectedItem, DigestContent, DigestItem, DigestResult, RankedItem
 from shared.config import PipelineConfig
 from shared.constants import SourceType
+from shared.models import ModelStage
 
 
 def _item(source_type=SourceType.REDDIT, metadata=None, author=None):
@@ -999,8 +1000,8 @@ class TestEvidenceRemarks:
         content = _content()
         await gen._argue_from_evidence(content, _sources(), {})
         assert content.items[0].implication == "시사점."
-        stages = [c.kwargs.get("stage") for c in gen.models.get_model.call_args_list]
-        assert "evidence-implication" not in stages
+        stages = [c.args[0] for c in gen.models.get_model.call_args_list]
+        assert ModelStage.EVIDENCE_IMPLICATION not in stages
 
     def test_evidence_is_not_persisted(self):
         result = DigestResult(digest_text="t", evidence={"u": "Theory X."})
@@ -1289,3 +1290,12 @@ def test_grounding_cannot_add_evidence_to_a_story_that_had_none():
     )
     # A label the draft never sent rejects the whole correction (the grounding check then counts as skipped).
     assert _apply_grounding_payload(content, payload) is None
+
+
+def test_the_lead_budget_leaves_room_for_the_root_title():
+    from domain.renderers import footer_overhead
+    from shared.constants import THREADS_MAX_POST_CHARS
+
+    template = "AWS AI/ML 새소식 ({start}~{end})"
+    gen = DigestGenerator(PipelineConfig(threads_root_title=template, countdown_date=""), MagicMock())
+    assert gen._lead_budget("") == THREADS_MAX_POST_CHARS - footer_overhead(template)

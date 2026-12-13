@@ -1089,3 +1089,25 @@ async def test_a_reply_retry_that_cannot_finish_before_the_deadline_is_not_start
                 MagicMock(), "u", "t", "text", "root", deadline=time.monotonic() + 3600
             )
         assert publish.await_count == threads_handler.THREADS_REPLY_RETRY_ATTEMPTS
+
+
+def test_a_failed_post_set_carries_metas_error_code_not_its_message():
+    import httpx
+
+    from adapters.threads import meta_error
+
+    request = httpx.Request("POST", "https://graph.threads.net/v1.0/me/threads")
+    response = httpx.Response(
+        400,
+        json={
+            "error": {
+                "message": "Error validating access token: secret detail",
+                "type": "OAuthException",
+                "code": 190,
+                "error_subcode": 463,
+            }
+        },
+        request=request,
+    )
+    error = meta_error(httpx.HTTPStatusError("x", request=request, response=response))
+    assert error == "HTTP 400, code 190, subcode 463, OAuthException"

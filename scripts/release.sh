@@ -28,20 +28,26 @@ docker build --platform linux/amd64 --provenance=false --build-arg GIT_REVISION=
 # The image that ships carries the operator's config, which CI never sees: the same import and config checks
 # as the CI docker job, on this image, before anything is pushed.
 check_image() {
-  docker run --rm --network none "$@" --entrypoint python "${ECR}:${SHA}" -m entrypoints.image_check
+  docker run --rm --network none --entrypoint python "${ECR}:${SHA}" -m entrypoints.image_check "$@"
 }
-check_image
-for edition_config in config/*.yaml; do
-  edition="$(basename "$edition_config" .yaml)"
-  case "$edition" in config | *-template) continue ;; esac
-  check_image -e OMNISUMMARY_EDITION="$edition"
-done
+check_image --all
 docker push "${ECR}:${SHA}"
 docker push "${ECR}:latest"
 DIGEST_IMAGE_REF="$(aws ecr describe-images --profile "$PROFILE" --region "$REGION" --repository-name "$REPO" \
   --image-ids imageTag="$SHA" --query 'imageDetails[0].imageDigest' --output text)"
 export DIGEST_IMAGE_REF
 echo "Deploying ${SHA:0:12} as ${DIGEST_IMAGE_REF}"
+# The deep-research Runtime image (Dockerfile.research): ARM64, the AgentCore Runtime's architecture, in the same
+# repository under a research- tag. Checked before the push: the server and every edition's config import and load.
+docker buildx build --platform linux/arm64 --provenance=false --load -f Dockerfile.research \
+  --build-arg GIT_REVISION="$SHA" -t "${ECR}:research-${SHA}" .
+docker run --rm --network none --platform linux/arm64 --entrypoint python "${ECR}:research-${SHA}" -c \
+  "import entrypoints.research_runtime; from shared import Config; from shared.config import local_editions; [Config.load(e) for e in (None, *local_editions())]"
+docker push "${ECR}:research-${SHA}"
+RESEARCH_IMAGE_REF="$(aws ecr describe-images --profile "$PROFILE" --region "$REGION" --repository-name "$REPO" \
+  --image-ids imageTag="research-$SHA" --query 'imageDetails[0].imageDigest' --output text)"
+export RESEARCH_IMAGE_REF
+echo "Research Runtime image ${RESEARCH_IMAGE_REF}"
 # The CDK CLI's SDK can fail to resolve an SSO profile the aws CLI still reads (near token expiry it drops the
 # account silently), so cdk gets the credentials the aws CLI resolved for the profile. A failed export must abort
 # (a bare eval of an empty string would not), and cdk must deploy to the account the image was pushed to.
@@ -71,4 +77,16 @@ for FN in $FUNCTIONS; do
     FAILED=1
   fi
 done
+# The research Runtime: READY and on the image just pushed.
+RUNTIME_ARN="$(aws cloudformation describe-stacks --profile "$PROFILE" --region "$REGION" --stack-name "${PROJECT_STAGE}-research" \
+  --query "Stacks[0].Outputs[?OutputKey=='ResearchRuntimeArn'].OutputValue" --output text)"
+read -r RT_STATUS RT_IMAGE <<<"$(aws bedrock-agentcore-control get-agent-runtime --profile "$PROFILE" --region "$REGION" \
+  --agent-runtime-id "${RUNTIME_ARN##*/}" \
+  --query '[status, agentRuntimeArtifact.containerConfiguration.containerUri]' --output text)"
+if [ "$RT_STATUS" = "READY" ] && [ "${RT_IMAGE##*@}" = "$RESEARCH_IMAGE_REF" ]; then
+  echo "OK   ${RUNTIME_ARN##*/}"
+else
+  echo "FAIL research runtime: status $RT_STATUS, image ${RT_IMAGE##*@}" >&2
+  FAILED=1
+fi
 [ "$FAILED" -eq 0 ] || { echo "Deployed functions do not all run ${DIGEST_IMAGE_REF}" >&2; exit 1; }

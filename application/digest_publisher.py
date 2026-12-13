@@ -6,7 +6,7 @@ from zoneinfo import ZoneInfo
 from application.history import ThreadsPostLedger
 from application.ports import StateStore, ThreadsPublisher
 from domain.models import DigestContent, ThreadsDelivery
-from domain.renderers import render_threads_posts
+from domain.renderers import render_threads_posts, root_title
 from shared import get_correlation_id, logger
 from shared.config import Config
 
@@ -89,7 +89,10 @@ class DigestPublisher:
             self.threads_outcome = ThreadsDelivery(0, 1)
             return False
         root_text, replies = render_threads_posts(
-            content, self.config.pipeline.threads_footer, self.config.pipeline.implication_label
+            content,
+            self.config.pipeline.threads_footer,
+            self.config.pipeline.implication_label,
+            root_title(self.config.pipeline.threads_root_title, post_date, self.config.aws.days_between_runs),
         )
 
         # Idempotency: a dated ledger marker, claimed BEFORE the multi-minute post so a concurrent

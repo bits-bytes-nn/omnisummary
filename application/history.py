@@ -1,7 +1,6 @@
 from __future__ import annotations
 
-from datetime import date, datetime, timedelta
-from typing import Any
+from datetime import date
 
 from application.ports import StateReadError, StateStore
 from domain.digest_snapshot import DigestSnapshot
@@ -17,7 +16,6 @@ def published_urls_from_snapshots(snapshots: list[DigestSnapshot]) -> set[str]:
 PUBLISHED_URLS_KEY = "published_urls.json"
 RECENT_COMICS_KEY = "recent_comics.json"
 THREADS_POSTED_KEY = "threads_posted.json"
-COMMENT_REPLIES_KEY = "comment_replies.json"
 
 
 class ThreadsPostLedger:
@@ -215,40 +213,3 @@ class RollingLog:
         # max_entries == 0 disables the window; log[-0:] is the WHOLE list, so the cap silently
         # became "keep everything" — the one setting meant to keep nothing grew without bound.
         self.store.write_json(self.key, log[-self.max_entries :] if self.max_entries > 0 else [])
-
-
-class CommentReplyLedger:
-    """The comments the account has already dealt with, {comment_id: {"at", "action"}}, where action
-    is "replied", "declined" or "failed" (Threads rejected the reply outright). A declined or
-    rejected comment is not put to the model again every run, and a reply that landed while its
-    comment's thread lagged behind is not posted twice. A comment whose attempt failed in a way that
-    may be transient is "retrying" until MAX_ATTEMPTS runs have failed on it: kept unrecorded, the same
-    oldest-first comments that always failed held every slot of every run for the whole lookback.
-
-    Reads RAISE on an unreadable store: an unknown history could answer every comment again."""
-
-    MAX_ATTEMPTS = 3
-
-    def __init__(self, store: StateStore, retention: timedelta) -> None:
-        self.store = store
-        self.retention = retention
-
-    def _entries(self) -> dict[str, dict[str, Any]]:
-        data = self.store.read_json(COMMENT_REPLIES_KEY, default={})
-        return data if isinstance(data, dict) else {}
-
-    def handled(self) -> set[str]:
-        return {k for k, v in self._entries().items() if (v or {}).get("action") != "retrying"}
-
-    def record(self, comment_id: str, action: str, now: datetime, **extra: int) -> None:
-        cutoff = (now - self.retention).isoformat()
-        entries = {k: v for k, v in self._entries().items() if str((v or {}).get("at", "")) >= cutoff}
-        entries[comment_id] = {"at": now.isoformat(), "action": action, **extra}
-        self.store.write_json(COMMENT_REPLIES_KEY, entries)
-
-    def record_failed_attempt(self, comment_id: str, now: datetime) -> None:
-        attempts = int((self._entries().get(comment_id) or {}).get("attempts", 0)) + 1
-        if attempts >= self.MAX_ATTEMPTS:
-            self.record(comment_id, "failed", now)
-        else:
-            self.record(comment_id, "retrying", now, attempts=attempts)

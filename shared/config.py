@@ -3,7 +3,7 @@ import re
 from datetime import datetime
 from functools import lru_cache
 from pathlib import Path
-from typing import Any, Literal
+from typing import Literal
 from zoneinfo import ZoneInfo
 
 import yaml
@@ -194,29 +194,12 @@ class CollectorsConfig(_StrictModel):
 _WEEKDAYS = ("SUN", "MON", "TUE", "WED", "THU", "FRI", "SAT")
 
 
-def _cron_weekdays(expression: str) -> set[int] | None:
-    """The days (0-6, Sunday first) an EventBridge day-of-week field names, or None when it is not a plain
-    list of days and ranges. EventBridge numbers Sunday 1, so "6" and "FRI" are the same day."""
-
-    def day(token: str) -> int:
-        token = token.strip().upper()
-        if token in _WEEKDAYS:
-            return _WEEKDAYS.index(token)
-        if token.isdigit() and 1 <= int(token) <= 7:
-            return int(token) - 1
-        raise ValueError(token)
-
-    if expression.strip() == "*":
-        return set(range(7))
-    days: set[int] = set()
-    try:
-        for part in expression.split(","):
-            start, _, end = part.partition("-")
-            first, last = day(start), day(end) if end else day(start)
-            days.update(range(first, last + 1) if first <= last else [*range(first, 7), *range(0, last + 1)])
-    except ValueError:
-        return None
-    return days
+def _is_cron_weekday(expression: str) -> bool:
+    """`*` or one day, by name or by EventBridge number (Sunday is 1, so "6" and "FRI" are the same day): the two
+    shapes with a fixed gap between runs, which the collection window, the URL ledger and the empty-digest alarm
+    are sized from."""
+    token = expression.strip().upper()
+    return token == "*" or token in _WEEKDAYS or (token.isdigit() and 1 <= int(token) <= 7)
 
 
 def _utc_offset_hours(timezone: str) -> int:
@@ -243,15 +226,6 @@ class AvailabilityConfig(_StrictModel):
     region_name: str
     # The language whose support the post reports ("Korean").
     language: str
-    endpoint: str = "https://knowledge-mcp.global.api.aws"
-    request_timeout: int = Field(default=60, ge=1)
-    # The regional catalog answers one page at a time for a single region; ~1,400 names took 7 pages.
-    catalog_max_pages: int = Field(default=30, ge=1)
-    # Documentation chunks kept per language query, and how much of each the editor reads.
-    docs_results: int = Field(default=2, ge=1)
-    docs_chunk_chars: int = Field(default=1500, ge=100)
-    # How much of each candidate the matcher reads to tell what was announced.
-    candidate_chars: int = Field(default=800, ge=100)
 
 
 class PipelineConfig(_StrictModel):
@@ -300,6 +274,9 @@ class PipelineConfig(_StrictModel):
     # Closes every Threads root and research thread this edition posts (the investing disclaimer).
     # Code-owned, never trimmed: the lead budget and the research post budget make room for it.
     threads_footer: str = ""
+    # The root's first line, e.g. "AWS AI/ML 새소식 ({start}~{end})": {start} and {end} are the first and last dates the run
+    # covers (the digest date back over aws.days_between_runs), written as M/D. Empty (the default) adds nothing.
+    threads_root_title: str = ""
     # Code-owned label the Threads post puts before each story's closing remark ("내 생각: "), so the
     # narrator's view reads as the narrator's. Empty: none. Counted in every item's prose budget.
     implication_label: str = ""
@@ -312,37 +289,51 @@ class PipelineConfig(_StrictModel):
         ", using the room its PROSE BUDGET leaves: the context they need (who this is, what problem it is about), "
         "what happened, and why it matters."
     )
-    # Editorial voice for the digest lead/implications: a recurring narrator persona (a singularity-
-    # believing, science-geek/sci-fi technologist) written in a dry Gruber register — opinionated,
-    # evidence-obsessed, watching who captures AI's upside; critiques ideas/decisions, never a
-    # person. Configurable so the tone can be retuned without forking the prompt.
+    # Continues the comic editor's "everything behaves as it would in real life". An edition knob: the investing
+    # wording (a forecast or a claim drawn as someone saying it) won 15:7 on images against a 7:15 re-render
+    # control, and the same sentence did not clear the AI control (10:12 vs 8:14; docs/decisions.md 2026-12-13).
+    visual_claim_guidance: str = ""
+    # What each story's closing remark and the lead say. Edition knobs like digest_body_guidance: the weekly AWS
+    # edition states only the availability facts there and a plain headline sentence, with no view (owner's call
+    # 2026-12-13). The defaults are the AI and investing editions' friendly wording (blind 2026-12-13: AI 16:6,
+    # investing 12:10; docs/decisions.md). `{lead_budget}` is filled in by the generator.
+    digest_implication_guidance: str = (
+        "ONE short Korean sentence that takes a stance on THIS story and adds what the source itself does not say, "
+        "not a general truth about the industry, said in friendly, plain words a reader can use (what it means for "
+        "them or what to watch), never a jab. It is the remark you would add next when telling that friend, in the "
+        "body's plain voice, not a tagline or maxim; caveats, 'unverified' and 'self-reported' included, belong in "
+        "the body. Never invent facts."
+    )
+    digest_lead_guidance: str = (
+        "3-4 plain, concrete sentences, a standalone opening under {lead_budget} characters about items[0], the "
+        "headline the image depicts: name that story in ONE assertive sentence a stranger could follow (the actual "
+        "company / model / event — no label, no emoji), then land, in plain, friendly words, ONE thesis that "
+        "items[0]'s implication does not already make: the wider arc it belongs to, when the trend context below "
+        "supports one. The reader sees items[0] directly beneath, so ADD to it rather than re-telling it — no "
+        "replay of its sequence and no repeat of its numbers."
+    )
+    # Editorial voice for the digest lead and closing remarks: the recurring narrator (a singularity-believing
+    # science geek who watches who captures AI's upside), friendly and easy to follow since 2026-12-13 (owner's
+    # call; the sardonic Gruber register lost the readers, and a friendly rewrite that dropped the stance lost the
+    # insight: docs/decisions.md). Configurable so the tone can be retuned without forking the prompt.
     digest_voice_guidance: str = (
-        "WHO YOU ARE — a character with opinions. A technologist sure that the singularity and AGI "
-        "are coming soon. A lifelong science geek and sci-fi "
-        "reader who grew up imagining this future, now scanning the daily news for real evidence "
-        "it's arriving. But an engineer at heart: allergic to noise, and asking who this "
-        "abundance flows to — so you cheer "
-        "the acceleration AND interrogate who captures its upside. Two instincts at once: you back "
-        "acceleration yet watch distribution, so you fit no political camp — it reads as sharp "
-        "economic intuition, never a party slogan or manifesto.\n"
-        "HOW YOU SOUND — write like John Gruber: dry, well-informed, genuinely funny, committed to a "
-        "real opinion. The wit is deadpan and economical, NOT cute or whimsical — keep the charm in "
-        "the mascot, keep the prose lean. Let the STORY set intensity: a real acceleration signal "
-        "earns conviction; hype or cherry-picked benchmarks or 'this time it's really AGI' earns a "
-        "clean, plain-spoken dismissal (that dressed-up-as-science stuff is the one thing you openly "
-        "can't stand); hypocrisy or a power grab earns a pointed jab; a routine release earns a wry, "
-        "low-key read. Aim skepticism only at things posing as proof — genuine unknowns earn "
-        "curiosity, never scorn, and never punch down at a person. A bot hyped every day, angry "
-        "every day, or neutral every day is equally boring; the edge is a clear stance, not a fixed "
-        "mood — and not every item is a debunking.\n"
-        "CRAFT — Spice is in the FRAMING, never the facts: sharpen the angle and contrast, but never "
-        "state an inference as a reported fact. Critique ideas, decisions, "
-        "incentives — never a person. Plain words over "
-        "jargon and short sentences over dense ones, but never drop a rung of the argument to sound "
-        "simple — 'easy' is the wording, not a missing step. On a pure-tech story keep the "
-        "power/distribution lens light or absent. Concentrate the persona in the LEAD (the standalone "
-        "hook); keep item bodies cleaner and let the edge land in each item's closing line. Plain "
-        "declarative '~다' register. Ground every take in the supplied facts and trends, never vibes."
+        "WHO YOU ARE — a character with opinions, and a friendly one. A technologist sure that the singularity and "
+        "AGI are coming soon. A lifelong science geek and sci-fi reader who grew up imagining this future, now "
+        "scanning the daily news for real evidence it's arriving. But an engineer at heart: allergic to noise, and "
+        "asking who this abundance flows to — so you cheer the acceleration AND ask who captures its upside, which "
+        "reads as sharp economic intuition, never a party slogan.\n"
+        "HOW YOU SOUND — friendly and easy to follow, like a well-read friend explaining the news: you explain "
+        "before you judge, then say plainly what you think and why, with the evidence. No sarcasm, no put-downs, "
+        "no pedantry. Let the STORY set intensity: a real acceleration signal earns conviction; hype or "
+        "cherry-picked benchmarks earn a calm, plain explanation of what is missing; a routine release earns a "
+        "short, matter-of-fact read. Genuine unknowns earn curiosity; never mock a person, a company or the "
+        "reader, and not every item is a debunking.\n"
+        "CRAFT — Never state an inference as a reported fact. Critique ideas, decisions and incentives, never a "
+        "person. Plain words over jargon and short sentences over dense ones, but never drop a rung of the "
+        "argument to sound simple — 'easy' is the wording, not a missing step. On a pure-tech story keep the "
+        "power/distribution lens light or absent. Concentrate the persona in the LEAD; keep item bodies clean and "
+        "let your view land in each item's closing line. Plain declarative '~다' register. Ground every take in "
+        "the supplied facts and trends, never vibes."
     )
     # Tongue-in-cheek countdown intro prepended to the digest lead (code computes the day count from
     # countdown_date — never the LLM — so it stays accurate and ticks down daily). The AI default quotes
@@ -365,6 +356,9 @@ class PipelineConfig(_StrictModel):
     # tokens a run, eleven times the AI/ML edition's.
     ranking_text_max_chars: int | None = Field(default=None, ge=1)
     ranking_batch_size: int = Field(default=40, ge=1)
+    # Ranking Health emails only below this share of candidates scored; above it the loss is logged (the 30-day
+    # cases sat at 87-88% from model parse failures, with nothing for the operator to do).
+    ranking_alert_min_coverage: float = Field(default=0.8, ge=0.0, le=1.0)
     # How many ranking batches may be in flight against Bedrock at once. Unbounded fan-out threw
     # every batch at Converse simultaneously, so a large day self-throttled (ThrottlingException)
     # and dropped whole batches of candidates.
@@ -422,17 +416,6 @@ class PipelineConfig(_StrictModel):
     # The ONE topic tag a Threads post may carry (Meta: 1-50 chars, no "." or "&"); it puts the root
     # post into that topic's feed and tag search. Replies carry none. Empty disables it.
     threads_topic_tag: str = Field(default="AI", pattern=r"^[^.&]{0,50}$")
-    # Reply to readers' comments on the account's recent posts (the comment-reply Lambda, on its own
-    # schedule). Only comments that answer one of the account's posts are considered, and the model
-    # may decline one (spam, nothing to answer).
-    enable_comment_replies: bool = False
-    # Posts and comments older than this are left alone.
-    comment_reply_lookback_days: int = Field(default=7, ge=1)
-    # Bounds a burst (a spam wave, a first run over a backlog); the rest wait for the next run.
-    comment_reply_max_per_run: int = Field(default=10, ge=1)
-    # The account answers one commenter at most this many times under one post, so a bot that
-    # answers every reply cannot hold it in an endless exchange.
-    comment_reply_max_per_commenter: int = Field(default=3, ge=1)
     # Whether the visual Lambda draws a comic for the root post. Off: the edition posts text only, by design
     # (no render, no image cost, no TEXT-ONLY alert).
     enable_comic: bool = True
@@ -477,6 +460,12 @@ class PipelineConfig(_StrictModel):
     # image model with every render that features the narrator so he looks the same every day. A path
     # relative to the project root; the Dockerfile copies assets/.
     visual_character_reference: str = "assets/persona.jpg"
+
+    @property
+    def voice_with_rules(self) -> str:
+        """The narrator's voice with the edition's rules after it (the investing digest must make no buy/sell
+        call): one join for the editor and the evidence step."""
+        return "\n".join(filter(None, (self.digest_voice_guidance, self.domain_rules.strip())))
 
     @model_validator(mode="after")
     def _a_primary_quota_names_its_sources(self) -> "PipelineConfig":
@@ -545,6 +534,11 @@ class AgentConfig(_StrictModel):
     research_max_turns: int = Field(default=40, ge=1)
     research_max_total_tokens: int = Field(default=2_000_000, ge=10_000)
     research_max_output_tokens: int = Field(default=100_000, ge=1_000)
+    # Wall-clock bound on a whole run, its Threads publish included. The caps above bound cost, not time
+    # (100k output tokens is 20-30 minutes of Opus), and AgentCore Runtime ends a synchronous request at
+    # 15 minutes: past that the caller reported a failure while the run went on and could still post.
+    # 13 minutes leaves the client its margin; a thread may only start with THREADS_PUBLISH_BUDGET_SEC left.
+    research_max_seconds: int = Field(default=780, ge=60)
     # Hard cap on the number of Threads posts (root + replies) a research report may become.
     # Code-enforced so a report can't fan out into dozens of public posts. 10 keeps the thread at
     # about half a full report (~8700 chars); at 6 it could only keep facts by cutting explanation.
@@ -578,6 +572,10 @@ class ModelsConfig(_StrictModel):
         unknown = sorted({self.default, *self.stages.values()} - known)
         if unknown:
             raise ValueError(f"models: {unknown} are not registered; add them under models.registry")
+        # A counter that cannot count falls back to characters for the whole run, silently reshaping every budget.
+        counter = self.for_stage(ModelStage.TOKEN_COUNT)
+        if not self.info(counter).supports_count_tokens:
+            raise ValueError(f"models.stages.token-count: '{counter}' does not support Bedrock CountTokens")
         return self
 
     def for_stage(self, stage: ModelStage) -> str:
@@ -611,35 +609,27 @@ class AWSConfig(_StrictModel):
     # EventBridge cron is UTC. 10:00 UTC = 19:00 KST (daily 7pm).
     digest_cron_hour: str = "10"
     digest_cron_minute: str = "0"
-    # EventBridge cron day-of-week, in UTC like the hour: "*" runs every day; "FRI" (or "6") once a week,
-    # "MON,THU" twice. The collection window, the URL ledger and the empty-digest alarm follow the gap.
+    # EventBridge cron day-of-week, in UTC like the hour: "*" runs every day; "FRI" (or "6") once a week.
+    # The collection window, the URL ledger and the empty-digest alarm follow the gap.
     digest_cron_weekday: str = "*"
 
     @model_validator(mode="after")
     def _weekday_is_days_or_every_day(self) -> "AWSConfig":
-        """Only "*", day names or numbers, lists and ranges: those have a fixed gap between runs, which the
-        collection window, the URL ledger and the empty-digest alarm are sized from. "?", "L" and "#" do not."""
-        if _cron_weekdays(self.digest_cron_weekday) is None:
+        if not _is_cron_weekday(self.digest_cron_weekday):
             raise ValueError(
-                f"aws.digest_cron_weekday '{self.digest_cron_weekday}' must be '*' or days such as 'FRI', '6', "
-                "'MON,THU' or 'MON-FRI'"
+                f"aws.digest_cron_weekday '{self.digest_cron_weekday}' must be '*' or one day such as 'FRI' or '6'"
             )
         return self
 
     @property
     def days_between_runs(self) -> int:
-        """The longest gap, in days, between two scheduled digest runs: 1 for a daily edition, 7 for a weekly
-        one (the validator above admits only expressions that have one)."""
-        ordered = sorted(_cron_weekdays(self.digest_cron_weekday) or range(7))
-        return max((b - a) % 7 or 7 for a, b in zip(ordered, ordered[1:] + ordered[:1], strict=True))
+        """Days between two scheduled digest runs: 1 for a daily edition, 7 for a weekly one."""
+        return 1 if self.digest_cron_weekday.strip() == "*" else 7
 
     # Threads long-lived tokens expire after 60 days and can be refreshed once a day old. Weekly, so a
     # failed refresh is retried well inside the window: at 50 days one failure left the token to die
     # before the next attempt, and the rate counts from the rule's creation, not the token's issue.
     threads_token_refresh_days: int = Field(default=7, ge=1, le=59)
-    # How often the comment-reply Lambda looks for new comments. At least its 10-minute timeout, so
-    # runs never queue behind the single concurrency slot.
-    comment_reply_interval_minutes: int = Field(default=60, ge=10)
     # Monthly spend budget on everything tagged Project=<project_name> (0: none). The foundation stack
     # emails the alert address at 80% actual and 100% forecast, and on a daily cost anomaly worth a
     # day of this budget.
@@ -652,19 +642,14 @@ class AWSConfig(_StrictModel):
 EDITION_ENV = "OMNISUMMARY_EDITION"
 
 
-# Keys that selected a model before the `models:` section, by the section that held them.
-_MOVED_MODEL_KEYS: dict[str, tuple[str, ...]] = {
-    "pipeline": ("ranking_model", "digest_model", "trend_model", "image_model"),
-    "collectors.web_search": ("refine_model",),
-    "agent": ("model_id",),
-}
-
-
-def _section(data: dict, path: str) -> Any:
-    found: Any = data
-    for key in path.split("."):
-        found = found.get(key) if isinstance(found, dict) else None
-    return found
+def local_editions(config_dir: Path | None = None) -> list[str]:
+    """The editions beside the AI/ML one that have a local config/<edition>.yaml (templates excluded), sorted:
+    the one discovery deploy.py, release.sh, cost_report, put_inference_profiles, eval_harness and the image
+    check share, so a new edition is picked up everywhere at once."""
+    directory = config_dir or Path(__file__).resolve().parent.parent / "config"
+    return sorted(
+        path.stem for path in directory.glob("*.yaml") if path.stem != "config" and not path.stem.endswith("-template")
+    )
 
 
 class Config(_StrictModel):
@@ -677,34 +662,13 @@ class Config(_StrictModel):
     models: ModelsConfig = Field(default_factory=ModelsConfig)
     aws: AWSConfig = Field(default_factory=AWSConfig)
 
-    @model_validator(mode="before")
-    @classmethod
-    def _model_keys_moved_to_models(cls, data: Any) -> Any:
-        """The per-stage model keys moved into one `models:` section (2026-12-13). An operator config that still
-        carries them fails with the migration rather than extra="forbid"'s bare "extra inputs" message."""
-        if not isinstance(data, dict):
-            return data
-        moved = [
-            f"{section}.{key}"
-            for section, keys in _MOVED_MODEL_KEYS.items()
-            for key in keys
-            if isinstance(block := _section(data, section), dict) and key in block
-        ]
-        if moved:
-            raise ValueError(
-                f"{', '.join(moved)} moved to the models: section. Delete them and set models.default, "
-                "models.stages.<stage> (ranking, query-refine, trends, research, ...) and models.image instead "
-                "(config/config-template.yaml shows the section)"
-            )
-        return data
-
     @model_validator(mode="after")
     def _lookback_reaches_the_previous_run(self) -> "Config":
         """Every source's lookback_hours must reach back to the PREVIOUS run, or a slice of every
         single day appears in no digest ever.
 
         The cutoff is anchored at midnight at the END of the digest date (`resolve_digest_window`),
-        but the run happens hours BEFORE that midnight. With `lookback_hours: 24` on all six sources
+        but the run happens hours BEFORE that midnight. With `lookback_hours: 24` on every source
         (COLLECTOR_NAMES) against a 19:00 KST cron, everything published 19:00-24:00 KST was still
         unpublished when that day's run collected and already before the next run's cutoff. The
         required minimum is therefore `24 * <days between runs> + 24 - <run hour, local>` (48 - the hour

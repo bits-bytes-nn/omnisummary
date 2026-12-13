@@ -4,7 +4,6 @@ from datetime import datetime
 from typing import Any
 from zoneinfo import ZoneInfo
 
-import boto3
 from botocore.config import Config as BotoConfig
 from strands import Agent
 from strands.models import BedrockModel
@@ -12,7 +11,7 @@ from strands.models.bedrock import CacheConfig
 from strands.types.agent import Limits
 
 from adapters import research_tools
-from adapters.aws import available_boto_profile
+from adapters.aws import session as aws_session
 from adapters.bedrock import BedrockCrossRegionModelHelper, BedrockLanguageModelFactory
 from adapters.research_tools import RESEARCH_TOOLS
 from application.prompts import KOREAN_STYLE_RULES
@@ -190,10 +189,7 @@ def _render_tools_block(tools: list[Any]) -> str:
 
 def create_research_agent(config: Config, tools: list[Any] | None = None) -> Agent:
     # Ambient credentials by default, the configured profile only where it resolves.
-    boto_session = boto3.Session(
-        region_name=config.aws.bedrock_region,
-        profile_name=available_boto_profile(config.aws.profile),
-    )
+    boto_session = aws_session(config.aws, config.aws.bedrock_region)
 
     # The same Bedrock client limits as every other stage (one definition, the factory's).
     boto_config = BotoConfig(

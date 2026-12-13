@@ -163,7 +163,7 @@ def test_the_memory_lookup_session_is_on_the_stacks_region(monkeypatch):
     config = Config.from_yaml(str(CONFIG_TEMPLATE))
     config.aws.region, config.aws.bedrock_region = "ap-northeast-2", "us-west-2"
     with (
-        patch("adapters.memory.boto3.Session") as session,
+        patch("adapters.aws.boto3.Session") as session,
         patch("adapters.memory._deployed_memory_id", return_value=""),
     ):
         memory.create_memory_store(config)
@@ -220,7 +220,7 @@ def test_put_inference_profiles_creates_stage_and_local_profiles(monkeypatch, tm
     monkeypatch.setattr(sys, "argv", ["put_inference_profiles.py"])
     monkeypatch.setattr(script, "CONFIG_PATH", tmp_path)
     monkeypatch.setattr(script.Config, "load", staticmethod(lambda *a, **k: config))
-    monkeypatch.setattr(script.boto3, "Session", MagicMock(return_value=session))
+    monkeypatch.setattr("adapters.aws.boto3.Session", MagicMock(return_value=session))
     monkeypatch.setattr(script.BedrockCrossRegionModelHelper, "_resolve", staticmethod(lambda *a: "global.m"))
     assert script.main() == 0
     created = {

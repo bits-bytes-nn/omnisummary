@@ -29,3 +29,10 @@ def state_bucket_name(configured: str, project_name: str, stage: str) -> str:
 # Where the visual Lambda stages a comic for Threads to fetch, under each edition's state prefix. Threads copies
 # the image when it publishes and the presigned URL lives 15 minutes, so the stack expires these objects.
 THREADS_IMAGE_PREFIX = "threads/"
+
+
+# The aggregated items of each run with their text (gzipped JSON), under each edition's digest_state: ranking is
+# most of the spend and could not be replayed offline (scored_items keeps no text). Kept 30 days by the stack.
+STATE_DIR = "digest_state/"
+SCORED_TEXTS_PREFIX = "scored_texts/"
+SCORED_TEXTS_DAYS = 30

@@ -65,9 +65,7 @@ class TestMidWayAbort:
         config.aws.project_name, config.aws.stage, config.aws.region = "omnisummary", "dev", "ap-northeast-2"
         with patch.object(put_secrets, "Config") as cfg:
             cfg.load.return_value = config
-            with patch.object(
-                put_secrets.boto3, "Session", return_value=MagicMock(client=MagicMock(return_value=client))
-            ):
+            with patch("adapters.aws.boto3.Session", return_value=MagicMock(client=MagicMock(return_value=client))):
                 with patch.object(sys, "argv", ["put_secrets.py"]):
                     rc = put_secrets.main()
         assert rc == 0  # every parameter landed, so this is not a failure
@@ -92,9 +90,7 @@ class TestMidWayAbort:
         config.aws.project_name, config.aws.stage, config.aws.region = "omnisummary", "dev", "ap-northeast-2"
         with patch.object(put_secrets, "Config") as cfg:
             cfg.load.return_value = config
-            with patch.object(
-                put_secrets.boto3, "Session", return_value=MagicMock(client=MagicMock(return_value=client))
-            ):
+            with patch("adapters.aws.boto3.Session", return_value=MagicMock(client=MagicMock(return_value=client))):
                 with patch.object(sys, "argv", ["put_secrets.py"]):
                     rc = put_secrets.main()
         out = capsys.readouterr().out
@@ -117,9 +113,7 @@ class TestMidWayAbort:
         config.aws.project_name, config.aws.stage, config.aws.region = "omnisummary", "dev", "ap-northeast-2"
         with patch.object(put_secrets, "Config") as cfg:
             cfg.load.return_value = config
-            with patch.object(
-                put_secrets.boto3, "Session", return_value=MagicMock(client=MagicMock(return_value=client))
-            ):
+            with patch("adapters.aws.boto3.Session", return_value=MagicMock(client=MagicMock(return_value=client))):
                 with patch.object(sys, "argv", ["put_secrets.py"]):
                     rc = put_secrets.main()
         out = capsys.readouterr().out
@@ -138,9 +132,7 @@ class TestMidWayAbort:
         config.aws.project_name, config.aws.stage, config.aws.region = "omnisummary", "dev", "ap-northeast-2"
         with patch.object(put_secrets, "Config") as cfg:
             cfg.load.return_value = config
-            with patch.object(
-                put_secrets.boto3, "Session", return_value=MagicMock(client=MagicMock(return_value=client))
-            ):
+            with patch("adapters.aws.boto3.Session", return_value=MagicMock(client=MagicMock(return_value=client))):
                 with patch.object(sys, "argv", ["put_secrets.py"]):
                     rc = put_secrets.main()
         out = capsys.readouterr().out
@@ -184,7 +176,7 @@ class TestConfigGuard:
         # the deployed stack may never read.
         monkeypatch.setattr(put_secrets, "CONFIG_PATH", tmp_path / "config.yaml")
         with patch.object(put_secrets, "Config") as cfg:
-            with patch.object(put_secrets.boto3, "client") as client:
+            with patch("adapters.aws.boto3.Session") as client:
                 with patch.object(sys, "argv", ["put_secrets.py"]):
                     with pytest.raises(SystemExit, match="config.yaml is missing"):
                         put_secrets.main()
@@ -197,7 +189,7 @@ def _run_main(put_secrets, client, argv):
     config.aws.project_name, config.aws.stage, config.aws.region = "omnisummary", "dev", "ap-northeast-2"
     with patch.object(put_secrets, "Config") as cfg:
         cfg.load.return_value = config
-        with patch.object(put_secrets.boto3, "Session", return_value=MagicMock(client=MagicMock(return_value=client))):
+        with patch("adapters.aws.boto3.Session", return_value=MagicMock(client=MagicMock(return_value=client))):
             with patch.object(sys, "argv", ["put_secrets.py", *argv]):
                 return put_secrets.main()
 
@@ -224,6 +216,14 @@ class TestTheLiveValueIsKept:
         assert _run_main(put_secrets, client, ["--force"]) == 0
         assert len(client.put_parameter.call_args_list) == len(SSM_SECRET_ENV_VARS)
         assert all(c.kwargs["Value"] == "local-value" for c in client.put_parameter.call_args_list)
+
+    def test_only_force_writes_just_the_named_parameter(self, put_secrets):
+        # Replacing an invalid Threads token must not reassert every other secret from .env.
+        client = _ssm()
+        client.get_parameter.return_value = {"Parameter": {"Type": "SecureString", "Value": "rotated-value"}}
+        assert _run_main(put_secrets, client, ["--force", "--only", "threads-access-token"]) == 0
+        [call] = client.put_parameter.call_args_list
+        assert call.kwargs["Name"] == "/omnisummary/dev/threads-access-token"
 
     def test_dry_run_writes_and_deletes_nothing(self, put_secrets, capsys):
         client = _ssm()

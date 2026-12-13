@@ -8,30 +8,46 @@ import asyncio
 import json
 from typing import Any
 
-import boto3
 import httpx
 
-from adapters.aws import available_boto_profile
-from application.ports import BedrockModel, Catalog, DocChunk
-from shared import logger
+from adapters.aws import session as aws_session
+from application.ports import BedrockModel, Catalog, DocChunk, InferenceProfile
+from shared import logger, retry_async
 from shared.config import AvailabilityConfig, AWSConfig
 
 _HEADERS = {"Content-Type": "application/json", "Accept": "application/json, text/event-stream"}
+ENDPOINT = "https://knowledge-mcp.global.api.aws"
+_REQUEST_TIMEOUT_SEC = 60
+# The regional catalog answers one page at a time for a single region; ~1,400 names took 7 pages (2026-12-13).
+_CATALOG_MAX_PAGES = 30
+# A 429, a 5xx or a dropped connection is retried; anything else is the server's answer.
+_MAX_ATTEMPTS = 3
+_BACKOFF_SEC = 2.0
+# AWS's catalog status words, explained once in each fact block so the editor reads them as AWS means them.
+STATUS_LEGEND = (
+    "isAvailableIn = offered there now; isPlannedIn = planned there, with AWS's launch quarter in parentheses; "
+    "isBeingPlannedIn = being planned, no date; isNotExpandingIn = AWS does not plan to offer it there"
+)
+
+
+class _Transient(Exception):
+    """A response worth retrying (429 or 5xx)."""
 
 
 class AwsKnowledgeAvailability:
     def __init__(self, config: AvailabilityConfig, aws: AWSConfig) -> None:
         self.config = config
         self.aws = aws
-        self.catalog_source = f"AWS regional availability catalog (AWS Knowledge MCP, {config.endpoint})"
+        self.catalog_source = f"AWS regional availability catalog (AWS Knowledge MCP, {ENDPOINT})"
         self.models_source = f"Amazon Bedrock ListFoundationModels / ListInferenceProfiles in {config.region}"
+        self.status_legend = STATUS_LEGEND
 
     async def catalog(self) -> Catalog:
         products: dict[str, str] = {}
         token: str | None = None
         complete = False
-        async with httpx.AsyncClient(timeout=self.config.request_timeout) as client:
-            for _ in range(self.config.catalog_max_pages):
+        async with httpx.AsyncClient(timeout=_REQUEST_TIMEOUT_SEC) as client:
+            for _ in range(_CATALOG_MAX_PAGES):
                 arguments: dict[str, Any] = {"resource_type": "product", "regions": [self.config.region]}
                 if token:
                     arguments["next_token"] = token
@@ -47,7 +63,7 @@ class AwsKnowledgeAvailability:
                 logger.warning(
                     "Regional catalog for %s still had pages after %d; later names were not read",
                     self.config.region,
-                    self.config.catalog_max_pages,
+                    _CATALOG_MAX_PAGES,
                 )
         if not products:
             raise ValueError(f"The regional catalog for {self.config.region} came back empty")
@@ -57,24 +73,31 @@ class AwsKnowledgeAvailability:
         return await asyncio.to_thread(self._bedrock_models)
 
     def _bedrock_models(self) -> dict[str, BedrockModel]:
-        session = boto3.Session(region_name=self.config.region, profile_name=available_boto_profile(self.aws.profile))
+        session = aws_session(self.aws, self.config.region)
         client = session.client("bedrock", region_name=self.config.region)
         summaries = client.list_foundation_models().get("modelSummaries", [])
         names = {m["modelId"]: m.get("modelName", "") for m in summaries if m.get("modelId")}
-        served: dict[str, list[str]] = {}
+        # ON_DEMAND means the region invokes the model itself; INFERENCE_PROFILE alone means only a cross-Region
+        # profile serves it (2026-12-13: 6 of 43 Seoul models were on-demand, GPT-6.3 Astra profile-only).
+        in_region = {m["modelId"] for m in summaries if "ON_DEMAND" in (m.get("inferenceTypesSupported") or [])}
+        served: dict[str, list[InferenceProfile]] = {}
         for page in client.get_paginator("list_inference_profiles").paginate(typeEquals="SYSTEM_DEFINED"):
             for profile in page.get("inferenceProfileSummaries", []):
+                route = InferenceProfile(profile["inferenceProfileId"], str(profile.get("description") or ""))
                 # The models a profile routes to, by their ARNs: a model this region reaches only through a
                 # cross-region profile is not in ListFoundationModels (2026-12-13: GLM 5.4, Ergo 1.0).
                 for model_id in {
                     m["modelArn"].rsplit("/", 1)[-1] for m in profile.get("models", []) if m.get("modelArn")
                 }:
-                    served.setdefault(model_id, []).append(profile["inferenceProfileId"])
+                    served.setdefault(model_id, []).append(route)
                     names.setdefault(model_id, profile.get("inferenceProfileName", ""))
-        return {model_id: BedrockModel(name, tuple(served.get(model_id, ()))) for model_id, name in names.items()}
+        return {
+            model_id: BedrockModel(name, model_id in in_region, tuple(served.get(model_id, ())))
+            for model_id, name in names.items()
+        }
 
     async def search_documentation(self, query: str, limit: int) -> list[DocChunk]:
-        async with httpx.AsyncClient(timeout=self.config.request_timeout) as client:
+        async with httpx.AsyncClient(timeout=_REQUEST_TIMEOUT_SEC) as client:
             result = await self._call(client, "aws___search_documentation", {"search_phrase": query, "limit": limit})
         rows = (result.get("content") or {}).get("result") or []
         return [
@@ -87,8 +110,22 @@ class AwsKnowledgeAvailability:
 
     async def _call(self, client: httpx.AsyncClient, tool: str, arguments: dict[str, Any]) -> dict[str, Any]:
         payload = {"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": tool, "arguments": arguments}}
-        resp = await client.post(self.config.endpoint, json=payload, headers=_HEADERS)
-        resp.raise_for_status()
+
+        async def post() -> httpx.Response:
+            resp = await client.post(ENDPOINT, json=payload, headers=_HEADERS)
+            if resp.status_code == 429 or resp.status_code >= 500:
+                raise _Transient(f"{tool} answered HTTP {resp.status_code}")
+            resp.raise_for_status()
+            return resp
+
+        resp = await retry_async(
+            post,
+            max_retries=_MAX_ATTEMPTS,
+            backoff_sec=_BACKOFF_SEC,
+            retry_on=(_Transient, httpx.TransportError),
+            description=f"AWS Knowledge {tool}",
+            jitter_seed=tool,
+        )
         envelope = _json_rpc_body(resp.text)
         if envelope.get("error"):
             raise RuntimeError(f"{tool} failed: {envelope['error']}")

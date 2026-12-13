@@ -1,7 +1,6 @@
 from .prompts import (
     AvailabilityMatchPrompt,
     BasePrompt,
-    CommentReplyPrompt,
     DigestPrompt,
     EvidenceImplicationPrompt,
     EvidenceQueryPrompt,
@@ -16,7 +15,6 @@ from .prompts import (
 )
 from .rules import (
     DIGEST_LANGUAGE_RULES,
-    KOREAN_PROSE_RULES,
     KOREAN_STYLE_RULES,
     VISUAL_CHARACTER_SHEET,
     VISUAL_GUARDRAILS,
@@ -28,7 +26,6 @@ from .rules import (
 __all__ = [
     "AvailabilityMatchPrompt",
     "DIGEST_LANGUAGE_RULES",
-    "KOREAN_PROSE_RULES",
     "KOREAN_STYLE_RULES",
     "VISUAL_CHARACTER_SHEET",
     "VISUAL_GUARDRAILS",
@@ -36,7 +33,6 @@ __all__ = [
     "VISUAL_STYLE_AESTHETIC",
     "VISUAL_STYLE_GUIDANCE",
     "BasePrompt",
-    "CommentReplyPrompt",
     "DigestPrompt",
     "EvidenceImplicationPrompt",
     "EvidenceQueryPrompt",

@@ -47,13 +47,26 @@ class TestDigestImageRef:
         deploy.main()
         assert _stacks(tmp_path) == {"omnisummary-dev-foundation"}
 
-    def test_a_pushed_digest_synthesizes_both_stacks_pinned_to_it(self, deploy, monkeypatch, tmp_path):
-        digest = "sha256:" + "ab" * 32
+    def test_pushed_digests_synthesize_every_stack_pinned_to_them(self, deploy, monkeypatch, tmp_path):
+        digest, research = "sha256:" + "ab" * 32, "sha256:" + "cd" * 32
         monkeypatch.setenv("DIGEST_IMAGE_REF", digest)
+        monkeypatch.setenv("RESEARCH_IMAGE_REF", research)
         monkeypatch.delenv("FOUNDATION_ONLY", raising=False)
         deploy.main()
-        assert _stacks(tmp_path) == {"omnisummary-dev-foundation", "omnisummary-dev-application"}
+        assert _stacks(tmp_path) == {
+            "omnisummary-dev-foundation",
+            "omnisummary-dev-application",
+            "omnisummary-dev-research",
+        }
         assert digest in (tmp_path / "omnisummary-dev-application.template.json").read_text()
+        assert research in (tmp_path / "omnisummary-dev-research.template.json").read_text()
+
+    def test_an_unpinned_research_image_refuses(self, deploy, monkeypatch):
+        monkeypatch.setenv("DIGEST_IMAGE_REF", "sha256:" + "ab" * 32)
+        monkeypatch.delenv("RESEARCH_IMAGE_REF", raising=False)
+        monkeypatch.delenv("FOUNDATION_ONLY", raising=False)
+        with pytest.raises(SystemExit, match="RESEARCH_IMAGE_REF"):
+            deploy.main()
 
 
 class TestRefusals:

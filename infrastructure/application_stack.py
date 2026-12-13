@@ -36,7 +36,6 @@ class OmniSummaryApplicationStack(Stack):
 
         project_name = config.aws.project_name
         stage = config.aws.stage
-        state_prefix = f"{config.aws.s3_prefix}/digest_state" if config.aws.s3_prefix else "digest_state"
 
         Tags.of(self).add("Project", project_name)
         Tags.of(self).add("Stage", stage)
@@ -101,49 +100,12 @@ class OmniSummaryApplicationStack(Stack):
             targets=[targets.LambdaFunction(threads_refresh_lambda)],
         )
 
-        # Answers readers' comments on the account's recent posts. One run handles at most
-        # pipeline.comment_reply_max_per_run comments, one model call and one post each.
-        comment_reply_lambda = lambda_.DockerImageFunction(
-            self,
-            "CommentReplyLambda",
-            function_name=f"{project_name}-{stage}-comment-replies",
-            code=lambda_.DockerImageCode.from_ecr(
-                foundation.ecr_repo,
-                tag_or_digest=digest_tag_or_digest,
-                cmd=["entrypoints.comment_reply_handler.handler"],
-            ),
-            # Up to comment_reply_max_per_run comments, each a model call plus a publish whose retry
-            # ladder alone can take 30s.
-            timeout=Duration.minutes(10),
-            memory_size=512,
-            role=foundation.comment_reply_role,
-            # One run at a time: two runs reading the same conversation would both answer a comment.
-            reserved_concurrent_executions=1,
-            # A transiently failed comment is retried by the next scheduled runs (see CommentReplyLedger).
-            retry_attempts=0,
-            log_group=self._log_group("CommentReplyLambdaLogGroup", f"{project_name}-{stage}-comment-replies"),
-            environment={
-                "PROJECT_NAME": project_name,
-                "STAGE": stage,
-                "STATE_BUCKET": foundation.state_bucket.bucket_name,
-                "S3_PREFIX": state_prefix,
-            },
-        )
-        events.Rule(
-            self,
-            "CommentReplyRule",
-            rule_name=f"{project_name}-{stage}-comment-replies",
-            schedule=events.Schedule.rate(Duration.minutes(config.aws.comment_reply_interval_minutes)),
-            targets=[targets.LambdaFunction(comment_reply_lambda)],
-        )
-
         # Alarm on ALL Lambdas. Created here so every Lambda already exists.
         self._add_alarms(
             {
                 "Digest": digest_lambda,
                 "Visual": visual_lambda,
                 "ThreadsRefresh": threads_refresh_lambda,
-                "CommentReply": comment_reply_lambda,
                 **{
                     f"{edition_config.edition.capitalize()}{kind}": fn
                     for edition_config, pair in zip(editions, edition_lambdas, strict=True)
@@ -259,7 +221,7 @@ class OmniSummaryApplicationStack(Stack):
         events.Rule(
             self,
             f"{ids}DailyDigestRule" if daily else f"{ids}DigestRule",
-            rule_name=f"{names}-daily-digest" if daily else f"{names}-digest-{weekday.lower().replace(',', '-')}",
+            rule_name=f"{names}-daily-digest" if daily else f"{names}-digest-{weekday.lower()}",
             schedule=events.Schedule.cron(
                 hour=config.aws.digest_cron_hour,
                 minute=config.aws.digest_cron_minute,
@@ -307,9 +269,11 @@ class OmniSummaryApplicationStack(Stack):
                 )
                 duration.add_alarm_action(alarm_action)
 
-        # Catches an empty digest AND a skipped run: the EMF metric lands once a run, so a window as long as the
-        # gap between runs (24h days, all breaching, missing-data=BREACHING) fires on both, and a weekly
-        # edition's six quiet days stay green. CloudWatch caps period * evaluations at 7 days.
+        # A daily edition: the EMF metric lands once a run, so a 24h window with missing-data=BREACHING catches both
+        # an empty digest and a skipped run. A weekly edition: missing data is NOT breaching (its six quiet days,
+        # and the days before its first run, are not failures; a breaching window sat in ALARM from the deploy on
+        # 2026-12-13 until the first datapoint), and any 0 among its days alarms (datapoints_to_alarm=1). A skipped
+        # weekly run then shows only through the Lambda error alarms. CloudWatch caps period * evaluations at 7 days.
         # One per edition, each on its own dimension map, so one edition's run cannot keep another's green.
         for edition, days in (editions or {"": 1}).items():
             empty_digest = cloudwatch.Metric(
@@ -324,8 +288,10 @@ class OmniSummaryApplicationStack(Stack):
                 threshold=1,
                 comparison_operator=cloudwatch.ComparisonOperator.LESS_THAN_THRESHOLD,
                 evaluation_periods=days,
-                datapoints_to_alarm=days if days > 1 else None,
-                treat_missing_data=cloudwatch.TreatMissingData.BREACHING,
+                datapoints_to_alarm=1 if days > 1 else None,
+                treat_missing_data=(
+                    cloudwatch.TreatMissingData.NOT_BREACHING if days > 1 else cloudwatch.TreatMissingData.BREACHING
+                ),
             )
             empty_digest.add_alarm_action(alarm_action)
 

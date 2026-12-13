@@ -246,32 +246,31 @@ class AvailabilityMatch(BaseModel):
     bedrock_model_ids: list[str] = Field(default_factory=list)
     docs_query: str = ""
     docs_product: str = ""
+    docs_feature: str = ""
+    # The announcement's own region claim, read by the matcher from its text: the catalog name of the parent whose
+    # every Region the announcement says it ships in ("available in all Regions where Amazon SES is offered"), or
+    # empty when it names specific Regions or none.
+    all_regions_of: str = Field(
+        default="",
+        description=(
+            "Catalog name of the parent service when the announcement says the feature is available in ALL Regions "
+            "where that parent is offered; empty when it lists specific Regions or says nothing about Regions."
+        ),
+    )
+    # The other blanket claim: "available in all commercial AWS Regions" (or "all AWS Regions") with no list.
+    all_commercial_regions: bool = Field(
+        default=False,
+        description=(
+            "True when the announcement says the feature is available in all commercial AWS Regions (or all AWS "
+            "Regions) without listing them; false when it lists specific Regions or says nothing about Regions."
+        ),
+    )
 
 
 class AvailabilityMatches(BaseModel):
     """The availability matcher's answer, as Bedrock constrained output."""
 
     matches: list[AvailabilityMatch] = Field(default_factory=list)
-
-
-class CommentReply(BaseModel):
-    reply: bool = Field(description="False to leave the comment unanswered.")
-    text: str = Field(default="", description="The reply to post, when `reply` is true.")
-
-
-class ThreadsComment(BaseModel):
-    """A post or reply in one of the account's conversations, as the comment responder reads it."""
-
-    id: str
-    text: str = ""
-    username: str = ""
-    created_at: datetime | None = None
-    # The post this one answers; "" for a top-level post.
-    parent_id: str = ""
-    # Written by the account itself.
-    own: bool = False
-    # Still shown to readers (not hidden or covered by moderation).
-    visible: bool = True
 
 
 class ImageAsset(BaseModel):
@@ -310,6 +309,9 @@ class ThreadsDelivery(NamedTuple):
     # operator's alert names them, because only they can delete one or reply the story by hand.
     root_id: str = ""
     detached: tuple[str, ...] = ()
+    # Meta's error for a post set that failed ("code 190, subcode 463, OAuthException"): an expired or revoked
+    # token reads the same as any failure otherwise, and its replay fails the same way every time.
+    error: str = ""
 
     @property
     def published(self) -> bool:

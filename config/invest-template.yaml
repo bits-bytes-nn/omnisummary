@@ -225,6 +225,9 @@ pipeline:
   # orders; the same wording lost 9:13 for AI, which keeps the code defaults).
   digest_audience_description: "Korean retail investors who know stock prices, interest rates and exchange rates, but not terms like bp, PER or the dot plot"
   digest_body_guidance: ": the context they need (who this is, what problem it is about), what happened, carried by the two or three figures that matter said in words they could repeat, and why it matters."
+  # A forecast or a claim drawn as someone saying it (2026-12-13 blind eval on images, 15:7 against a 7:15
+  # re-render control; the AI edition did not clear its control and keeps the code default).
+  visual_claim_guidance: ", and a forecast or a claim is drawn as someone saying it, not as the event"
   visual_audience_description: "a daily Korean investing digest read by individual investors, beginners and experienced alike"
   # The editor reads its five as one set (measured 3-0 on the stored investing days), and a named reader of
   # the market comes before the event report (2026-11-06: 7-5 blind in both orders on 6 days, with an
@@ -282,12 +285,6 @@ pipeline:
   # --- Delivery (values below are the code defaults) ---
   # Threads is posted by the DAILY VISUAL Lambda (the image and the text ship as one post set).
   enable_threads_post: false
-  # Answer readers' comments on the last comment_reply_lookback_days of posts (the comment-reply
-  # Lambda, every aws.comment_reply_interval_minutes). The model may decline a comment.
-  enable_comment_replies: false
-  comment_reply_lookback_days: 7
-  comment_reply_max_per_run: 10
-  comment_reply_max_per_commenter: 3
 
   # --- Daily visual (values below are the code defaults) ---
   # orientation -> gpt-image size; a panel grid is `portrait` and `tall` is a stacked vertical strip
@@ -356,6 +353,7 @@ models:
     ranking: "anthropic.claude-sonnet-5-5"
   # registry:
   #   anthropic.claude-new-model:
+  #     provider: "anthropic"
   #     max_output_tokens: 64000
   #     supports_forced_tool_choice: false
   #     effort: "high"
@@ -375,5 +373,3 @@ aws:
   stage: "dev"
   state_bucket_name: ""    # MUST equal config.yaml's: the stack is built from that one (deploy.py refuses a mismatch)
   s3_prefix: "invest"            # its own prefix UNDER config.yaml's s3_prefix (deploy.py checks)
-  # How often the comment-reply Lambda looks for new comments.
-  comment_reply_interval_minutes: 60

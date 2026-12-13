@@ -33,6 +33,7 @@ def _config() -> MagicMock:
     config = MagicMock()
     config.aws.timezone = "Asia/Seoul"
     config.aws.bedrock_region = "us-west-2"
+    config.pipeline.ranking_alert_min_coverage = 0.8
     return config
 
 
@@ -70,7 +71,8 @@ class TestRun:
                 with patch("entrypoints.digest_handler._maybe_alert") as alert:
                     with patch("entrypoints.digest_handler.bootstrap.digest_run", new=AsyncMock()) as pipeline:
                         await digest_handler._run()
-        alert.assert_called_once_with(health, config.collectors.alert_on_empty)
+        alert.assert_called_once()
+        assert alert.call_args.args[:2] == (health, config.collectors.alert_on_empty)
         pipeline.assert_not_called()
 
     async def test_full_flow_persists_the_stories_and_triggers_the_visual_for_that_date(self):

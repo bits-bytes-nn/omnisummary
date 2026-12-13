@@ -45,6 +45,11 @@ def _stated_offset(published: str) -> bool:
         return True
 
 
+def feed_text(html: str) -> str:
+    """A feed field's readable text: markup stripped, the length a reader (and every threshold) sees."""
+    return BeautifulSoup(html, "html.parser").get_text(" ", strip=True) if "<" in html else html
+
+
 def feed_entry_content(entry) -> str:
     """The entry's first non-empty full-content value, or ""."""
     return next((c.get("value") for c in entry.get("content") or [] if (c.get("value") or "").strip()), "")
@@ -707,9 +712,7 @@ def parse_feed_entries(
             link = entry.get("link", "")
 
             # An empty <content> element (CoinDesk, The Block) must not hide the summary.
-            text = feed_entry_content(entry) or entry.get("summary") or ""
-            if "<" in text:
-                text = BeautifulSoup(text, "html.parser").get_text(" ", strip=True)
+            text = feed_text(feed_entry_content(entry) or entry.get("summary") or "")
 
             item_id = item_id_of(entry, link) if item_id_of else (entry.get("id", "") or generate_item_id(link))
 

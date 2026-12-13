@@ -6,7 +6,7 @@ edition sets its own; edition knobs (domain, audience, voice, rubric) stay in sh
 # Kept in one place so the two features can't drift apart on register, anti-
 # translationese, or the colon-enumeration ban. Composed into digest_language_rules and the
 # research agent's <language> block.
-KOREAN_PROSE_RULES: str = (
+_KOREAN_PROSE_RULES: str = (
     "- Write it in Korean first, not English thought put into Korean words. A Korean sentence has a "
     "concrete subject that does something: the company, the person, the model, with a verb. "
     "Machine-written Korean instead makes abstract nouns the actors ('관심이 성능에서 청구서로 옮겨 간다', "
@@ -23,10 +23,10 @@ KOREAN_PROSE_RULES: str = (
     "A comma is fine INSIDE one sentence. "
     "Keep colons out of mid-prose entirely."
 )
-# The columnist register of the digest and the research report. Kept out of KOREAN_PROSE_RULES
-# because a comment reply talks TO a person, where the '~다' column voice reads as a lecture.
+# The columnist register of the digest and the research report, on top of the prose rules.
 KOREAN_STYLE_RULES: str = (
-    KOREAN_PROSE_RULES + "\n- Use the plain declarative '~다' columnist register consistently (e.g. '~했다', '~이다'); "
+    _KOREAN_PROSE_RULES
+    + "\n- Use the plain declarative '~다' columnist register consistently (e.g. '~했다', '~이다'); "
     "NEVER the honorific '~입니다/~습니다'. Do not mix the two registers."
 )
 

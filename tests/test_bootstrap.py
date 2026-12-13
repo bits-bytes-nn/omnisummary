@@ -28,8 +28,8 @@ class TestDailyVisualWiring:
 class TestLanguageModels:
     def test_bedrock_runs_in_the_bedrock_region_on_the_profile_only_where_it_resolves(self):
         config = Config()
-        with patch.object(bootstrap, "available_boto_profile", return_value=None) as profile:
-            with patch.object(bootstrap.boto3, "Session") as session:
+        with patch("adapters.aws.available_boto_profile", return_value=None) as profile:
+            with patch("adapters.aws.boto3.Session") as session:
                 with patch.object(bootstrap, "BedrockLanguageModelFactory") as factory:
                     bootstrap.language_models(config)
         profile.assert_called_once_with(config.aws.profile)
@@ -131,3 +131,15 @@ class TestSiblingMemoryWiring:
         config.pipeline.sibling_editions = ["", "invest"]
         with patch.object(bootstrap, "create_memory_store", side_effect=lambda config, base, *, edition: edition):
             assert bootstrap.sibling_memory_stores(config) == ["", "invest"]
+
+
+def test_a_configured_profile_missing_here_falls_back_to_ambient_credentials():
+    # `profile_name=config.aws.profile or None` raised ProfileNotFound in scripts on a host without the profile.
+    from unittest.mock import patch
+
+    from adapters import aws
+    from shared.config import AWSConfig
+
+    with patch("adapters.aws.available_boto_profile", return_value=None), patch("adapters.aws.boto3.Session") as s:
+        aws.session(AWSConfig(profile="research", region="ap-northeast-2"), "us-west-2")
+    s.assert_called_once_with(profile_name=None, region_name="us-west-2")

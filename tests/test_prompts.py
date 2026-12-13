@@ -32,7 +32,8 @@ _INPUTS = {
         "recent_leads": "r",
         "recent_titles": "t",
         "prose_budget_rule": " title, body and implication together must stay under 380 characters.",
-        "lead_budget": 470,
+        "implication_guidance": PipelineConfig().digest_implication_guidance,
+        "lead_guidance": PipelineConfig().digest_lead_guidance.replace("{lead_budget}", "470"),
         "criteria": "1. c",
         "selection_guidance": "",
     },
@@ -44,6 +45,7 @@ _INPUTS = {
         "recent_comics": "c",
         "on_image_language": "ko",
         "domain_rules": "",
+        "claim_guidance": "",
     },
 }
 
@@ -110,14 +112,14 @@ class TestRankingCostShape:
         assert rendered.index('"score"') < rendered.index('"reasoning"')
 
 
-def test_the_default_body_guidance_renders_the_digest_prompt_byte_identical():
-    """digest_body_guidance became an edition knob (2026-12-13); its default must leave the AI edition's prompt
-    exactly as it was (sha256 of the render on main fec7974)."""
+def test_the_default_digest_prompt_is_the_measured_friendly_arm():
+    """The code defaults render the friendly-voice arm measured 2026-12-13 (e1213d-cand2: AI 16:6, investing
+    12:10; docs/decisions.md). A prompt change must change this pin on purpose, after a blind eval."""
     import hashlib
 
     rendered = _render(DigestPrompt)
     assert hashlib.sha256(rendered.encode()).hexdigest() == (
-        "a863d199880a0305666d5d09f526b7dfce629f508c06cf9c1bc5fb2ce6f660c6"
+        "fbb4fec2ae6829e241afa1bbe8c099471e06cd2449adb3e40211026a885fb323"
     )
     assert "to a smart friend outside the field, using the room its PROSE BUDGET leaves: the context" in rendered
 
@@ -138,3 +140,34 @@ def test_the_investing_body_guidance_is_the_measured_arm():
         for m in DigestPrompt.get_prompt().format_messages(**{**_INPUTS[DigestPrompt], "body_guidance": guidance})
     )
     assert "outside the field: the context they need" in rendered and "PROSE BUDGET leaves" not in rendered
+
+
+def test_the_default_comic_editor_prompt_is_the_measured_parody_arm():
+    """The comic editor renders the humor-through-parody arm measured 2026-12-13 (e1213c-c3: investing 17:5 against
+    an 8:14 control, AI 12:10; docs/decisions.md). A prompt change must change this pin on purpose."""
+    import hashlib
+
+    rendered = _render(VisualEditorPrompt)
+    assert hashlib.sha256(rendered.encode()).hexdigest() == (
+        "82564109852edef6c46cef3b304f00e376d89411d542dc17706205caf2685a0a"
+    )
+
+
+def test_the_investing_claim_guidance_is_the_measured_arm():
+    from pathlib import Path
+
+    from shared import Config
+
+    template = Path(__file__).resolve().parent.parent / "config" / "invest-template.yaml"
+    guidance = Config.from_yaml(str(template)).pipeline.visual_claim_guidance
+    assert guidance == ", and a forecast or a claim is drawn as someone saying it, not as the event"
+    rendered = "\n".join(
+        m.content
+        for m in VisualEditorPrompt.get_prompt().format_messages(
+            **{**_INPUTS[VisualEditorPrompt], "claim_guidance": guidance}
+        )
+    )
+    assert (
+        "as it would in real life, and a forecast or a claim is drawn as someone saying it, not as the event."
+        in rendered
+    )

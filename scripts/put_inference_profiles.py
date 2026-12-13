@@ -23,13 +23,13 @@ import sys
 from collections.abc import Callable
 from pathlib import Path
 
-import boto3
-
 sys.path.insert(0, str(Path(__file__).parent.parent))
 CONFIG_PATH = Path(__file__).resolve().parent.parent / "config" / "config.yaml"
 
+from adapters.aws import session as aws_session  # noqa: E402
 from adapters.bedrock import BedrockCrossRegionModelHelper  # noqa: E402
 from shared import Config  # noqa: E402
+from shared.config import local_editions  # noqa: E402
 from shared.models import ModelStage  # noqa: E402
 
 
@@ -50,9 +50,7 @@ def _configured_models(configs: list[Config]) -> dict[str, str]:
 def _edition_configs(config_dir: Path) -> list[Config]:
     """The AI config plus every edition with its own `config/<edition>.yaml` (the editions share one AWS
     stage, so one profile per model covers them all)."""
-    editions = sorted(
-        path.stem for path in config_dir.glob("*.yaml") if path.stem != "config" and not path.stem.endswith("-template")
-    )
+    editions = local_editions(config_dir)
     return [Config.load(""), *(Config.load(edition) for edition in editions)]
 
 
@@ -77,7 +75,7 @@ def main() -> int:
         raise SystemExit(f"{CONFIG_PATH} is missing: the profiles would be named after the template's project/stage")
     config = Config.load()
     region = config.aws.bedrock_region
-    session = boto3.Session(region_name=region, profile_name=config.aws.profile or None)
+    session = aws_session(config.aws, region)
     client = session.client("bedrock", region_name=region)
 
     existing: dict[str, str] = {}

@@ -8,6 +8,7 @@ import pytest
 
 import research_cli
 from application.research import ResearchPorts, current_delivery_context
+from entrypoints import research_contract, research_run
 from shared.config import Config
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
@@ -65,11 +66,11 @@ def _run(
         return call
 
     with (
-        patch.object(research_cli, "create_research_agent", side_effect=fake_create) as create,
-        patch.object(research_cli, "resolve_secret", return_value=tavily_key),
-        patch.object(research_cli.bootstrap, "research_ports", return_value=ResearchPorts()),
+        patch.object(research_run, "create_research_agent", side_effect=fake_create) as create,
+        patch.object(research_run, "resolve_secret", return_value=tavily_key),
+        patch.object(research_run.bootstrap, "research_ports", return_value=ResearchPorts()),
     ):
-        result, code = research_cli.run(argv)
+        result, code = research_run.run(argv)
     captured["create"] = create
     return result, code, captured
 
@@ -78,13 +79,13 @@ class TestInputAndPublishing:
     @pytest.mark.parametrize("argv", [["주제", "--publish", "slack"], ["-h"], []])
     def test_invalid_arguments_are_a_whole_rejected_json_result(self, argv):
         # argparse used to print usage (or help, to stdout) and exit with no JSON at all.
-        result, code = research_cli.run(argv)
-        assert code == research_cli.EXIT_REJECTED and result["status"] == "rejected"
+        result, code = research_run.run(argv)
+        assert code == research_contract.EXIT_REJECTED and result["status"] == "rejected"
         assert {"warnings", "threads", "markdown_path"} <= result.keys()
 
     def test_an_empty_topic_is_rejected_without_running_the_agent(self, tmp_path):
         result, code, cap = _run(["   ", "--output-dir", str(tmp_path)])
-        assert code == research_cli.EXIT_REJECTED
+        assert code == research_contract.EXIT_REJECTED
         assert result["status"] == "rejected"
         cap["create"].assert_not_called()
 
@@ -105,7 +106,7 @@ class TestInputAndPublishing:
 class TestResult:
     def test_a_submitted_report_is_saved_and_described(self, tmp_path):
         result, code, _ = _run(["주제", "--output-dir", str(tmp_path)])
-        assert code == research_cli.EXIT_OK
+        assert code == research_contract.EXIT_OK
         assert result["status"] == "succeeded"
         assert result["title"] == "제목"
         assert Path(result["markdown_path"]).read_text(encoding="utf-8") == result["markdown"]
@@ -123,7 +124,7 @@ class TestResult:
             final="# 답\n\n근거 https://real.example/a 와 https://invented.example/x",
         )
         # The citation guard never saw it, so an invented URL fails the run; the text is still returned.
-        assert code == research_cli.EXIT_FAILED
+        assert code == research_contract.EXIT_FAILED
         assert result["markdown"].startswith("# 답")
         assert any("unchecked" in w for w in result["warnings"])
         assert "https://invented.example/x" in result["error"]
@@ -133,17 +134,28 @@ class TestResult:
         result, code, _ = _run(
             ["주제", "--output-dir", str(tmp_path)], submit=None, final="# 답\n\n근거 https://real.example/a"
         )
-        assert code == research_cli.EXIT_OK
+        assert code == research_contract.EXIT_OK
         assert any("unchecked" in w for w in result["warnings"])
 
     def test_a_budget_stop_is_a_warning(self, tmp_path):
         result, code, _ = _run(["주제", "--output-dir", str(tmp_path)], stop="limit_turns")
-        assert code == research_cli.EXIT_OK
+        assert code == research_contract.EXIT_OK
         assert any("budget cap" in w for w in result["warnings"])
+
+    def test_a_deadline_stop_after_the_report_is_a_warning(self, tmp_path):
+        result, code, captured = _run(["주제", "--output-dir", str(tmp_path)], stop="cancelled")
+        assert code == research_contract.EXIT_OK
+        assert any("deadline" in w for w in result["warnings"])
+        assert captured["kwargs"]["cancel_signal"] is not None
+
+    def test_a_deadline_stop_before_the_report_fails(self, tmp_path):
+        result, code, _ = _run(["주제", "--output-dir", str(tmp_path)], submit=None, stop="cancelled")
+        assert code == research_contract.EXIT_FAILED
+        assert "deadline before submitting a report" in result["error"]
 
     def test_an_agent_error_fails_with_the_error(self, tmp_path):
         result, code, _ = _run(["주제", "--output-dir", str(tmp_path)], raises=RuntimeError("bedrock down"))
-        assert code == research_cli.EXIT_FAILED
+        assert code == research_contract.EXIT_FAILED
         assert result["status"] == "failed"
         assert "bedrock down" in result["error"]
 
@@ -153,7 +165,7 @@ class TestResult:
             ["주제", "--publish", "threads", "--output-dir", str(tmp_path)],
             raises_after_submit=RuntimeError("throttled"),
         )
-        assert code == research_cli.EXIT_FAILED
+        assert code == research_contract.EXIT_FAILED
         assert "throttled" in result["error"]
         assert result["threads"]["published"] is True
         assert Path(result["markdown_path"]).exists()
@@ -162,24 +174,24 @@ class TestResult:
         result, code, _ = _run(
             ["주제", "--output-dir", str(tmp_path)], submit=None, final="이제 검색하겠습니다", stop="limit_turns"
         )
-        assert code == research_cli.EXIT_FAILED
+        assert code == research_contract.EXIT_FAILED
         assert "budget cap" in result["error"]
         assert result["markdown"] == "이제 검색하겠습니다"
 
     def test_a_missing_tavily_key_fails_before_the_agent_runs(self, tmp_path):
         result, code, captured = _run(["주제", "--output-dir", str(tmp_path)], tavily_key="")
-        assert code == research_cli.EXIT_FAILED
+        assert code == research_contract.EXIT_FAILED
         assert "TAVILY_API_KEY" in result["error"]
         assert not captured["create"].called
 
     def test_no_report_at_all_fails(self, tmp_path):
         result, code, _ = _run(["주제", "--output-dir", str(tmp_path)], submit=None, final="   ")
-        assert code == research_cli.EXIT_FAILED
+        assert code == research_contract.EXIT_FAILED
         assert result["markdown_path"] is None
 
     def test_a_requested_publish_that_did_not_land_fails_but_keeps_the_report(self, tmp_path):
         result, code, _ = _run(["주제", "--publish", "threads", "--output-dir", str(tmp_path)])
-        assert code == research_cli.EXIT_FAILED
+        assert code == research_contract.EXIT_FAILED
         assert result["threads"]["published"] is False
         assert Path(result["markdown_path"]).exists()
 
@@ -204,7 +216,7 @@ class TestEveryInvocationIsBudgeted:
     def test_every_agent_invocation_carries_limits(self):
         # Source-level (over the AST, so a docstring mentioning a bare call doesn't count): an
         # unbounded invocation is not an error the SDK reports, it just runs until it converges.
-        tree = ast.parse((REPO_ROOT / "research_cli.py").read_text(encoding="utf-8"))
+        tree = ast.parse((REPO_ROOT / "entrypoints" / "research_run.py").read_text(encoding="utf-8"))
         calls = [
             node
             for node in ast.walk(tree)
@@ -223,20 +235,20 @@ def test_the_run_reaches_out_only_through_the_ports_the_bootstrap_built(tmp_path
         seen.append(current_delivery_context().ports)
         return _Result("done")
 
-    with patch.object(research_cli.bootstrap, "research_ports", return_value=ports):
-        with patch.object(research_cli, "resolve_secret", return_value="key"):
-            with patch.object(research_cli, "create_research_agent") as create:
+    with patch.object(research_run.bootstrap, "research_ports", return_value=ports):
+        with patch.object(research_run, "resolve_secret", return_value="key"):
+            with patch.object(research_run, "create_research_agent") as create:
                 create.return_value.side_effect = agent
-                research_cli.run(["주제", "--output-dir", str(tmp_path)])
+                research_run.run(["주제", "--output-dir", str(tmp_path)])
     assert seen == [ports]
 
 
 def test_ports_that_cannot_be_built_still_answer_with_json(tmp_path):
     # A shell AWS_PROFILE naming a missing profile made the session raise before any JSON was printed.
-    with patch.object(research_cli.bootstrap, "research_ports", side_effect=RuntimeError("ProfileNotFound")):
-        with patch.object(research_cli, "resolve_secret", return_value="key"):
-            result, code = research_cli.run(["주제", "--output-dir", str(tmp_path)])
-    assert code == research_cli.EXIT_FAILED and "ProfileNotFound" in result["error"]
+    with patch.object(research_run.bootstrap, "research_ports", side_effect=RuntimeError("ProfileNotFound")):
+        with patch.object(research_run, "resolve_secret", return_value="key"):
+            result, code = research_run.run(["주제", "--output-dir", str(tmp_path)])
+    assert code == research_contract.EXIT_FAILED and "ProfileNotFound" in result["error"]
 
 
 def test_the_run_carries_the_config_the_cli_loaded(tmp_path):
@@ -260,12 +272,12 @@ def test_a_threads_preview_returns_the_thread_and_posts_nothing(tmp_path):
         asyncio.run(research.deliver_report("소제목\n\n본문이다.\nhttps://real.example/a", "threads"))
         return _Result("done")
 
-    with patch.object(research_cli.bootstrap, "research_ports", return_value=ResearchPorts()):
-        with patch.object(research_cli, "resolve_secret", return_value="key"):
-            with patch.object(research_cli, "create_research_agent") as create:
+    with patch.object(research_run.bootstrap, "research_ports", return_value=ResearchPorts()):
+        with patch.object(research_run, "resolve_secret", return_value="key"):
+            with patch.object(research_run, "create_research_agent") as create:
                 create.return_value.side_effect = agent
-                result, code = research_cli.run(["주제", "--publish", "threads-preview", "--output-dir", str(tmp_path)])
+                result, code = research_run.run(["주제", "--publish", "threads-preview", "--output-dir", str(tmp_path)])
     assert isinstance(seen["threads"], ThreadsPreview)  # the run never held a real publisher
-    assert code == research_cli.EXIT_OK
+    assert code == research_contract.EXIT_OK
     assert result["threads"]["preview"] is True
     assert result["threads"]["posts"] == ["소제목\n\n본문이다.\nhttps://real.example/a"]

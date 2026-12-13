@@ -16,8 +16,7 @@
 | 19:0x | 만화를 그리고 Threads에 첫 글과 답글 5개를 올린다 | visual Lambda |
 | 06:30 | 투자판의 X와 YouTube 자막을 모아 S3(`omnisummary/invest/`)에 올린다 | 로컬 cron(`OMNISUMMARY_EDITION=invest scripts/sync_all_to_s3.sh`) |
 | 07:00 | 투자판: 수집, 랭킹, 다이제스트 작성, 스냅샷 저장, 만화와 게시 | invest-digest, invest-visual Lambda |
-| 금 13:00 | 주간 AWS AI/ML판: 지난 한 주의 AWS What's New 수집, 랭킹, 공식 문서로 서울 리전·한국어 지원 확인, 글만 게시 | aws-digest, aws-visual Lambda |
-| 매시간 | 최근 일주일 게시물의 새 댓글에 답한다(켜 두었을 때) | comment-replies Lambda |
+| 금 13:00 | 주간 AWS AI/ML판: 지난 한 주의 AWS What's New 수집, 랭킹, 공식 문서로 서울 리전·한국어 지원 확인, "☁️ AWS AI/ML 새소식" 제목의 뉴스 글만 게시(최대 5건) | aws-digest, aws-visual Lambda |
 | 매주 | Threads 토큰을 갱신해 SSM에 쓴다 | threads-refresh Lambda |
 
 정상인 날에는 알림이 오지 않는다. 확인하고 싶으면 그날 게시물을 읽는다. 로컬에서 `main.py`를 돌렸다면 종료 코드를
@@ -48,7 +47,7 @@ aws logs filter-log-events --profile research --region ap-northeast-2 --log-grou
 주간 AWS AI/ML판(`config/aws.yaml`, `OMNISUMMARY_EDITION=aws`)은 금요일 13:00 KST에 지난 금요일 실행 뒤의 AWS What's New 공지를
 `collectors.aws_whats_new.include_tags`의 태그로 걸러 읽는다. 에디터가 쓰기 전에 후보마다 AWS Knowledge MCP 서버의 리전별 제공
 현황, 서울 리전 Bedrock 모델 목록, 한국어 지원 문서 조각을 붙이고(`pipeline.availability`), 에디터가 본문에 서울 리전과 한국어 문장을 그
-사실로 쓴다. 조회가 실패하면 그 사실이 '이번 실행에서 읽지 못했다'로 적히고 Source Health 알림에 `availability` 소스가 DEGRADED로 온다(전부 실패하면 발표문만으로 쓴다). 운영 설정을 새 코드에 맞출 때 예전 모델 키(`ranking_model` 등)가 남아 있으면 config 로드가 `models:`로 옮기라는 오류로 멈춘다. 만화는
+사실로 쓴다. 조회가 실패하면 그 사실이 '이번 실행에서 읽지 못했다'로 적히고 Source Health 알림에 `availability` 소스가 DEGRADED로 온다(전부 실패하면 발표문만으로 쓴다). 예전 모델 키(`ranking_model`, `digest_model`, `trend_model`, `refine_model`, `pipeline.image_model`, `agent.model_id`)가 운영 설정에 남아 있으면 config 로드가 `Extra inputs are not permitted`로 멈춘다. 그 키는 `models:`(`default`, `stages`, `image`)로 옮긴다. 만화는
 그리지 않으므로(`pipeline.enable_comic: false`) 글만 올라가도 TEXT-ONLY 알림이 오지 않는다. 빈 다이제스트 알람은 7일 동안 게시가
 없을 때 울린다. 확인은 투자판과 같다(`OMNISUMMARY_EDITION=aws uv run python recall_cli.py digest <금요일 날짜>`, 비주얼 Lambda
 `omnisummary-dev-aws-visual`의 게시 줄). 태그 이름은 What's New 페이지의 JSON(`aws.amazon.com/api/dirs/items/search`)에서
@@ -58,8 +57,8 @@ aws logs filter-log-events --profile research --region ap-northeast-2 --log-grou
 
 알림 메일 제목에는 프로젝트, 스테이지, 이벤트, 상태가 들어가고, 본문 끝의 correlation id로 그 실행의 로그를 찾을 수 있다.
 로그 그룹은 알림마다 다르다: Source Health, Ranking Health, Grounding은 다이제스트 Lambda(`omnisummary-dev-digest`,
-투자판 `omnisummary-dev-invest-digest`), Threads Delivery는 비주얼 Lambda(`omnisummary-dev-visual`, 투자판
-`omnisummary-dev-invest-visual`)다. 아래 예의 그룹 이름을 바꿔 쓴다.
+투자판 `omnisummary-dev-invest-digest`, 주간 AWS판 `omnisummary-dev-aws-digest`), Threads Delivery는 비주얼 Lambda(`omnisummary-dev-visual`,
+`-invest-visual`, `-aws-visual`)다. 알림 제목의 `dev/invest`, `dev/aws`가 판을 알려 준다. 아래 예의 그룹 이름을 바꿔 쓴다.
 
 ```bash
 aws logs filter-log-events --profile research --region ap-northeast-2 --log-group-name /aws/lambda/omnisummary-dev-visual \
@@ -68,9 +67,15 @@ aws logs filter-log-events --profile research --region ap-northeast-2 --log-grou
 
 ### Source Health
 
+메일은 바뀐 것이 있을 때만 온다(`domain/alerting.py`). 소스가 새로 나빠졌을 때, 나쁜 상태의 종류가 바뀌었을 때, 실패한 소스의
+오류 내용이 바뀌었을 때, 회복했을 때(제목 끝이 `OK`)다. 같은 실패가 이어지는 날은 로그에만 남고, 7일에 한 번 `Source Health reminder`
+메일이 이어지는 실패를 모아 보낸다. 마지막 상태는 판마다 상태 버킷의 `alert_state.json`에 있고, 지우면 다음 실행이 지금 나쁜 소스를
+모두 새것으로 보고 한 번 메일을 보낸다. 11-14~12-13 기록에 대어 보면 Source Health 메일 52통이 10통으로 줄어든다(Reddit 404 첫날, Tavily
+한도 시작과 회복, 주간 알림).
+
 | 상태 | 뜻 | 할 일 |
 |------|----|-------|
-| `FAILED` | 소스가 아예 실패했다 | 보고서의 오류를 본다. 같은 소스가 이틀 연속 실패하면 일시적인 장애가 아니다(11-13~12-12의 50건이 모두 그랬다: Reddit RSS 404, Tavily 한도). 알림 제목에 실패한 소스 이름이 붙으니, 매일 오는 소스 말고 새 이름이 보이면 바로 본다. 원인이 바깥에 있으면 그것을 고치고, 소스가 사라졌으면 끌지 운영자가 정한다 |
+| `FAILED` | 소스가 아예 실패했다 | 보고서의 오류를 본다. 같은 소스가 이틀 연속 실패하면 일시적인 장애가 아니다. 알림 제목에 실패한 소스 이름이 붙으니, 매일 오는 소스 말고 새 이름이 보이면 바로 본다. 원인이 바깥에 있으면 그것을 고치고, 소스가 사라졌으면 끌지 운영자가 정한다 |
 | `FAILED` + `pay-as-you-go limit` | Tavily 종량제 한도에 걸려 웹 검색, RSS 본문 보강, 근거 시사점 검색이 모두 멈췄다 | Tavily 대시보드에서 한도를 올린다. 로컬 평가와 운영이 같은 키와 한도를 쓰므로(운영자 결정, 11-24), 평가를 많이 돌린 날에는 다음 실행 전에 남은 한도를 본다. OpenAI 지출 한도도 같다 |
 | `STALE` | X나 YouTube 적재 파일이 12시간보다 오래됐다(그날 18:30 동기화, 투자판은 06:30 동기화가 실패했거나 돌지 않았다). 그 동기화의 일부 실패도 상세에 함께 적힌다 | Mac이 그 시각에 깨어 있었는지(잠든 사이의 cron은 실행되지 않는다), Docker Desktop과 `rsshub` 컨테이너가 떠 있었는지, cron 로그(`logs/sync.log`)를 본다. 하루 건너뛴 것은 다음 정상 동기화가 다시 읽어 와 복구된다(이틀 연속이면 앞날은 잃는다) |
 | `DEGRADED` | 입력의 일부만 응답했다 | 보고서의 상세를 본다. X라면 쿠키 만료가 흔한 원인이다. README의 'RSSHub로 X 읽기' 절에 따라 쿠키를 새로 받아 컨테이너를 다시 만들고, 아래 'X 쿠키를 갱신한 뒤'로 확인한다 |
@@ -97,8 +102,9 @@ tail -1 digest_state/last_park_sync_rsshub.txt   # 정상 동기화로 기록된
 
 ### Ranking Health
 
-랭킹 배치 하나가 재시도까지 실패해 후보 일부가 빠진 채 다이제스트가 나갔다는 뜻이다. 게시물 자체는 정상이다. 30일 동안의
-3건은 모두 모델 응답이 스키마 밖이었던 경우였고, 할 일은 없다. 다이제스트 로그의 `returned no valid rankings (stop reason …)`가
+랭킹 배치 하나가 재시도까지 실패해 후보 일부가 빠진 채 다이제스트가 나갔다는 뜻이다. 게시물 자체는 정상이다. 메일은 채점된 후보가
+`pipeline.ranking_alert_min_coverage`(기본 80%)보다 적을 때만 오고, 그 위의 손실은 로그에만 남는다. 30일 동안의 3건(87~88%)은 모두
+모델 응답이 스키마 밖이었던 경우였고, 할 일은 없었다. 다이제스트 로그의 `returned no valid rankings (stop reason …)`가
 원인(`refusal`, `max_tokens` 등)을 남긴다. 같은 경고가 며칠 이어지거나 원인이 스로틀·권한이면 Bedrock을 본다.
 
 
@@ -128,19 +134,16 @@ tail -1 digest_state/last_park_sync_rsshub.txt   # 정상 동기화로 기록된
 
 ### CloudWatch 알람
 
+알람은 18개다. Lambda 7개(판마다 digest와 visual, 그리고 threads-refresh)마다 Errors와 Timeout 하나씩, 판마다 빈 다이제스트 알람 하나, DLQ 알람 하나다.
+
 | 알람 | 뜻 | 할 일 |
 |------|----|-------|
-| `DigestErrorsAlarm`, `VisualErrorsAlarm`, `InvestDigestErrorsAlarm`, `InvestVisualErrorsAlarm`, `CommentReplyErrorsAlarm`, `ThreadsRefreshErrorsAlarm` | 그 Lambda가 예외로 끝났다 | 로그 그룹 `/aws/lambda/omnisummary-dev-digest`, `-visual`, `-invest-digest`, `-invest-visual`, `-comment-replies`, `-threads-refresh`를 본다 |
+| `DigestErrorsAlarm`, `VisualErrorsAlarm`, `InvestDigestErrorsAlarm`, `InvestVisualErrorsAlarm`, `AwsDigestErrorsAlarm`, `AwsVisualErrorsAlarm`, `ThreadsRefreshErrorsAlarm` | 그 Lambda가 예외로 끝났다 | 로그 그룹 `/aws/lambda/omnisummary-dev-digest`, `-visual`, `-invest-digest`, `-invest-visual`, `-aws-digest`, `-aws-visual`, `-threads-refresh`를 본다 |
 | 같은 이름의 `…TimeoutAlarm` | 실행 시간이 타임아웃의 90%에 닿았다 | 어느 단계가 느렸는지 로그를 본다 |
-| `EmptyDigestAlarm` / `InvestEmptyDigestAlarm` | 하루 동안 게시할 기사가 0건이었거나 다이제스트가 돌지 않았다 | 해당 판의 digest Lambda 로그(`omnisummary-dev-digest` / `omnisummary-dev-invest-digest`)를 본다 |
+| `EmptyDigestAlarm` / `InvestEmptyDigestAlarm` | 하루 동안 게시할 기사가 0건이었거나 다이제스트가 돌지 않았다 | 해당 판의 digest Lambda 로그를 본다 |
+| `AwsEmptyDigestAlarm` | 지난 7일 중 실행이 게시할 기사 0건으로 끝난 날이 있다 | `omnisummary-dev-aws-digest` 로그를 본다. 주간 판은 데이터가 없는 날을 위반으로 세지 않으므로, 쉬는 6일과 첫 실행 전에는 울리지 않는다. 그 대신 실행 자체가 빠진 주는 이 알람이 아니라 Lambda 오류 알람과 로그로만 보인다 |
 | `AsyncDLQAlarm` | 실패한 digest·visual 실행이 DLQ에 쌓였다 | 아래 "그날을 다시 올리기"를 따른다 |
 
-댓글 답글은 `config/config.yaml`의 `pipeline.enable_comment_replies`로 켜고 끈다(Lambda는 두 판의 댓글을 함께 답하고 이 파일만 읽는다). 꺼 두면 Lambda는 매시간 돌지만 바로 끝난다. 오래 꺼 둔 뒤 다시 켜면 최근 `comment_reply_lookback_days`(기본 7일)의 답하지 않은 댓글에 오래된 것부터 시간당 `comment_reply_max_per_run`개씩 답한다. 밀린 댓글에 답하지 않으려면 `comment_reply_lookback_days: 1`로 켜고 7일이 지난 뒤 되돌린다. 일찍 되돌리면 그동안 건너뛴 댓글에 그때 답한다. 켜기 전에 `scripts/sample_comment_replies.py`로 답할 댓글을 미리 본다. 설정은 이미지에 들어가므로 바꿀 때마다
-`scripts/release.sh`로 배포해야 반영된다. 그래서 `lookback_days: 1`로 켰다가 되돌리면 배포가 두 번이다.
-
-댓글 답글이 실패하면 `CommentReplyErrorsAlarm`이 울린다. 일시적일 수 있는 게시 실패와 검증·파싱 실패는 세 번까지만 다시
-시도하고, 게시 요청이 오류로 끝나 실제로 올라갔는지 알 수 없는 답글(게시 단계 5xx나 타임아웃)은 다시 시도하지 않는다.
-스로틀이나 Bedrock 장애처럼 모든 댓글이 함께 실패하는 경우는 횟수를 세지 않으므로, 장애가 이어지는 동안은 알람도 매시간 울린다.
 
 ## 그날을 다시 올리기
 
@@ -178,7 +181,7 @@ aws logs filter-log-events --profile research --region ap-northeast-2 --log-grou
 
 DLQ에 쌓인 메시지는 다시 올리고 위 확인을 마친 뒤에만 지운다. digest Lambda 메시지를 다시 넣으면 그 메시지가 실행됐던 날짜의 다이제스트를 다시 만든다(이벤트의 `time`을 읽는다). 그날 비주얼 Lambda가 아직 게시 중이면 새로 만든 스냅샷이 그날의 기록을 덮어써서, 게시된 글과 회상·재게시 기준이 달라진다. 저장된 다이제스트가 있고 게시만 실패했다면 digest 메시지를 다시 넣지 말고 비주얼 Lambda에 `{"digest_date": "YYYY-MM-DD"}`를 넘겨 저장된 것을 게시한다.
 
-DLQ는 두 판이 함께 쓴다. 큐를 통째로 비우지 말고, 메시지마다 `functionArn`과 `requestPayload`로 어느 Lambda의 어느 날짜인지
+DLQ는 세 판이 함께 쓴다. 큐를 통째로 비우지 말고, 메시지마다 `functionArn`과 `requestPayload`로 어느 Lambda의 어느 날짜인지
 확인한 뒤 다시 올리고 확인까지 마친 메시지만 수신 핸들로 지운다. 수신한 메시지는 `--visibility-timeout` 동안만 핸들이 유효하다.
 
 ```bash
@@ -198,20 +201,20 @@ digest로 돌고(`ResolvedImageUri`), `State`가 `Active`, `LastUpdateStatus`가
 실패로 끝난다.
 
 되돌리기는 보통 되돌리는 커밋을 main에 올리고 CI를 거쳐 다시 `release.sh`를 돌린다. 급하면 이전 이미지로 바로 되돌린다.
-ECR은 이미지를 30개까지(`latest` 포함) 남긴다. 태그는 다시 빌드하면 옮겨질 수 있으니 digest로 고른다.
+ECR은 이미지를 60개까지(`latest` 포함) 남긴다. 배포마다 Lambda 이미지와 리서치 Runtime 이미지(`research-<커밋>`) 두 개가 올라가므로 최근 배포 30번까지 되돌릴 수 있다. 태그는 다시 빌드하면 옮겨질 수 있으니 digest로 고른다.
 
 1. 이전 이미지의 digest를 찾는다: `aws ecr describe-images --profile <aws.profile> --region <aws.region> --repository-name <project>-<stage>-agent --query 'sort_by(imageDetails,&imagePushedAt)[].[imageTags[0],imageDigest]' --output text`
 2. 그 이미지의 커밋을 체크아웃한다(`git checkout <커밋>`). 스택과 설정이 지금 checkout에서 합성되므로, 다른 커밋에서 배포하면
-   옛 이미지 주위에 새 스택이 놓인다. `config/config.yaml`과 `config/invest.yaml`은 git 밖이라 그대로 남으니, 그 커밋의 코드에
+   옛 이미지 주위에 새 스택이 놓인다. `config/*.yaml`(AI판, 투자판, AWS판)은 git 밖이라 그대로 남으니, 그 커밋의 코드에
    없는 키, 곧 그 커밋의 `shared/config.py`에 없는 키를 잠시 빼야(예: #86이나 #87로 가면 `implication_label`, 그 이전으로 가면
    `evidence_remarks`도) 합성이 통과한다(`extra="forbid"`).
    배포 뒤 되살린다. 확인: `uv run python -c "from shared import Config; Config.load()"`(투자판은 `OMNISUMMARY_EDITION=invest`).
 3. `release.sh`의 cdk 단계와 같이 배포한다:
    `eval "$(aws configure export-credentials --profile <aws.profile> --format env)"; unset AWS_PROFILE; export AWS_REGION=<aws.region>`
-   뒤에 `DIGEST_IMAGE_REF=<digest> npx cdk deploy --all -a "uv run python scripts/deploy.py" --require-approval never`.
+   뒤에 `DIGEST_IMAGE_REF=<digest> RESEARCH_IMAGE_REF=<research- 태그 이미지의 digest> npx cdk deploy --all -a "uv run python scripts/deploy.py" --require-approval never`.
 4. main을 고칠 때까지 `release.sh`를 돌리지 않는다.
 
-옛 이미지에는 그때의 운영 설정(`config/*.yaml`, 게시 여부와 소스 목록)이 함께 들어 있다. 되돌리면 그 설정으로 돈다. 11-24
+옛 이미지에는 그때의 운영 설정(`config/*.yaml`, 게시 여부와 소스 목록)이 함께 들어 있다. 그때의 설정을 다시 보려면 그 이미지에서 꺼낸다: `docker run --rm --entrypoint cat <ECR>@<digest> config/invest.yaml`(먼저 `aws ecr get-login-password … | docker login …`). 되돌리면 그 설정으로 돈다. 11-24
 배포(#94) 이전 이미지는 스토리의 `evidence` 칸을 모르므로, 그 뒤에 저장된 날을 옛 이미지로 다시 게시하면 근거 문장 없이 "내 생각:
 {의견}"만 나간다. 11-24 배포(#94)부터 11-29 배포(#96) 전까지의 이미지는 라벨을 근거 문장 뒤에 붙여 "{근거} 내 생각: {의견}"으로 낸다.
 
@@ -219,6 +222,40 @@ ECR은 이미지를 30개까지(`latest` 포함) 남긴다. 태그는 다시 빌
 ARG로 지정한 이미지를 갱신하지 않으므로, ECR 스캔(`aws ecr describe-image-scan-findings`)에 HIGH가 쌓이면
 `docker pull public.ecr.aws/docker/library/python:3.12-slim`으로 새 digest를 받아 두 곳을 함께 바꾼다. 그 사이의 OS 보안 패치는
 빌드 때 `apt-get upgrade`가 받는다.
+
+## 딥 리서치 Runtime
+
+딥 리서치는 `omnisummary-dev-research` 스택의 AgentCore Runtime에서 돈다. 호출자(OpenClaw 스킬, 터미널)는 저장소 `.env`의 다섯 값으로
+토큰을 받아 부른다. AWS 자격증명이나 SSO 로그인은 필요 없다.
+
+| `.env` 키 | 값 |
+|------|----|
+| `OMNISUMMARY_RESEARCH_RUNTIME_ARN` | 스택 출력 `ResearchRuntimeArn` |
+| `OMNISUMMARY_RESEARCH_TOKEN_URL` | 스택 출력 `ResearchTokenUrl` |
+| `OMNISUMMARY_RESEARCH_CLIENT_ID` | 스택 출력 `ResearchClientId` |
+| `OMNISUMMARY_RESEARCH_SCOPE` | 스택 출력 `ResearchScope` |
+| `OMNISUMMARY_RESEARCH_CLIENT_SECRET` | 앱 클라이언트 시크릿(아래 명령으로 읽는다. 출력하지 말고 `.env`에 바로 쓴다) |
+
+```bash
+S=omnisummary-dev-research
+aws cloudformation describe-stacks --profile research --region ap-northeast-2 --stack-name $S --query 'Stacks[0].Outputs' --output table
+# The secret goes straight into .env, never to the screen (replaces an existing line).
+SECRET=$(aws cognito-idp describe-user-pool-client --profile research --region ap-northeast-2 \
+  --user-pool-id <ResearchUserPoolId> --client-id <ResearchClientId> --query 'UserPoolClient.ClientSecret' --output text)
+grep -v '^OMNISUMMARY_RESEARCH_CLIENT_SECRET=' .env > .env.new && echo "OMNISUMMARY_RESEARCH_CLIENT_SECRET=$SECRET" >> .env.new \
+  && mv .env.new .env && chmod 600 .env; unset SECRET
+```
+
+확인: `uv run python research_cli.py "<짧은 주제>"`가 `status: succeeded`로 끝나고, Runtime 로그 그룹
+`/aws/bedrock-agentcore/runtimes/<runtime id>-DEFAULT`에 그 실행이 남는다. 리포트 사본은 상태 버킷
+`omnisummary/digest_state/research/`(투자판은 `omnisummary/invest/digest_state/research/`)에 있다.
+
+- **비용:** 실행 한 번의 Bedrock 비용(약 $1~2)에 Runtime이 실행 중인 몇 분의 vCPU·메모리 과금이 붙는다. 실행하지 않을 때는 과금되지 않는다.
+- **시크릿 교체:** `aws cognito-idp add-user-pool-client-secret`(사용자 풀 id, 클라이언트 id)로 새 시크릿을 더하고, 응답의 새 값을 출력하지 말고 `.env`에 바로 쓴 뒤 한 번 실행해 확인한다. 그다음 `list-user-pool-client-secrets`로 옛 시크릿 id를 찾아 `delete-user-pool-client-secret`으로 지운다. 클라이언트 id는 그대로라 배포할 필요가 없다.
+- **실패 모양:** 다섯 값이 없으면 `not configured: …`, 토큰이 거부되면 `token request answered 400 … invalid_client`, Runtime이 실행 전에 실패하면 `invocation answered 4xx/5xx <X-Amzn-Bedrock-AgentCore-Runtime-Error>`가 `error`에 실린다. 모두 종료 코드 1이다. Runtime 안의 실패(Bedrock 권한, Tavily 키)는 로컬 실행과 같은 JSON으로 온다.
+- **시간 상한:** 실행 한 번은 `agent.research_max_seconds`(780초)에서 멈춘다. Runtime이 동기 요청을 15분에 끊기 때문이다. Threads 스레드는 그 상한까지 `THREADS_PUBLISH_BUDGET_SEC`(390초)가 남아 있을 때만 게시를 시작하고, 아니면 게시하지 않았다고 `warnings`에 적는다. 클라이언트는 14분 30초까지 기다린다.
+- **답이 없을 때:** 요청을 보냈는데 답 없이 끊기면(시간 초과, 연결 끊김) `error`가 "Runtime에서 아직 끝나는 중일 수 있다"고 말하고, 리포트가 남을 S3 위치를 알려 준다. `--publish threads`였다면 스레드가 아직 올라갈 수 있으니 Threads 계정을 먼저 보고, 다시 실행하거나 `--local`로 돌리지 않는다. 다시 돌리면 같은 스레드가 두 번 올라간다.
+- **급할 때:** Runtime이 죽었으면(`not configured`나 `4xx/5xx`처럼 실행 전에 실패했을 때만) `--local`로 같은 실행을 로컬 AWS 프로필로 돌린다(SSO 로그인이 필요하다).
 
 ## 자주 하는 점검
 
@@ -229,7 +266,6 @@ ARG로 지정한 이미지를 갱신하지 않으므로, ECR 스캔(`aws ecr des
 | 최근 정상 동기화 시각(시작, 업로드) | `cat digest_state/last_park_sync_rsshub.txt digest_state/last_park_sync_youtube.txt`(투자판은 `digest_state/invest/`) |
 | 동기화 로그 | `tail -50 logs/sync.log`(README의 crontab이 쓰는 경로) |
 | 추적 중인 트렌드 | `uv run python recall_cli.py trends` |
-| 지금 답할 댓글 초안(게시하지 않는다, Bedrock 비용이 든다) | `uv run python scripts/sample_comment_replies.py` |
 | 저장된 날의 만화 계획(그리지 않는다, Bedrock 비용이 든다) | `uv run python scripts/sample_visual_brief.py 2026-10-28 /tmp/vis` |
 | 최근 비용(일별, Lambda별 또는 단계별) | `uv run python scripts/cost_report.py --days 7 [--by stage]` |
 | 근거 시사점이 도는지(근거의 결과로 다시 쓴 수, 예산 초과, 실패, 시간 초과) | 아래 Logs Insights 쿼리(digest Lambda) |
@@ -251,6 +287,17 @@ filter @message like /Evidence rewrote|Evidence queries failed|Evidence implicat
 
 - 첫 글이 이미 올라간 날에 `--force-republish`를 쓰지 않는다.
 - 배포된 계정에서 `FOUNDATION_ONLY=1`을 쓰지 않는다.
-- `aws.state_bucket_name`은 스택이 만들고 보존하는 상태 버킷이다(버전 관리, 이전 버전 30일 보관). 이름을 바꾸면 새 버킷이 생기고 기존 버킷은 남으니, 바꿀 때는 `config.yaml`과 `invest.yaml`을 함께 바꾸고(deploy.py가 불일치를 거부한다) 배포한 뒤 `aws s3 sync`로 `omnisummary/` 접두사를 옮기고 객체 수를 확인한다. 로컬 동기화 사용자(`aws.s3_sync_user`)의 쓰기 권한은 스택이 새 버킷으로 옮긴다.
+- `aws.state_bucket_name`은 스택이 만들고 보존하는 상태 버킷이다(버전 관리, 이전 버전 30일 보관). 이름을 바꾸면 새 버킷이 생기고 기존 버킷은 남으니, 바꿀 때는 `config.yaml`과 판마다의 `invest.yaml`, `aws.yaml`을 함께 바꾸고(deploy.py가 불일치를 거부한다) 배포한 뒤 `aws s3 sync`로 `omnisummary/` 접두사를 옮기고 객체 수를 확인한다. 로컬 동기화 사용자(`aws.s3_sync_user`)의 쓰기 권한은 스택이 새 버킷으로 옮긴다.
 - SSM 비밀값 파라미터의 템플릿 속성(태그 포함)을 바꾸지 않는다. CloudFormation이 실제 비밀값을 자리표시자로 덮는다.
-- `put_secrets.py --force`로 Threads 토큰을 덮어쓰지 않는다. Lambda가 갱신한 토큰이 오래된 로컬 값으로 돌아간다.
+- `put_secrets.py --force`로 Threads 토큰을 덮어쓰지 않는다. Lambda가 갱신한 토큰이 오래된 로컬 값으로 돌아간다. 예외는 토큰이 무효가 된 때다(아래).
+
+### Threads 토큰이 무효가 됐을 때
+
+Threads Delivery 알림의 `Threads error`가 `code 190`(OAuthException)이면 토큰이 만료되거나 취소됐다. 다시 게시해도 같은 오류로
+실패하니 먼저 토큰을 새로 받는다.
+
+1. Meta 개발자 앱에서 Threads 계정을 다시 인증해 장기 토큰을 받는다(앱 설정의 권한 범위는 그대로).
+2. 로컬 `.env`의 `THREADS_ACCESS_TOKEN`만 새 값으로 바꾼다(출력하지 않는다).
+3. 그 키 하나만 덮어쓴다: `uv run python scripts/put_secrets.py --force --only threads-access-token`(먼저 `--dry-run`을 붙여
+   바뀌는 키가 그것 하나인지 본다).
+4. 확인: `uv run python scripts/put_secrets.py --verify`가 모두 SecureString이고, 알림에 적힌 재게시 명령을 실행한다.

@@ -10,7 +10,9 @@ from dotenv import load_dotenv
 
 from infrastructure.application_stack import OmniSummaryApplicationStack
 from infrastructure.foundation_stack import OmniSummaryFoundationStack
+from infrastructure.research_stack import OmniSummaryResearchStack
 from shared import Config
+from shared.config import local_editions
 
 CONFIG_PATH = Path(__file__).resolve().parent.parent / "config" / "config.yaml"
 
@@ -24,12 +26,11 @@ def main():
     # Every other edition with a local config/<edition>.yaml gets its own digest and visual Lambdas.
     # Pair like with like: config.yaml with the local edition files, a template with the edition templates.
     suffix = "-template" if CONFIG_PATH.stem.endswith("-template") else ""
-    editions = tuple(
-        edition
-        for path in sorted(CONFIG_PATH.parent.glob("*.yaml"))
-        if path != CONFIG_PATH and path.stem.endswith("-template") == bool(suffix)
-        if (edition := Config.from_yaml(str(path))).edition
-    )
+    if suffix:
+        paths = sorted(p for p in CONFIG_PATH.parent.glob("*-template.yaml") if p != CONFIG_PATH)
+    else:
+        paths = [CONFIG_PATH.parent / f"{name}.yaml" for name in local_editions(CONFIG_PATH.parent)]
+    editions = tuple(edition for path in paths if (edition := Config.from_yaml(str(path))).edition)
     for edition in editions:
         # The foundation (IAM scope, invoke ARNs, alarm dimensions) is built from the AI/ML config, and
         # each edition's Lambda loads config/<edition>.yaml: anything else would deploy functions that are
@@ -101,6 +102,22 @@ def main():
         # deploy to write the real values as SecureStrings.
         digest_image_ref=image_ref,
         editions=editions,
+        env=env,
+    )
+
+    research_ref = os.getenv("RESEARCH_IMAGE_REF", "")
+    if not research_ref.startswith("sha256:"):
+        # Same reason as DIGEST_IMAGE_REF: an unpinned Runtime would move to whatever image was pushed last.
+        raise SystemExit(
+            f"RESEARCH_IMAGE_REF is unset or not a sha256 digest ({research_ref!r}): scripts/release.sh builds and "
+            "pushes the research image (Dockerfile.research) and exports its digest."
+        )
+    OmniSummaryResearchStack(
+        app,
+        f"{config.aws.project_name}-{config.aws.stage}-research",
+        config=config,
+        foundation=foundation,
+        research_image_ref=research_ref,
         env=env,
     )
 

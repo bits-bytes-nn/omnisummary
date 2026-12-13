@@ -90,6 +90,10 @@ def _maybe_alert_threads_outcome(
             "Delivered": outcome.summary(),
             "Detail": _shortfall_detail(outcome, digest_date, marker_kept=marker_kept, profile=profile),
         }
+        if outcome.error:
+            # code 190 is an invalid or expired token: re-authorize first (docs/operations.md), or the replay
+            # below fails the same way.
+            fields["Threads error"] = outcome.error
         if outcome.root_id:
             fields["Root post"] = outcome.root_id
         if outcome.detached:

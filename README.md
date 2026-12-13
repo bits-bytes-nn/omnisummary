@@ -20,8 +20,7 @@ Runs on AWS · Amazon Bedrock (Claude, GPT) · Bedrock AgentCore Memory
 ## What it does
 
 - **Daily digest (AWS, scheduled).** Collects AI news from RSS/Substack, Reddit, YouTube, X and web search, scores every item, and lets an editor model pick the five best stories. It writes a Korean digest, draws the headline as a Korean comic, and posts one Threads thread: the comic, the lead and the other titles in the root, then one reply per story.
-- **Deep research (local CLI).** Give it a topic and an agent reads the web, papers and community discussion, then writes a cited Korean report in the digest's voice. It prints one JSON object and posts to Threads only with `--publish threads`.
-- **Comment replies (optional).** An hourly job answers readers' comments on the last week's posts. A reply with a link, domain, handle or hashtag is never posted.
+- **Deep research (Amazon Bedrock AgentCore Runtime).** Give it a topic and an agent reads the web, papers and community discussion, then writes a cited Korean report in the digest's voice. The agent runs on AgentCore Runtime with Claude Opus 5.5 on Amazon Bedrock; `research_cli.py` is a client that takes a token with Cognito client credentials, so the caller needs no AWS credentials or SSO. It prints one JSON object and posts to Threads only with `--publish threads`.
 
 ![How the digest works](docs/diagrams/concept-pipeline.png)
 
@@ -46,7 +45,6 @@ Web search is the only source that works out of the box. Turn on the rest one at
 | X posts, YouTube transcripts | The [local sync](#local-sync-for-x-and-youtube) (both block datacenter IPs) |
 | The daily comic | `OPENAI_API_KEY` |
 | Threads posting | `THREADS_ACCESS_TOKEN`, `THREADS_USER_ID`, `pipeline.enable_threads_post: true` |
-| Comment replies | The Threads credentials and `pipeline.enable_comment_replies: true` |
 
 ## Usage
 
@@ -55,8 +53,9 @@ Web search is the only source that works out of the box. Turn on the rest one at
 uv run python main.py --dry-run --sources rss reddit   # print only
 uv run python main.py                                  # save, draw and post (when enabled)
 
-# Deep research: one JSON object on stdout, the report under reports/ (needs the research extra:
-# `uv sync --extra research --inexact`, which `--extra dev` includes; the Lambda image leaves it out)
+# Deep research on AgentCore Runtime: one JSON object on stdout, the report under reports/ (needs the five
+# OMNISUMMARY_RESEARCH_* values in .env). --local runs it in this process on the local AWS profile (needs the
+# research extra: `uv sync --extra research --inexact`, which `--extra dev` includes)
 uv run python research_cli.py "<topic>"
 uv run python research_cli.py "<topic>" --publish threads           # or threads-preview: no post
 uv run python research_cli.py "<topic>" --edition invest            # markets, stocks, crypto
@@ -68,7 +67,7 @@ uv run python recall_cli.py trends
 
 | `main.py` flag | Effect |
 |----------------|--------|
-| `--sources ...` | Collect only from `rss reddit youtube web_search rsshub naver_research` (`rsshub` is X; `naver_research` is the investing edition's Korean broker research) |
+| `--sources ...` | Collect only from `rss reddit youtube web_search rsshub naver_research aws_whats_new` (`rsshub` is X; `naver_research` is the investing edition's Korean broker research; `aws_whats_new` the weekly AWS edition's announcements) |
 | `--dry-run` | Print the digest; save and post nothing |
 | `--top-n 5` | Number of stories |
 | `--date 2026-03-28` | Digest date (default: today in `aws.timezone`) |
@@ -94,7 +93,7 @@ Every LLM stage runs on Bedrock through the Converse API. The config's `models:`
 | Stage | Default |
 |-------|---------|
 | Ranking (`ranking`) | Sonnet 5.5 (the AI edition's config sets Opus 5.5) |
-| Every other pipeline stage, comment replies, research fact check | Sonnet 5.5 (`models.default`) |
+| Every other pipeline stage, research fact check | Sonnet 5.5 (`models.default`) |
 | Deep research (`research`), eval judge (`eval-judge`) | Opus 5.5 |
 | CountTokens (`token-count`) | Sonnet 4.6 |
 | Comic image (`models.image`) | `gpt-image-2.5-sunburst` |
@@ -111,6 +110,8 @@ Locally in `.env`; on AWS in SSM Parameter Store. Only Tavily is required; a mis
 | `THREADS_ACCESS_TOKEN`, `THREADS_USER_ID` | Threads posting (refreshed weekly on AWS) |
 | `ALERT_EMAIL` | Email alerts; required to deploy |
 | `S3_SYNC_ACCESS_KEY_ID`, `S3_SYNC_SECRET_ACCESS_KEY` | Optional keys for an unattended local sync |
+| `OPENALEX_API_KEY` | OpenAlex paper search with the project's own quota (keyless calls share a small daily budget per IP and answer 429) |
+| `OMNISUMMARY_RESEARCH_RUNTIME_ARN`, `_TOKEN_URL`, `_CLIENT_ID`, `_SCOPE`, `_CLIENT_SECRET` | `research_cli.py` and `recall_cli.py` through the research Runtime, written after a deploy (docs/operations.md) |
 
 ### X through RSSHub
 
@@ -137,7 +138,7 @@ docker run -d --name rsshub --restart unless-stopped -p 1200:1200 \
 
 ## Deep research
 
-`research_cli.py` runs a Strands agent with eight tools: `web_search`, `community_search` (Reddit, X, HN, Substack), `search_papers` (OpenAlex), `read_url`, `recall_trends`, `recall_digest`, `attach_image` and `deliver_report`.
+The deep-research agent runs on Amazon Bedrock AgentCore Runtime (the `omnisummary-dev-research` stack, an ARM64 container from `Dockerfile.research`). `research_cli.py` takes a token with the Cognito app client's client credentials, calls the Runtime over HTTPS through its JWT authorizer and prints the same JSON; `--local` runs the same run in this process on the local AWS profile (development and evals). The agent is a Strands agent with eight tools: `web_search`, `community_search` (Reddit, X, HN, Substack), `search_papers` (OpenAlex), `read_url`, `recall_trends`, `recall_digest`, `attach_image` and `deliver_report`.
 
 Before a thread goes public, `deliver_report` checks that every cited URL came from a tool call, that a separate model finds each claim supported by its source, that the thread fits Threads' limits, and that its image comes from a cited page. A failed check sends the thread back to be rewritten.
 
@@ -169,10 +170,13 @@ unset FOUNDATION_ONLY   # never set it once the application stack exists
 ECR_URI="$(aws sts get-caller-identity --query Account --output text).dkr.ecr.<region>.amazonaws.com/omnisummary-<stage>-agent"
 aws ecr get-login-password --region <region> | docker login --username AWS --password-stdin "${ECR_URI%%/*}"
 docker build --platform linux/amd64 --provenance=false -t "${ECR_URI}:latest" . && docker push "${ECR_URI}:latest"
+docker buildx build --platform linux/arm64 --provenance=false -f Dockerfile.research -t "${ECR_URI}:research-latest" --push .
 
 # 3. Deploy, pinned to the image's sha256 digest
 export DIGEST_IMAGE_REF=$(aws ecr describe-images --region <region> --repository-name omnisummary-<stage>-agent \
   --image-ids imageTag=latest --query 'imageDetails[0].imageDigest' --output text)
+export RESEARCH_IMAGE_REF=$(aws ecr describe-images --region <region> --repository-name omnisummary-<stage>-agent \
+  --image-ids imageTag=research-latest --query 'imageDetails[0].imageDigest' --output text)
 npx cdk deploy --all -a "uv run python scripts/deploy.py"
 
 # 4. Secrets and cost attribution
@@ -195,7 +199,6 @@ It builds, pushes and deploys the pushed, CI-green HEAD of `main`, and refuses a
 | Lambda: digest | Collects, ranks and writes (daily, `aws.digest_cron_hour` in UTC) |
 | Lambda: visual | Draws the comic and posts to Threads; the only publish path |
 | Lambda: token refresh | Renews the Threads token weekly |
-| Lambda: comment replies | Hourly |
 | AgentCore Memory | One digest snapshot per date |
 | S3, SSM, SQS, SNS, CloudWatch, ECR | State, secrets, dead-letter queue, alerts and alarms, the image |
 

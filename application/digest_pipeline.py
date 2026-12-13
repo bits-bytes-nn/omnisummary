@@ -5,6 +5,8 @@ CLI (main.py) and the digest Lambda. The entrypoints hand in the sources, the mo
 from __future__ import annotations
 
 import asyncio
+import gzip
+import json
 from collections.abc import Callable
 from datetime import date, datetime, timedelta
 from typing import TYPE_CHECKING, NamedTuple
@@ -35,6 +37,7 @@ from domain.formatting import resolve_origin_key
 from domain.models import CollectedItem, DigestResult, HealthReport, RankedItem, SourceHealth, SourceStatus
 from shared import Config, SourceType, logger
 from shared.config import PipelineConfig
+from shared.naming import SCORED_TEXTS_PREFIX
 
 if TYPE_CHECKING:
     from application.daily_visual import DailyVisualMaker
@@ -244,10 +247,19 @@ async def run_pipeline(
         logger.error("Trend update failed (non-fatal; today's digest still ships)", exc_info=True)
 
     try:
+        # Every aggregated item WITH its text, so a change to the ranking prompt, criteria, model or inputs can be
+        # replayed on past days (gzipped; the stack keeps it SCORED_TEXTS_DAYS days).
+        state_store.write_bytes(
+            f"{SCORED_TEXTS_PREFIX}{digest_date.isoformat()}.json.gz",
+            gzip.compress(json.dumps([i.model_dump(mode="json") for i in items], ensure_ascii=False).encode("utf-8")),
+        )
+    except Exception:
+        logger.warning("Failed to keep the day's item texts (non-fatal)", exc_info=True)
+
+    try:
         # Every scored item's score and origin, not just the pool, with its same-story group, the paid-check
         # verdict and whether it took a seat: enough to replay a change to the slots, the caps or the threshold
-        # on a past day without re-ranking. A changed prompt, criteria or model still needs the ranking re-run
-        # (the items' text is not kept).
+        # on a past day without re-ranking; scored_texts/ keeps the texts a re-ranking needs.
         pooled = {r.item.url for r in ranked_items}
         state_store.write_json(
             f"{SCORED_ITEMS_PREFIX}{digest_date.isoformat()}.json",
