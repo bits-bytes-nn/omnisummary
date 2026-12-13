@@ -181,7 +181,7 @@ aws logs filter-log-events --profile research --region ap-northeast-2 --log-grou
 
 DLQ에 쌓인 메시지는 다시 올리고 위 확인을 마친 뒤에만 지운다. digest Lambda 메시지를 다시 넣으면 그 메시지가 실행됐던 날짜의 다이제스트를 다시 만든다(이벤트의 `time`을 읽는다). 그날 비주얼 Lambda가 아직 게시 중이면 새로 만든 스냅샷이 그날의 기록을 덮어써서, 게시된 글과 회상·재게시 기준이 달라진다. 저장된 다이제스트가 있고 게시만 실패했다면 digest 메시지를 다시 넣지 말고 비주얼 Lambda에 `{"digest_date": "YYYY-MM-DD"}`를 넘겨 저장된 것을 게시한다.
 
-DLQ는 두 판이 함께 쓴다. 큐를 통째로 비우지 말고, 메시지마다 `functionArn`과 `requestPayload`로 어느 Lambda의 어느 날짜인지
+DLQ는 세 판이 함께 쓴다. 큐를 통째로 비우지 말고, 메시지마다 `functionArn`과 `requestPayload`로 어느 Lambda의 어느 날짜인지
 확인한 뒤 다시 올리고 확인까지 마친 메시지만 수신 핸들로 지운다. 수신한 메시지는 `--visibility-timeout` 동안만 핸들이 유효하다.
 
 ```bash
@@ -205,7 +205,7 @@ ECR은 이미지를 60개까지(`latest` 포함) 남긴다. 배포마다 Lambda 
 
 1. 이전 이미지의 digest를 찾는다: `aws ecr describe-images --profile <aws.profile> --region <aws.region> --repository-name <project>-<stage>-agent --query 'sort_by(imageDetails,&imagePushedAt)[].[imageTags[0],imageDigest]' --output text`
 2. 그 이미지의 커밋을 체크아웃한다(`git checkout <커밋>`). 스택과 설정이 지금 checkout에서 합성되므로, 다른 커밋에서 배포하면
-   옛 이미지 주위에 새 스택이 놓인다. `config/config.yaml`과 `config/invest.yaml`은 git 밖이라 그대로 남으니, 그 커밋의 코드에
+   옛 이미지 주위에 새 스택이 놓인다. `config/*.yaml`(AI판, 투자판, AWS판)은 git 밖이라 그대로 남으니, 그 커밋의 코드에
    없는 키, 곧 그 커밋의 `shared/config.py`에 없는 키를 잠시 빼야(예: #86이나 #87로 가면 `implication_label`, 그 이전으로 가면
    `evidence_remarks`도) 합성이 통과한다(`extra="forbid"`).
    배포 뒤 되살린다. 확인: `uv run python -c "from shared import Config; Config.load()"`(투자판은 `OMNISUMMARY_EDITION=invest`).
@@ -214,7 +214,7 @@ ECR은 이미지를 60개까지(`latest` 포함) 남긴다. 배포마다 Lambda 
    뒤에 `DIGEST_IMAGE_REF=<digest> RESEARCH_IMAGE_REF=<research- 태그 이미지의 digest> npx cdk deploy --all -a "uv run python scripts/deploy.py" --require-approval never`.
 4. main을 고칠 때까지 `release.sh`를 돌리지 않는다.
 
-옛 이미지에는 그때의 운영 설정(`config/*.yaml`, 게시 여부와 소스 목록)이 함께 들어 있다. 되돌리면 그 설정으로 돈다. 11-24
+옛 이미지에는 그때의 운영 설정(`config/*.yaml`, 게시 여부와 소스 목록)이 함께 들어 있다. 그때의 설정을 다시 보려면 그 이미지에서 꺼낸다: `docker run --rm --entrypoint cat <ECR>@<digest> config/invest.yaml`(먼저 `aws ecr get-login-password … | docker login …`). 되돌리면 그 설정으로 돈다. 11-24
 배포(#94) 이전 이미지는 스토리의 `evidence` 칸을 모르므로, 그 뒤에 저장된 날을 옛 이미지로 다시 게시하면 근거 문장 없이 "내 생각:
 {의견}"만 나간다. 11-24 배포(#94)부터 11-29 배포(#96) 전까지의 이미지는 라벨을 근거 문장 뒤에 붙여 "{근거} 내 생각: {의견}"으로 낸다.
 

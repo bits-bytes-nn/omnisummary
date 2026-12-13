@@ -21,9 +21,9 @@
 | [6. LLM 팩토리](#6-llm-팩토리-adaptersbedrockpy) | 모델 구성, 비용 귀속, 토큰 카운트, 프롬프트 캐싱 |
 | [7. 메모리](#7-메모리-세-개의-분리된-저장소) | 트렌드, 다이제스트 스냅샷, cross-day dedup |
 | [8. 헬스 체크와 알림](#8-헬스-체크와-알림) | 소스 분류, SNS 알림, 메트릭 |
-| [9. 딥 리서치 에이전트](#9-딥-리서치-에이전트) | Strands 에이전트, 도구 8개(투자판 11개), 로컬 CLI와 OpenClaw 스킬 |
+| [9. 딥 리서치 에이전트](#9-딥-리서치-에이전트) | Strands 에이전트, 도구 8개(투자판 11개), AgentCore Runtime과 그 클라이언트(`research_cli.py`), OpenClaw 스킬 |
 | [10. 시각화 생성기](#10-시각화-생성기) | 자유형 시놉시스에서 이미지까지 |
-| [11. 인프라](#11-인프라cdk) | CDK 두 스택 |
+| [11. 인프라](#11-인프라cdk) | CDK 세 스택(foundation, application, research) |
 | [12. 관측성](#12-관측성) | 로깅과 알람 |
 | [13. 테스트와 CI/CD](#13-테스트와-cicd) | 게이트, 그리고 그 게이트가 잡는 것 |
 | [14. 주요 명령어](#14-주요-명령어) | 로컬과 배포 커맨드 |
@@ -37,7 +37,7 @@ OmniSummary는 능동형(proactive) AI/ML 일일 다이제스트 시스템이다
 
 시스템에는 서로 독립적인 두 개의 실행 경로가 있다.
 
-**첫째는 스케줄 다이제스트다.** EventBridge 크론이 다이제스트 Lambda를 깨우면 여섯 계열의 소스(네이버 증권 리서치는 투자판)에서 콘텐츠를
+**첫째는 스케줄 다이제스트다.** EventBridge 크론이 다이제스트 Lambda를 깨우면 일곱 계열의 소스(네이버 증권 리서치는 투자판, AWS What's New는 주간 AWS판)에서 콘텐츠를
 수집해 중복을 제거하고, LLM으로 후보 풀을 고른 다음 한국어 에디토리얼 다이제스트를 구조화된 `DigestContent`로
 생성한다. 상태는 Bedrock AgentCore Memory에 저장하고, 소스별 헬스는 SNS 이메일로 보고한다. 게시는 **데일리
 비주얼 Lambda**가 한다. Threads 게시물은 만화 이미지 루트와 스토리 답글 체인이 한 세트로 나가야 하니,
@@ -94,7 +94,7 @@ entrypoints  →  adapters  →  application  →  domain  →  shared
 | `domain/` | 외부 의존이 없는 규칙. 모델(`models.py`), URL 정규화와 중복 제거(`aggregator.py`), 포맷(`formatting.py`), Threads 게시물 렌더링(`renderers.py`), 다이제스트 스냅샷(`digest_snapshot.py`의 값 객체 `DigestSnapshot`) |
 | `shared/` | 공통 커널. config(판마다 정하는 값), constants, 모델 단계와 내장 모델 플래그·가격(`models.py`), logger, CDK와 코드가 함께 쓰는 이름(`naming.py`), 순수 헬퍼(`utils.py`: 재시도, LLM JSON 파싱) |
 | `main.py` | 다이제스트 로컬 CLI. 어댑터는 `bootstrap`에서 받고, 저장한 뒤 `publish_inline`으로 그 자리에서 게시한다 |
-| `research_cli.py` | 딥 리서치 로컬 CLI. JSON 한 개를 stdout에 쓰고 로그는 stderr로 보낸다 |
+| `research_cli.py` | 딥 리서치 클라이언트. AgentCore Runtime을 `.env`의 클라이언트 자격증명으로 부르고(`--local`은 이 프로세스에서 실행) JSON 한 개를 stdout에 쓴다 |
 | `recall_cli.py` | 다이제스트 메모리 조회 CLI(`digest [DATE]`, `trends`). 모델 호출 없는 무료 읽기 전용이고 JSON 한 개를 쓴다. 종료 코드 0/1/2이며, `failed`는 저장소를 못 읽었다는 뜻이고 `found: false`는 저장된 것이 없다는 뜻이다. 잘못된 인자도 `status: "rejected"` JSON과 종료 코드 2로 돌려준다. argparse 기본 동작은 stdout을 비운 채 stderr에 사용법을 찍으니 JSON 한 개라는 계약이 깨진다. 같은 이유로 `-h`가 없다 |
 | `infrastructure/` | CDK `foundation_stack`과 `application_stack` |
 | `scripts/` | `release.sh`(배포, [operations](operations.md#배포)), `deploy.py`, `put_secrets.py`, `put_inference_profiles.py`, `ci_synth.py`, `sync_to_s3.py <rsshub\|youtube>`, `sync_all_to_s3.sh`(두 소스를 차례로 sync한다), `sample_digest.py <out_path> [cache_path]`(`run_pipeline(dry_run=True)`로 오늘 실행과 같은 프롬프트를 만들어 다이제스트를 파일로 쓴다. 게시하지 않는다), `sample_visual_brief.py <날짜> <out_dir> [--render] [--recent-comics FILE]`(저장된 스냅샷으로 그날 만화의 플랜과 브리프를 쓰고, `--render`면 그린다. 게시하지 않는다), `cost_report.py`(배포된 로그로 일별·단계별 비용, 읽기 전용), `eval_harness.py`(저장된 날로 블라인드 양순서 판정), `render_excalidraw.mjs` |
@@ -2235,7 +2235,7 @@ Timeout, 판마다 EmptyDigest, DLQ 하나.
   `evaluation_periods × period ≤ 604800s`(7일)로 제한한다. 0건 게시와 미실행을 모두 포착한다(missing-data=BREACHING).
 - **AsyncDLQAlarm** — async DLQ에 메시지가 쌓이면 알린다. 실패한 digest나 visual 실행이 대기 중이라는 뜻이다.
 
-딥 리서치는 로컬 CLI라 알람이 없다. 실패는 CLI의 종료 코드와 `error` 필드로 호출자에게 바로 돌아간다.
+딥 리서치 Runtime에는 CloudWatch 알람이 없다. 호출이 동기라 실패는 클라이언트의 종료 코드와 `error` 필드로 호출자에게 바로 돌아가고, Runtime 로그 그룹(`/aws/bedrock-agentcore/runtimes/<id>-DEFAULT`, 30일 보관)에 남는다.
 
 ## 13. 테스트와 CI/CD
 
@@ -2273,7 +2273,7 @@ S3 읽기(10-28)로 이어졌다. 이제는 빠뜨린 stub이 그 자리에서 �
   이미지(`test_og_image.py`), CLI의 JSON 계약과 종료 코드, `Limits` 전달(`test_research_cli.py`).
 - `VisualGenerator`(`test_visual_generator.py`)와 데일리 비주얼(`test_daily_visual.py`).
 - trend_tracker(보존 기간 삭제, 재실행 시 `last_seen` 도출, 같은 날 재실행이 오늘 증거를 문맥에서 빼는지, evidence 캡).
-- CDK assertion(`aws-cdk.assertions`로 두 스택을 검증한다).
+- CDK assertion(`aws-cdk.assertions`로 세 스택을 검증한다).
 - 운영 스크립트 — `DIGEST_IMAGE_REF` 없는 배포 거부와 `FOUNDATION_ONLY`(`test_deploy.py`), `copyFrom` ARN 조립(`test_put_inference_profiles.py`),
   시크릿 기록(`test_put_secrets.py`), park sync(`test_sync_scripts.py`).
 
