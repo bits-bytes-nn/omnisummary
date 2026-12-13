@@ -525,6 +525,11 @@ class AgentConfig(_StrictModel):
     research_max_turns: int = Field(default=40, ge=1)
     research_max_total_tokens: int = Field(default=2_000_000, ge=10_000)
     research_max_output_tokens: int = Field(default=100_000, ge=1_000)
+    # Wall-clock bound on a whole run, its Threads publish included. The caps above bound cost, not time
+    # (100k output tokens is 20-30 minutes of Opus), and AgentCore Runtime ends a synchronous request at
+    # 15 minutes: past that the caller reported a failure while the run went on and could still post.
+    # 13 minutes leaves the client its margin; a thread may only start with THREADS_PUBLISH_BUDGET_SEC left.
+    research_max_seconds: int = Field(default=780, ge=60)
     # Hard cap on the number of Threads posts (root + replies) a research report may become.
     # Code-enforced so a report can't fan out into dozens of public posts. 10 keeps the thread at
     # about half a full report (~8700 chars); at 6 it could only keep facts by cutting explanation.

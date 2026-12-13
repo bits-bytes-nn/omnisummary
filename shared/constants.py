@@ -62,6 +62,10 @@ SSM_SECRET_ENV_VARS: dict[str, str] = {
     THREADS_USER_SECRET: "THREADS_USER_ID",
 }
 
+# The SSM secrets a deep-research run reads (web and paper search, and its Threads account): the research
+# Runtime's role may read these and no other secret.
+RESEARCH_SECRETS: tuple[str, ...] = ("tavily-api-key", "openalex-api-key", THREADS_TOKEN_SECRET, THREADS_USER_SECRET)
+
 # Value the stack writes instead of a real secret. resolve_secret() treats it as "unset" so a
 # deploy whose put_secrets step was skipped degrades to the normal missing-credential path
 # (logged, feature skipped) rather than sending the literal placeholder to an API as a token.

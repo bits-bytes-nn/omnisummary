@@ -132,3 +132,23 @@ def test_every_edition_with_a_local_config_is_reported(tmp_path):
         "invest-digest",
         "invest-visual",
     ]
+
+
+def test_research_runtime_rows_are_tallied_as_research(report):
+    cost_report = report
+    prefix = "/aws/lambda/omnisummary-dev-"
+    research = cost_report.research_log_prefix("omnisummary", "dev")
+    assert research == "/aws/bedrock-agentcore/runtimes/omnisummary_dev_research"
+    rows = [
+        [
+            {"field": "@timestamp", "value": "2026-12-13 11:58:00.000"},
+            {"field": "@log", "value": f"123:{research}-ibz1UsENFu-DEFAULT"},
+            {"field": "s_kind", "value": "LLM"},
+            {"field": "s_stage", "value": "research-fact-check"},
+            {"field": "s_usd", "value": "0.05"},
+        ]
+    ]
+    usd, _, _ = cost_report.tally(
+        rows, prefix=prefix, tz=ZoneInfo("Asia/Seoul"), by="function", research_prefix=research
+    )
+    assert usd == {("2026-12-13", "research"): 0.05}
