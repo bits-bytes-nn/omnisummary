@@ -82,7 +82,7 @@ def run_remote(argv: list[str]) -> tuple[dict[str, Any], int]:
 
 
 def run(argv: list[str] | None = None) -> tuple[dict[str, Any], int]:
-    argv = list(sys.argv[1:] if argv is None else argv)
+    argv = research_contract.with_env_edition(list(sys.argv[1:] if argv is None else argv))
     if LOCAL in argv:
         # Imported here: the agent framework is the research extra, which the Runtime client does not need.
         from entrypoints import research_run

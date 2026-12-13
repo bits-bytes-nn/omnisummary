@@ -244,7 +244,8 @@ class DigestGenerator:
 
     def _item_prose_budget(self, item: CollectedItem) -> int:
         """The budget for one ranked candidate, off the provenance line its post will really carry."""
-        return self._prose_budget(self._threads_meta_line(item), item.url if item.show_link else "")
+        meta = self._threads_meta_line(item) if self.config.threads_source_line else ""
+        return self._prose_budget(meta, item.url if item.show_link else "")
 
     def _lead_budget(self, intro: str) -> int:
         """Characters the editor may spend on the lead. The lead IS the Threads root post, and the

@@ -138,7 +138,11 @@ def root_title(template: str, digest_date: date, days_covered: int) -> str:
 
 
 def render_threads_posts(
-    content: DigestContent, footer: str = "", implication_label: str = "", title: str = ""
+    content: DigestContent,
+    footer: str = "",
+    implication_label: str = "",
+    title: str = "",
+    source_line: bool = True,
 ) -> tuple[str, list[str]]:
     """Render DigestContent for Threads: a root text (the lead, then the other stories' titles, then the
     edition's footer, e.g. the investing edition's disclaimer) and a reply chain with EXACTLY ONE reply per
@@ -155,7 +159,8 @@ def render_threads_posts(
     replies: list[str] = []
     trimmed = 0
     for item in content.items:
-        meta = _item_meta(item)
+        # An edition whose stories all share one source (AWS What's New) drops the line: it tells the reader nothing.
+        meta = _item_meta(item) if source_line else ""
         # The label opens the whole closing remark, the cited finding included: it marks where the post leaves
         # the story's own text (owner's call 2026-11-29). A part that already carries the code-owned label (a
         # model can copy it) is not labelled twice.

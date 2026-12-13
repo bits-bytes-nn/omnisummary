@@ -277,6 +277,9 @@ class PipelineConfig(_StrictModel):
     # The root's first line, e.g. "AWS AI/ML 새소식 ({start}~{end})": {start} and {end} are the first and last dates the run
     # covers (the digest date back over aws.days_between_runs), written as M/D. Empty (the default) adds nothing.
     threads_root_title: str = ""
+    # Whether each story reply shows its provenance "(source · metrics)" after the title. Off for an edition whose
+    # stories all come from one source (the weekly AWS edition: every item is AWS What's New), where it repeats.
+    threads_source_line: bool = True
     # Code-owned label the Threads post puts before each story's closing remark ("내 생각: "), so the
     # narrator's view reads as the narrator's. Empty: none. Counted in every item's prose budget.
     implication_label: str = ""

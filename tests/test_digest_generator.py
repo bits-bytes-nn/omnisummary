@@ -297,6 +297,12 @@ class TestDerivedBudgets:
         assert short < THREADS_MAX_POST_CHARS
         assert long_ == short - (len(long_url) - len(short_url))
 
+    def test_an_edition_without_the_source_line_gives_its_length_back(self):
+        item = self._web("https://e.com/a").item
+        with_line = self._gen()._item_prose_budget(item)
+        without = self._gen(threads_source_line=False)._item_prose_budget(item)
+        assert without > with_line
+
     def test_every_candidates_budget_reaches_the_editor(self):
         gen = self._gen()
         items = [self._web("https://e.com/a"), self._web("https://e.com/" + "p" * 120)]
