@@ -55,7 +55,10 @@ def test_the_runtime_runs_the_pinned_image(research):
 
 
 def _statements(template: Template) -> list[dict]:
-    [policy] = template.find_resources("AWS::IAM::Policy").values()
+    # The runtime role's policy only: LogRetention brings its own Lambda role and policy.
+    [policy] = [
+        p for name, p in template.find_resources("AWS::IAM::Policy").items() if name.startswith("ResearchRuntimeRole")
+    ]
     return policy["Properties"]["PolicyDocument"]["Statement"]
 
 
@@ -98,3 +101,11 @@ def test_the_outputs_are_what_the_client_needs(research):
     outputs = template.to_json()["Outputs"]
     assert {"ResearchRuntimeArn", "ResearchTokenUrl", "ResearchClientId", "ResearchScope"} <= set(outputs)
     assert "Secret" not in json.dumps(outputs)
+
+
+def test_the_runtime_log_group_is_not_created_by_the_stack(research):
+    """The Runtime creates its own log group on creation; a LogGroup resource collided with it on the first deploy
+    (2026-12-13), so the stack only sets its retention."""
+    template, _ = research
+    assert template.find_resources("AWS::Logs::LogGroup") == {}
+    assert template.find_resources("Custom::LogRetention")
