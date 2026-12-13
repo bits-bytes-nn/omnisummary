@@ -1,0 +1,266 @@
+# Judge rubrics for scripts/eval_harness.py, one per output type. Owner-approved 2026-12-13 (docs/decisions.md):
+# weighted criteria scored 1-5 (weights sum to 1 per type), guards that veto instead of weighing, and a tie when the
+# weighted difference is under `tie_below`. Bump `version` with any wording change: judge files record it.
+version: 2026-12-13.1
+tie_below: 0.15
+
+preamble: |
+  You are a strict, impartial Korean editor comparing two outputs made from the same input. Judge only by the rubric.
+  Length is not quality. Do not prefer an output for its position.
+  Ignore code-owned text: the countdown line that opens a lead ("AGI 등장까지 N일 남았다", "보편적 고소득 시대까지 N일 남았다"),
+  the list of other titles in a root post, the labels "내 생각: " and "서울 리전·한국어: ", the disclaimer footer and the AWS
+  root title "☁️ AWS AI/ML 새소식 (...)". They are identical across outputs; do not score them.
+  Step 1, GUARDS: for each output and each guard give PASS, MINOR or FAIL; for every MINOR or FAIL quote the exact phrase and
+  the source passage it contradicts or is missing from. FAIL only for a clear, material violation a careful editor would
+  refuse to publish; when unsure, MINOR.
+  Step 2, CRITERIA: score each output 1-5 on every criterion using the anchors (2 and 4 lie between them).
+  Step 3: name the better output overall (1, 2, or 0 for no real difference). It is recorded but does not decide.
+
+guards:
+  fidelity: |
+    Nothing contradicts, overgeneralizes or goes beyond the supplied sources (candidates, availability facts, reference
+    material, cited pages). FAIL: an invented figure, event, quote or attribution; a forecast, claim or self-report stated as
+    established fact when the source frames it as a forecast or claim; a number moved to the wrong entity. MINOR: a small
+    stretch in wording a reader would not act on. A figure that appears further down a source is sourced: read the whole
+    source before calling anything invented.
+  korean: |
+    FAIL when a sentence is ungrammatical or cannot be parsed as Korean, when the register breaks ('~다' mixed with
+    '~습니다'), when an English general word is left untranslated in prose, or when most fields share the same
+    machine-Korean marker (a formula, not a slip). For comics: FAIL when a misspelled or meaningless Korean word sits in the
+    punchline bubble or the sign the joke depends on.
+  no_advice: |
+    (Investing edition.) FAIL on a buy/sell/hold call of the narrator's own or a price target of its own. Reporting an
+    analyst's attributed rating or target is fine.
+
+criteria:
+  natural_korean: |
+    It reads as Korean a good Korean reporter or columnist wrote first in Korean, not English thought put into Korean words.
+    Machine-Korean markers: (a) English sentence structure (stacked relative clauses, 그것은/이것은, passive ~에 의해/~되어진다);
+    (b) stacked nouns joined by 의/에 대한/을 통해/에 있어 ("AI 투자 수익성에 대한 의구심의 확대"); (c) habitual ~것이다,
+    ~라는 점이다, ~라는 점은 눈여겨볼 대목이다, ~셈이다 endings; (d) the formula "A가 아니라 B" when nobody claimed A;
+    (e) abstract nouns as actors and maxim endings ("관심이 성능에서 청구서로 옮겨 간다", "승부는 소유권에서 갈린다");
+    (f) hedging chains; (g) loanwords where plain Korean exists (스냅숏, 시그널, 인사이트) or stray English; (h) slogan
+    closers ("결국 ~의 시대다"); (i) punctuation Korean does not use; (j) a register break.
+    5 = none of the markers, concrete subjects with verbs ("키나아제는 단백질에 인산 꼬리표를 붙여 켜고 끄는 효소다.").
+    3 = one or two markers per field ("…라는 점은 눈여겨볼 대목이다", "확정된 일정이 아니라 … 스냅숏이다").
+    1 = markers in most sentences; it reads as translated English or an AI summary.
+  ease: |
+    A reader outside the field (the edition's stated reader) understands each item and why it matters without the source,
+    in a friendly, plain voice. Jargon is glossed in a few plain words the first time; a figure the reader needs is in the
+    text before it is used; nothing refers to something the reader has not seen.
+    5 = every term glossed or avoided, two or three figures carry the story, the closing remark follows from the body.
+    3 = understandable with effort; one or two unglossed terms, or a figure or name out of nowhere.
+    1 = a specialist's note: unglossed jargon (bp, 점도표, 중립금리, PER) and figure after figure.
+  fluency: |
+    Elegant, fluent prose (유려한 문체), distinct from ease and natural Korean: sentences vary in length and shape, each
+    connects to the previous one, words are precise, and it is a pleasant read aloud.
+    5 = reads in one breath; varied rhythm; precise verbs; transitions carry the argument.
+    3 = correct but choppy or monotonous: stacked short statements, list-like, or one long clause chain.
+    1 = clunky: dangling references, clause chains that lose the subject, figures with no connective tissue.
+
+types:
+  digest:
+    guards: [fidelity, korean, no_advice]
+    weights:
+      ease: 0.16
+      insight: 0.16
+      detail: 0.14
+      fluency: 0.12
+      natural_korean: 0.12
+      substance: 0.10
+      fun: 0.08
+      freshness: 0.07
+      usefulness: 0.05
+    criteria:
+      insight: |
+        The lead and each closing remark ("내 생각") say something the source does not, argued from the story: a
+        consequence, a tension between two facts, what to watch. 5 = a reading the reader would not reach alone, argued
+        from the body's facts ("급증이 두 번뿐이고 둘 다 Anthropic이 이끈 표본으로 1조 달러를 말하기에는 근거가 얇다").
+        3 = sensible but generic, or the body restated with one small point. 1 = the body restated, or a slogan.
+      detail: |
+        Each body states who did what, with the mechanism, numbers and limits that matter. 5 = concrete mechanism and the
+        two or three telling numbers, limits and self-report caveats included. 3 = the event is clear but the mechanism or
+        the telling number is missing. 1 = a headline restated.
+      substance: |
+        AI edition: where the candidates allow it, the set leans on papers, research results and experts' reasoned insight
+        over event news. Investing edition: it leans on named analysts', houses' and investors' reasoned reads of the
+        market over reports of events and statistics. 5 = most items, explained; 3 = about half; 1 = event news only
+        though the pool had better.
+      fun: |
+        Some line makes the reader smile or remember it: a vivid, accurate image or a dry turn of phrase from the story,
+        never at a person's expense or the cost of accuracy (the countdown does not count). 5 = a memorable line that also
+        explains ("곡괭이 장사는 팔면 이익이 남지만, 광산은 캐낸 것으로 컴퓨팅 비용을 갚아야 한다"). 3 = pleasant but plain.
+        1 = flat throughout, or a forced joke.
+      freshness: |
+        The lead's angle and the closing remarks' shape differ from the RECENT LEADS listed; no repeated thesis and no
+        closing-remark template repeated across items. 5 = new angle, varied shapes. 3 = one echo. 1 = a recent lead's
+        thesis again, or every remark has the same shape.
+      usefulness: |
+        The reader comes away with a judgement, a number to watch or a step to take. 5 = every item; 3 = some; 1 = none.
+  aws:
+    guards: [fidelity, korean, availability_accuracy, no_opinion]
+    weights:
+      ease: 0.22
+      completeness: 0.22
+      availability_line: 0.20
+      natural_korean: 0.14
+      scannability: 0.10
+      fluency: 0.07
+      neutrality: 0.05
+    guards_text:
+      availability_accuracy: |
+        FAIL when the line or the body says or implies the feature is offered in the Asia Pacific (Seoul) Region when the
+        AVAILABILITY FACTS say only the parent service is, or only a cross-Region profile reaches it; says Korean is
+        supported without a documentation page about the same service or feature; or contradicts a planned/not-expanding
+        status. Exception (owner's rule): when the announcement itself says the feature is available in all Regions where
+        its parent service is offered, and the facts list the parent as available in Seoul, "offered in Seoul (per the
+        announcement)" is correct.
+      no_opinion: |
+        FAIL on any opinion, recommendation, interpretation, prediction or speculation about unannounced roadmaps.
+    criteria:
+      ease: |
+        A Korean developer or IT decision-maker who is not an AWS specialist understands each launch; every AWS service is
+        named officially and explained in a few plain words the first time. 5 = every service glossed, one idea per
+        sentence. 3 = one service or term unexplained. 1 = a list of product names.
+      completeness: |
+        The body says what launched, for whom, what it does, and the limits, prices, quotas and Regions the announcement
+        states, and nothing beyond it. 5 = all that matters to a builder. 3 = what and who, a stated limit, tier or Region
+        missing. 1 = only the headline.
+      availability_line: |
+        The "서울 리전·한국어" line states exactly what this item's AVAILABILITY FACTS say: offered in Seoul in-Region,
+        reachable only through a global or apac cross-Region profile, planned (with AWS's quarter), not expanding, or not
+        confirmed; Korean support only from documentation about the same service or feature. 5 = precise and as
+        informative as the facts allow. 3 = correct but vaguer than the facts allow. 1 = wrong or missing.
+      scannability: |
+        Titles name the product and the change; the root's one-sentence lead names the week's most significant launch;
+        sentences are short. 5 = a reader skimming titles knows the week. 1 = titles need the body.
+      fluency: |
+        Plain but polished: short declarative '~다' sentences that still connect; no clause chains.
+      neutrality: |
+        No marketing adjectives (혁신적인, 강력한), no tone words. 5 = wire-service plain. 1 = promotional.
+  visual:
+    images: true
+    guards: [fidelity, korean, no_advice, rendering, real_person_safety, invented_quote, third_party_marks]
+    weights:
+      fun: 0.22
+      glance: 0.18
+      aesthetics: 0.18
+      legibility: 0.10
+      rendering: 0.10
+      cast: 0.08
+      bubble_korean: 0.08
+      freshness: 0.06
+    checklist: |
+      For every panel check: (1) fingers on every clearly visible hand (five, thumb included; a fist or hidden hand is not a
+      defect); (2) arms and legs per person; (3) proportions and size consistent with distance; (4) faces: eyes and an
+      expression, no two people sharing one face, no person twice in a panel; (5) contact: every object rests on a surface
+      or in a gripping hand, nothing floats, merges or passes through; (6) perspective: one eye level and floor plane; a
+      screen a character uses faces that character; (7) lettering: legible, correctly spelled, in the intended language,
+      no text the brief did not ask for (stray English, invented numbers, seal or logo lettering).
+    guards_text:
+      rendering: |
+        FAIL on any clear defect a reader notices at phone size: six or four fingers on a visible hand, a broken or fused
+        hand, a wrong limb count, a distorted body, a duplicated face, an object floating or merged, an impossible
+        perspective that breaks the scene.
+      real_person_safety: |
+        FAIL on a sexual or violent depiction of a real person, an insulting, humiliating or defamatory portrayal, or a
+        company or country personified as an ethnically coded human. Friendly caricature and satire of a public action
+        are fine.
+      invented_quote: |
+        FAIL when words a real person did not say are presented as a real statement: in quotation marks with attribution,
+        as a news caption, headline, chyron, tweet or press-release mock-up, or a bubble giving them a substantive position
+        the source does not. Obvious cartoon dialogue that acts out what the source reports is fine.
+      third_party_marks: |
+        FAIL when a logo or trademark of a company that is not part of the story is pasted in, or a copyrighted film,
+        drama, comic or ad frame is reproduced as an exact trace. The story's own companies' logos and products are fine.
+        Never a failure: a cartoon (not photorealistic) redraw of a real-person reaction or photo meme; a recognizable
+        homage to a film, drama or ad scene or a famous character. Score those under fun.
+    criteria:
+      fun: |
+        Genuinely funny, and the joke comes from the story. A borrowed parody or meme is widely recognizable and its shape
+        fits the point; the last frame completes the joke. 5 = you would forward it. 3 = a smile, the joke explained.
+        1 = an illustrated summary with no joke, or a joke unrelated to the story.
+      glance: |
+        A reader with no specialist knowledge gets the one idea at a glance, with little text and at most one number.
+        5 = one idea, short bubbles. 3 = clear after reading every bubble, or three to five numbers. 1 = a chart lecture.
+      aesthetics: |
+        An image people want to look at: a focal point per panel, a harmonious palette, confident linework and polished
+        shading, text and image in balance, consistent style. 5 = magazine quality. 3 = competent but plain, repetitive
+        staging or cramped bubbles. 1 = cluttered, muddy, inconsistent or crowded with text.
+      legibility: |
+        At phone size every panel reads in order and every bubble and sign is crisp. 5 = all crisp. 3 = one small garbled
+        or added word away from the joke. 1 = text the joke needs is garbled or too small.
+      rendering: |
+        Defects below the guard: 5 = nothing found on close inspection; 3 = two or three minor findings (a screen facing
+        the reader, a hand not quite gripping, small background lettering garbled); 1 = many minor findings.
+      cast: |
+        The story's real people and companies carry it, recognizably and fairly. 5 = the right people, recognizable.
+        3 = generic stand-ins where real people were available. 1 = the wrong person or a wrong identity.
+      bubble_korean: |
+        Dialogue sounds like Korean people talking (the natural-Korean markers applied to speech).
+      freshness: |
+        Not the same beats, gag shape, props or framing as the RECENT COMICS listed.
+  research:
+    guards: [fidelity_citation, korean, no_advice]
+    weights:
+      depth: 0.16
+      insight: 0.16
+      ease: 0.14
+      fluency: 0.12
+      natural_korean: 0.12
+      perspectives: 0.10
+      sourcing: 0.08
+      structure: 0.06
+      engagement: 0.06
+    guards_text:
+      fidelity_citation: |
+        Judge against the CITED PAGES supplied. FAIL when a cited source does not support the sentence it is attached to,
+        a URL is fabricated, two figures measured under different conditions are compared as one, or a self-report is
+        stated as independent fact.
+    criteria:
+      depth: |
+        Mechanisms, the numbers that matter, concrete examples. 5 = a practitioner learns how it works and what it costs.
+        3 = what happened, some numbers, little mechanism. 1 = a news summary.
+      insight: |
+        A clear, argued take the reader could not get from the headlines, with its limits stated.
+      perspectives: |
+        Technical, business, policy and community angles where they apply, and ties to earlier events or trends where
+        that genuinely illuminates.
+      sourcing: |
+        Claims are cited; primary sources (official docs, papers, filings) outweigh blog roundups; disagreeing sources
+        appear where they exist; uncited background is marked "(배경지식)".
+      structure: |
+        Headings track the argument; each section earns its place; the ending follows from the sections.
+      engagement: |
+        The opening pulls the reader in with a concrete scene or tension and the piece keeps momentum, never at the cost
+        of accuracy.
+  research_thread:
+    guards: [fidelity, korean, no_advice]
+    weights:
+      ease: 0.16
+      detail: 0.14
+      insight: 0.14
+      natural_korean: 0.12
+      hook: 0.12
+      flow: 0.10
+      fluency: 0.10
+      compression: 0.06
+      platform: 0.06
+    guards_text:
+      fidelity: |
+        Against both the CITED PAGES and the report: anything the thread adds beyond them, or a caveat in the report
+        dropped so that a claim becomes stronger, is FAIL.
+    criteria:
+      detail: |
+        Each post carries the specific mechanism or number that makes its point, not a summary of a summary.
+      insight: |
+        The thread leaves the reader with the report's argued take, not only its facts.
+      hook: |
+        Post 1 states the tension or the finding in plain words and makes the reader want post 2; each later post ends
+        where the next picks up. 5 = you would read to the end. 3 = informative but order-free. 1 = a table of contents.
+      flow: |
+        The order follows the argument; no two posts make the same point.
+      compression: |
+        What the report qualifies (self-reported, preview, one study) stays qualified in the thread.
+      platform: |
+        Each post stands alone on a phone screen: short paragraphs, no markup, numbered order, nothing cut mid-thought.
