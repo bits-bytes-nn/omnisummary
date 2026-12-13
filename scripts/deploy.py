@@ -79,8 +79,8 @@ def main():
 
     image_ref = os.getenv("DIGEST_IMAGE_REF", "")
     if os.getenv("FOUNDATION_ONLY") == "1":
-        # Bootstrap and a fresh account's first deploy, before any image exists. Never for an update of a
-        # deployed account: the foundation alone drops the exports the live application stack imports.
+        # Bootstrap and a fresh account's first deploy, before any image exists; the other stacks find the
+        # foundation's resources by name and by its published parameters, so they can follow later.
         app.synth()
         return
     if not image_ref.startswith("sha256:"):
@@ -110,7 +110,7 @@ def main():
         # Same reason as DIGEST_IMAGE_REF: an unpinned Runtime would move to whatever image was pushed last.
         raise SystemExit(
             f"RESEARCH_IMAGE_REF is unset or not a sha256 digest ({research_ref!r}): scripts/release.sh builds and "
-            "pushes the research image (Dockerfile.research) and exports its digest."
+            "pushes the research image (the Dockerfile's research target) and exports its digest."
         )
     OmniSummaryResearchStack(
         app,

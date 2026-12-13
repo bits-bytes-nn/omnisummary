@@ -11,17 +11,25 @@ from aws_cdk import aws_s3 as s3
 from aws_cdk import aws_sns as sns
 from aws_cdk import aws_sns_subscriptions as subs
 from aws_cdk import aws_sqs as sqs
+from aws_cdk import aws_ssm as ssm
 from aws_cdk.aws_bedrockagentcore import CfnMemory
 from constructs import Construct
 
 from shared import Config
 from shared.constants import THREADS_TOKEN_SECRET, THREADS_USER_SECRET
 from shared.naming import (
+    MEMORY_ID_KEY,
     SCORED_TEXTS_DAYS,
     SCORED_TEXTS_PREFIX,
     STATE_DIR,
     THREADS_IMAGE_PREFIX,
+    TOKEN_REFRESH_ROLE_KEY,
+    alerts_topic_name,
+    async_dlq_name,
     digest_memory_name,
+    ecr_repository_name,
+    edition_role_key,
+    infra_parameter_name,
     state_bucket_name,
 )
 
@@ -65,7 +73,7 @@ class OmniSummaryFoundationStack(Stack):
         self.ecr_repo = ecr.Repository(
             self,
             "AgentEcrRepo",
-            repository_name=f"{project_name}-{stage}-agent",
+            repository_name=ecr_repository_name(project_name, stage),
             removal_policy=RemovalPolicy.DESTROY,
             # Headroom over the pushes between deploys: an expired image is the digest the Lambdas run on.
             # Each release pushes two images (the Lambda image and the research Runtime's), so 60 keeps the
@@ -234,7 +242,7 @@ class OmniSummaryFoundationStack(Stack):
             )
         )
 
-        self.alerts_topic = sns.Topic(self, "AlertsTopic", topic_name=f"{project_name}-{stage}-alerts")
+        self.alerts_topic = sns.Topic(self, "AlertsTopic", topic_name=alerts_topic_name(project_name, stage))
         if alert_email:
             self.alerts_topic.add_subscription(subs.EmailSubscription(alert_email))
         if config.aws.s3_sync_user:
@@ -260,7 +268,7 @@ class OmniSummaryFoundationStack(Stack):
         self.async_dlq = sqs.Queue(
             self,
             "AsyncInvokeDLQ",
-            queue_name=f"{project_name}-{stage}-async-dlq",
+            queue_name=async_dlq_name(project_name, stage),
             retention_period=Duration.days(14),
         )
 
@@ -289,6 +297,53 @@ class OmniSummaryFoundationStack(Stack):
                     resources=[self.memory.attr_memory_arn, f"{self.memory.attr_memory_arn}/*"],
                 )
             )
+
+        # What the application and research stacks need from here: they find the bucket, repository, topic
+        # and queue by name and read the generated role ARNs and the memory id from these parameters at
+        # deploy time, so no CloudFormation export ties this stack to them.
+        published = {
+            **{edition_role_key(edition): role.role_arn for edition, role in self.edition_roles.items()},
+            TOKEN_REFRESH_ROLE_KEY: self.token_refresh_role.role_arn,
+            MEMORY_ID_KEY: self.memory_id,
+        }
+        for key, value in published.items():
+            ssm.StringParameter(
+                self,
+                f"Infra-{key.replace('/', '-')}",
+                parameter_name=infra_parameter_name(project_name, stage, key),
+                string_value=value,
+            )
+        # Grants the other stacks used to add to this stack's resources through cross-stack objects (the
+        # Lambdas' image pull and their failure destination). They now hold imported, immutable handles,
+        # so the grants live here.
+        self.ecr_repo.add_to_resource_policy(
+            iam.PolicyStatement(
+                actions=["ecr:BatchCheckLayerAvailability", "ecr:GetDownloadUrlForLayer", "ecr:BatchGetImage"],
+                principals=[iam.ServicePrincipal("lambda.amazonaws.com")],
+            )
+        )
+        for role in pipeline_roles:
+            self.async_dlq.grant_send_messages(role)
+        self._keep_legacy_exports()
+
+    def _keep_legacy_exports(self) -> None:
+        """Phase 1 of retiring the cross-stack exports (docs/operations.md): the deployed application and
+        research stacks still import these, and an export in use cannot be removed, so this release keeps
+        them while the consumers stop importing. Phase 2 deletes this method."""
+        for value in (
+            self.ecr_repo.repository_arn,
+            self.ecr_repo.repository_name,
+            self.memory_id,
+            self.alerts_topic.topic_arn,
+            self.state_bucket.bucket_name,
+            *(role.role_arn for role in self.edition_roles.values()),
+            self.token_refresh_role.role_arn,
+            self.async_dlq.queue_arn,
+            self.async_dlq.queue_name,
+            self.state_bucket.bucket_arn,
+            self.memory.attr_memory_arn,
+        ):
+            self.export_value(value)
 
     def _spend_guards(self, project_name: str, stage: str, monthly_usd: float, email: str) -> None:
         """A budget and an anomaly monitor on everything tagged Project=<project_name>: the account-wide

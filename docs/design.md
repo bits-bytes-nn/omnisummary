@@ -1820,7 +1820,7 @@ no-op이다.
 자율 에이전트다. 다이제스트와 분리된 독립 리서치이며 다이제스트 항목에 묶이지 않는다. 에이전트는 Amazon Bedrock
 AgentCore Runtime에서 Strands로 돈다([결정 기록](decisions.md#2026-12-13-리서치-에이전트를-agentcore-runtime으로-운영자-결정)).
 
-**실행 위치와 인증.** `omnisummary-dev-research` 스택이 Runtime(ARM64 컨테이너, `Dockerfile.research`), 그 IAM 역할,
+**실행 위치와 인증.** `omnisummary-dev-research` 스택이 Runtime(ARM64 컨테이너, Dockerfile의 `research` 타깃), 그 IAM 역할,
 Cognito 사용자 풀과 M2M 앱 클라이언트(클라이언트 자격증명 흐름, 범위 `omnisummary-research/invoke`)를 만든다. Runtime은 JWT
 인증기로 그 앱 클라이언트가 받은 토큰만 받는다. `research_cli.py`는 토큰을 받아(`adapters/agentcore_runtime.py`) Runtime을 HTTPS로
 부르고 Runtime의 JSON을 그대로 출력한다. 그래서 호출자(Discord의 OpenClaw)에게는 AWS 자격증명도 SSO 로그인도 필요 없고, 저장소
@@ -2390,7 +2390,7 @@ uv run pre-commit install                               # 1회 — 커밋 전 �
 
 배포 명령은 README의 [AWS 배포](../README.ko.md#aws-배포)를 따른다. 핵심은 둘이다. 푸시한 이미지의 sha256 digest를
 `DIGEST_IMAGE_REF`로 넘긴다(태그 문자열이 그대로면 CloudFormation이 Lambda를 다시 배포하지 않으니 `deploy.py`는 없으면
-거부한다). 리서치 Runtime의 ARM64 이미지(`Dockerfile.research`, `research-<커밋>` 태그)는 `RESEARCH_IMAGE_REF`로 같은 방식으로 넘긴다. `FOUNDATION_ONLY=1`은 bootstrap과 빈 계정의 첫 foundation 배포에만 쓴다(배포된 계정에서 foundation만 synth하면
+거부한다). 리서치 Runtime의 ARM64 이미지(Dockerfile의 `research` 타깃, `research-<커밋>` 태그)는 `RESEARCH_IMAGE_REF`로 같은 방식으로 넘긴다. `FOUNDATION_ONLY=1`은 bootstrap과 빈 계정의 첫 foundation 배포에만 쓴다(배포된 계정에서 foundation만 synth하면
 application 스택이 쓰는 export가 빠져 업데이트가 실패한다).
 
 **다이어그램.** README가 싣는 두 그림은 관리 방식이 다르다.

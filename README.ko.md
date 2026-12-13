@@ -137,7 +137,7 @@ docker run -d --name rsshub --restart unless-stopped -p 1200:1200 \
 
 ## 딥 리서치
 
-딥 리서치 에이전트는 Amazon Bedrock AgentCore Runtime(`omnisummary-dev-research` 스택, ARM64 컨테이너 `Dockerfile.research`)에서 돈다. `research_cli.py`는 Cognito 앱 클라이언트의 클라이언트 자격증명으로 토큰을 받아 Runtime의 JWT 인증을 거쳐 HTTPS로 호출하고, 같은 JSON을 출력한다. `--local`은 같은 실행을 이 프로세스에서 로컬 AWS 프로필로 돌린다(개발과 평가용). 에이전트는 도구 8개를 쓰는 Strands 에이전트다. `web_search`, `community_search`(Reddit, X, HN, Substack), `search_papers`(OpenAlex), `read_url`, `recall_trends`, `recall_digest`, `attach_image`, `deliver_report`다.
+딥 리서치 에이전트는 Amazon Bedrock AgentCore Runtime(`omnisummary-dev-research` 스택, ARM64 컨테이너, Dockerfile의 `research` 타깃)에서 돈다. `research_cli.py`는 Cognito 앱 클라이언트의 클라이언트 자격증명으로 토큰을 받아 Runtime의 JWT 인증을 거쳐 HTTPS로 호출하고, 같은 JSON을 출력한다. `--local`은 같은 실행을 이 프로세스에서 로컬 AWS 프로필로 돌린다(개발과 평가용). 에이전트는 도구 8개를 쓰는 Strands 에이전트다. `web_search`, `community_search`(Reddit, X, HN, Substack), `search_papers`(OpenAlex), `read_url`, `recall_trends`, `recall_digest`, `attach_image`, `deliver_report`다.
 
 공개하기 전에 `deliver_report`가 검사한다. 인용한 URL이 모두 도구 호출 결과에서 나왔는지, 별도 모델이 보기에 주장마다 출처가 뒷받침하는지, Threads 한도 안에 드는지, 이미지가 인용한 페이지의 것인지 본다. 검사에 걸리면 고쳐 쓰도록 돌려보낸다.
 
@@ -168,8 +168,8 @@ unset FOUNDATION_ONLY   # application 스택이 생긴 뒤에는 설정하지 �
 # 2. 이미지 빌드와 푸시
 ECR_URI="$(aws sts get-caller-identity --query Account --output text).dkr.ecr.<region>.amazonaws.com/omnisummary-<stage>-agent"
 aws ecr get-login-password --region <region> | docker login --username AWS --password-stdin "${ECR_URI%%/*}"
-docker build --platform linux/amd64 --provenance=false -t "${ECR_URI}:latest" . && docker push "${ECR_URI}:latest"
-docker buildx build --platform linux/arm64 --provenance=false -f Dockerfile.research -t "${ECR_URI}:research-latest" --push .
+docker build --platform linux/amd64 --provenance=false --target lambda -t "${ECR_URI}:latest" . && docker push "${ECR_URI}:latest"
+docker buildx build --platform linux/arm64 --provenance=false --target research -t "${ECR_URI}:research-latest" --push .
 
 # 3. 이미지의 sha256 digest로 고정해 배포
 export DIGEST_IMAGE_REF=$(aws ecr describe-images --region <region> --repository-name omnisummary-<stage>-agent \
