@@ -291,7 +291,7 @@ async def extract_url(url: str, *, cap: int) -> str:
 EXTRACT_BATCH_SIZE = 20
 
 
-async def extract_pages(urls: list[str]) -> dict[str, str]:
+async def extract_pages(urls: list[str], *, stage: str = "page-fill") -> dict[str, str]:
     """Page text for each URL Tavily could read, keyed by URL. Best-effort: a failed batch or a
     missing key yields fewer entries, never an error, so a caller keeps whatever text it had."""
     client = await asyncio.to_thread(tavily_client)
@@ -304,7 +304,7 @@ async def extract_pages(urls: list[str]) -> dict[str, str]:
                 response = await client.extract(
                     urls=urls[start : start + EXTRACT_BATCH_SIZE], format="text", include_usage=True
                 )
-                record_tavily_usage("page-fill", "extract", response)
+                record_tavily_usage(stage, "extract", response)
             except Exception as e:
                 logger.warning(
                     "Tavily extract failed for %d URL(s): %s", len(urls[start : start + EXTRACT_BATCH_SIZE]), e

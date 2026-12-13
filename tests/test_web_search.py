@@ -649,3 +649,80 @@ class TestYoutubeVideoId:
 
         assert youtube_video_id("https://example.com/watch?v=4pG3SJQPAwk") == ""
         assert youtube_video_id("https://www.youtube.com/@DwarkeshPatel") == ""
+
+
+class TestFullTextAndStoryQueries:
+    @pytest.mark.asyncio
+    async def test_full_text_reads_only_pages_that_passed_the_check(self, monkeypatch):
+        monkeypatch.setattr("adapters.collectors.web_search.resolve_secret", lambda *a, **k: "key")
+        monkeypatch.setattr(
+            "adapters.collectors.web_search.access_controlled", AsyncMock(return_value={"https://paid.example/1"})
+        )
+        pages = AsyncMock(return_value={"https://open.example/2": "the whole article " * 50})
+        monkeypatch.setattr("adapters.collectors.web_search.extract_pages", pages)
+        c = _search_collector(full_text=True)
+        client = MagicMock()
+        client.search = AsyncMock(
+            return_value={
+                "results": [
+                    _result(0.9, url="https://paid.example/1", title="P"),
+                    _result(0.9, url="https://open.example/2", title="O"),
+                ]
+            }
+        )
+        c._client_instance = client
+        items = await c.collect()
+        assert pages.await_args.args[0] == ["https://open.example/2"]
+        assert pages.await_args.kwargs == {"stage": "web-fill"}
+        # Three queries return the same result; the aggregator dedups them later.
+        assert {i.url for i in items} == {"https://open.example/2"}
+        assert all(i.text.startswith("body\n\nthe whole article") for i in items)
+
+    @pytest.mark.asyncio
+    async def test_full_text_off_extracts_nothing(self, monkeypatch):
+        monkeypatch.setattr("adapters.collectors.web_search.resolve_secret", lambda *a, **k: "key")
+        pages = AsyncMock(return_value={})
+        monkeypatch.setattr("adapters.collectors.web_search.extract_pages", pages)
+        c = _search_collector()
+        client = MagicMock()
+        client.search = AsyncMock(return_value={"results": [_result(0.9, url="https://open.example/2")]})
+        c._client_instance = client
+        await c.collect()
+        pages.assert_not_awaited()
+
+    @pytest.mark.asyncio
+    async def test_story_queries_off_by_default(self):
+        c = _search_collector()
+        c._api_key = "key"
+        assert await c.follow_up([_item("A title")]) == []
+
+    @pytest.mark.asyncio
+    async def test_story_queries_search_what_the_other_sources_discuss(self, monkeypatch):
+        seen: list[str] = []
+        factory = MagicMock()
+        factory.get_model.return_value = RunnableLambda(
+            lambda p: (seen.append(str(p)), AIMessage(content='["Acme v2 launch original report"]'))[1]
+        )
+        factory.truncate_to_tokens = lambda text, n: text
+        c = _search_collector(models=factory, story_queries=2)
+        c._api_key = "key"
+        client = MagicMock()
+        client.search = AsyncMock(return_value={"results": [_result(0.9, url="https://acme.example/blog", title="A")]})
+        c._client_instance = client
+        items = await c.follow_up([_item("Acme ships v2 (RT)")])
+        assert "most significant distinct stories" in seen[0] and "Acme ships v2" in seen[0]
+        assert client.search.await_args.kwargs["query"] == "Acme v2 launch original report"
+        assert [(i.url, i.metadata["trend_name"]) for i in items] == [("https://acme.example/blog", "story")]
+
+
+def _item(title: str):
+    from domain.models import CollectedItem
+
+    return CollectedItem(
+        item_id=title,
+        source_type=SourceType.RSS,
+        title=title,
+        url=f"https://feed.example/{abs(hash(title))}",
+        text="t",
+        published_at=datetime(2026, 6, 2, tzinfo=UTC),
+    )
