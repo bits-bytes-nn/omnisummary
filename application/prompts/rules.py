@@ -65,18 +65,20 @@ VISUAL_STYLE_AESTHETIC: str = (
     "eyes and an expression on every person, background figures included"
 )
 # Appended to every art-director instruction. Real people may be drawn (editorial-cartoon
-# practice), but a company or country is never an ethnically-coded human.
+# practice), but a company or country is never an ethnically-coded human, and nothing humiliates or defames a
+# real person: an always-on rule since the parody comics (owner's call 2026-12-13; it used to ride only on the
+# moderation retry below).
 VISUAL_GUARDRAILS: str = (
     "Recognisable depictions of real people are fine. Do NOT, however, personify a company or "
     "a country as an ethnically-coded human; use the real people involved, or the company's "
-    "logo or product instead."
+    "logo or product instead. Nothing humiliating, and nothing that could read as defamatory of a real person."
 )
 # Appended to the instruction when the image model's moderation blocks the first render,
 # to soften tone before a single retry.
 VISUAL_MODERATION_SOFTENING: str = (
     "IMPORTANT: keep it clearly safe-for-work and good-natured. "
     "Keep the real people, drawn as friendly caricatures in neutral, everyday actions; "
-    "nothing violent, sexual or humiliating, and nothing that could read as defamatory."
+    "nothing violent or sexual."
 )
 
 # Kept deliberately LEAN: an over-specified sheet (fixed outfit down to the socks, a repeated
