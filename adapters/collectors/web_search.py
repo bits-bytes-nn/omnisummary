@@ -13,9 +13,9 @@ from tavily.errors import TimeoutError as TavilyTimeoutError
 from tavily.errors import UsageLimitExceededError
 
 from adapters.aws import resolve_secret
-from adapters.research_backends import access_controlled, record_tavily_usage, tavily_client
+from adapters.research_backends import access_controlled, extract_pages, record_tavily_usage, tavily_client
 from application.ports import LanguageModels
-from application.prompts import RefineQueryPrompt
+from application.prompts import BasePrompt, RefineQueryPrompt, StoryQueryPrompt
 from domain.aggregator import normalize_url, youtube_video_id
 from domain.models import CollectedItem, generate_item_id
 from shared import DOMAIN_TO_SOURCE, PLATFORM_HOSTS, SourceType, logger, parse_json_from_llm_output, retry_async
@@ -30,6 +30,10 @@ from .youtube import YOUTUBE_API_BASE, fetch_youtube_transcript
 # UsageLimitExceededError; an exhausted plan is a different code). Every other tavily.errors type —
 # a missing/invalid key, a 400, a 403 — is a VERDICT, and retrying it only delays the DEGRADED
 # report the health check owes the operator.
+# How much of the other sources' titles the story-query step reads: enough for a day's 600 investing titles to be
+# cut rather than sent whole (one Sonnet call).
+_STORY_TITLES_TOKENS = 6000
+
 _RETRIABLE_SEARCH_ERRORS: tuple[type[BaseException], ...] = (
     TimeoutError,
     TavilyTimeoutError,
@@ -54,6 +58,7 @@ class WebSearchCollector(BaseCollector):
         self.domain = domain
         self._api_key = ""
         self._client_instance: AsyncTavilyClient | None = None
+        self._models = models
         self._llm = models.get_model(ModelStage.QUERY_REFINE) if models else None
 
     @property
@@ -111,25 +116,69 @@ class WebSearchCollector(BaseCollector):
 
         refined_items = await self._refine_search(broad_items, semaphore)
         # Duplicates across queries are left to the aggregator, which dedups every source by URL and title.
-        all_items = broad_items + refined_items
-        # Tavily reads results from its own servers: a page that is paid or bot-checked for a reader
-        # would reach the digest around its control. Exclude lists only learned of each such host
-        # after a story from it shipped.
-        # Platform pages (X, Reddit, YouTube) are not a publisher's control to respect or get around.
-        checked = [it.url for it in all_items if urlparse(normalize_url(it.url)).netloc not in PLATFORM_HOSTS]
+        all_items = await self._readable(broad_items + refined_items)
+        logger.info("Web search collector gathered %d items total (after refinement)", len(all_items))
+        return all_items
+
+    async def follow_up(self, others: list[CollectedItem]) -> list[CollectedItem]:
+        """Searches derived from the other sources' items, run after they are collected (`story_queries`): the
+        refine model names the most significant stories in their titles and a query for each finds the open
+        original report or analysis. Off at 0; a failure costs only these extra results."""
+        if not self.config.story_queries or not self._api_key or not self._llm or not others:
+            return []
+        titles = "\n".join(f"- {item.title}" for item in others if item.title)
+        if self._models is not None:
+            titles = self._models.truncate_to_tokens(titles, _STORY_TITLES_TOKENS)
+        queries = await self._queries(
+            titles, self.config.story_queries, self.config.story_query_rules, prompt=StoryQueryPrompt
+        )
+        if not queries:
+            return []
+        logger.info("Story-derived web queries: %s", queries)
+        semaphore = asyncio.Semaphore(self.config.max_concurrency)
+        tasks = [asyncio.ensure_future(self._search_trend(q, [], "story", semaphore=semaphore)) for q in queries]
+        found = await gather_collector_results(tasks, labels=[f"story: {q}" for q in queries])
+        if found.failed:
+            logger.warning("%d/%d story-derived web queries failed", found.failed, found.total)
+        items = await self._readable(found.items)
+        logger.info("Story-derived web search kept %d item(s) from %d queries", len(items), len(queries))
+        return items
+
+    async def _readable(self, items: list[CollectedItem]) -> list[CollectedItem]:
+        """The results a reader can open, with their page text when `full_text` is on.
+
+        Tavily reads results from its own servers: a page that is paid or bot-checked for a reader would reach
+        the digest around its control. Exclude lists only learned of each such host after a story from it
+        shipped. Platform pages (X, Reddit, YouTube) are not a publisher's control to respect or get around.
+        Only pages that passed this check are ever extracted."""
+        checked = [it.url for it in items if urlparse(normalize_url(it.url)).netloc not in PLATFORM_HOSTS]
         blocked = await access_controlled(checked)
         if blocked:
-            refused = Counter(it.metadata.get("trend_name") or "" for it in all_items if it.url in blocked)
+            refused = Counter(it.metadata.get("trend_name") or "" for it in items if it.url in blocked)
             logger.info(
                 "Web search: the page check refused %d of %d results (%s)",
                 len(blocked),
                 len(checked),
                 ", ".join(f"'{name}' {count}" for name, count in sorted(refused.items())),
             )
-        all_items = [it for it in all_items if it.url not in blocked]
-        logger.info("Web search collector gathered %d items total (after refinement)", len(all_items))
+        kept = [it for it in items if it.url not in blocked]
+        if self.config.full_text and kept:
+            await self._add_page_text(kept)
+        return kept
 
-        return all_items
+    @staticmethod
+    async def _add_page_text(items: list[CollectedItem]) -> None:
+        """Append the page text to the snippet (the snippet stays first, as with RSS fill: a news page opens on
+        menus). A page that reads shorter or not at all leaves the snippet."""
+        pages = await extract_pages(list(dict.fromkeys(it.url for it in items)), stage="web-fill")
+        filled = added = 0
+        for item in items:
+            page = pages.get(item.url, "")
+            if len(page) > len(item.text):
+                item.text = f"{item.text.strip()}\n\n{page}" if item.text.strip() else page
+                filled += 1
+                added += len(page)
+        logger.info("Web search: added the page text to %d of %d results (+%d chars)", filled, len(items), added)
 
     async def _refine_search(
         self, broad_items: list[CollectedItem], semaphore: asyncio.Semaphore | None = None
@@ -141,7 +190,8 @@ class WebSearchCollector(BaseCollector):
             logger.info("Skipping web search refinement: no broad-phase items to refine from")
             return []
 
-        queries = await self._generate_refined_queries(broad_items)
+        titles = "\n".join(f"- {item.title}" for item in broad_items)
+        queries = await self._queries(titles, self.config.max_refine_queries, self.config.refine_rules)
         if not queries:
             return []
 
@@ -158,29 +208,33 @@ class WebSearchCollector(BaseCollector):
             logger.warning("All %d refined web-search queries returned no items; using broad results only", len(tasks))
         return refined.items
 
-    async def _generate_refined_queries(self, items: list[CollectedItem]) -> list[str]:
+    async def _queries(
+        self,
+        titles: str,
+        max_queries: int,
+        rules: str,
+        *,
+        prompt: type[BasePrompt] = RefineQueryPrompt,
+    ) -> list[str]:
         if not self._llm:
             return []
-        titles = "\n".join(f"- {item.title}" for item in items)
-        chain = RefineQueryPrompt.get_prompt() | self._llm | StrOutputParser()
-
+        chain = prompt.get_prompt() | self._llm | StrOutputParser()
         try:
             raw = await chain.ainvoke(
                 {
                     "titles": titles,
-                    "max_queries": self.config.max_refine_queries,
+                    "max_queries": max_queries,
                     "domain": self.domain,
-                    "refine_rules": self.config.refine_rules,
+                    "refine_rules": rules,
                     # reference_time is midnight at the END of the digest date, so step back into that day.
                     "today": ((self.reference_time or datetime.now(UTC)) - timedelta(seconds=1)).date().isoformat(),
                 }
             )
             queries = parse_json_from_llm_output(raw)
             if isinstance(queries, list):
-                return [q for q in queries if isinstance(q, str)][: self.config.max_refine_queries]
+                return [q for q in queries if isinstance(q, str)][:max_queries]
         except Exception:
-            logger.warning("Failed to generate refined queries via LLM, falling back to broad results", exc_info=True)
-
+            logger.warning("Failed to generate web queries via the refine model", exc_info=True)
         return []
 
     async def _search_trend(

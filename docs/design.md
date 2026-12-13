@@ -191,7 +191,7 @@ config에 두지 않고 `bootstrap.collectors`가 수집기 생성자로 넘긴�
 | `rss` | `feeds`, `max_concurrency`(기본 5) | RSS 피드 URL 목록과 동시 fetch 상한 |
 | `reddit` | `subreddits`, `sort`, `limit` | 서브레딧, 정렬, 개수 |
 | `youtube` | `channels`, `max_videos_per_channel`, `resolve_timeout`, `transcript_timeout`, `transcript_language`, `max_concurrency`, `park_required` | 채널, 영상 수, 자막 관련 설정, 동시 채널 상한, AWS에서 park 파일 부재를 DEGRADED로 볼지([§4.2](#42-s3-park-파일-로더)) |
-| `web_search` | `trend_searches`, `max_results_per_query`, `max_refine_queries`, `refine_rules`, `max_concurrency` | Tavily 검색과 정제 쿼리의 규칙(판마다 다르다, 정제 모델은 `models.stages.query-refine`). 정제가 묻는 분야는 `pipeline.domain`을 그대로 쓴다 |
+| `web_search` | `trend_searches`, `max_results_per_query`, `max_refine_queries`, `refine_rules`, `max_concurrency`, `full_text`, `story_queries`, `story_query_rules` | Tavily 검색과 정제 쿼리의 규칙(판마다 다르다, 정제 모델은 `models.stages.query-refine`). 정제가 묻는 분야는 `pipeline.domain`을 그대로 쓴다. `full_text`는 페이지 확인을 통과한 결과의 페이지 본문을 붙이고(Tavily extract, 5페이지당 1크레딧), `story_queries`는 다른 소스가 모인 뒤 그 제목에서 그날 주요 사건의 원문·분석을 찾는 쿼리를 그만큼 만든다(`StoryQueryPrompt`). 둘 다 꺼져 있고 `scripts/web_ab.py`로 1주일 A/B 중이다([결정 기록](decisions.md)) |
 | `rsshub` | `base_url`, `accounts`, `max_concurrency` | X 계정(로컬 컨테이너 또는 S3)과 동시 fetch 상한 |
 | `aws_whats_new` | `include_tags`, `max_pages`(기본 10, 쪽당 100건), `page_delay_sec` | AWS What's New 공지 중 태그가 맞는 것([§4.4a](#44a-aws-whats-new-aws_whats_newpy)). 기본은 꺼짐이고 주간 AWS판이 켠다 |
 | `naver_research` | `categories`(코드 기본 company·industry·invest·economy, 투자판은 debenture를 더한다; 같은 종목·같은 날 기업 리포트는 한 건으로 묶는다), `max_pages`(기본 10, 쪽당 50건), `page_delay_sec` | 네이버 증권 리서치의 국내 증권사 리포트([§4.4](#44-네이버-증권-리서치-naver_researchpy)). 기본은 꺼짐이고 투자판이 켠다 |
