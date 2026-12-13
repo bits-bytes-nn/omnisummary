@@ -56,6 +56,8 @@ SSM_SECRET_ENV_VARS: dict[str, str] = {
     "tavily-api-key": "TAVILY_API_KEY",
     "openai-api-key": "OPENAI_API_KEY",
     "youtube-api-key": "YOUTUBE_API_KEY",
+    # Optional: keyless OpenAlex calls share a small daily budget per IP and answer 429 past it.
+    "openalex-api-key": "OPENALEX_API_KEY",
     THREADS_TOKEN_SECRET: "THREADS_ACCESS_TOKEN",
     THREADS_USER_SECRET: "THREADS_USER_ID",
 }

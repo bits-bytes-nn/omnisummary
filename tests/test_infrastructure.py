@@ -90,6 +90,8 @@ class TestNoSecretsInTheTemplate:
             "Ssmyoutubeapikey075309A5": "/omnisummary/dev/youtube-api-key",
             "Ssmthreadsaccesstoken0591E7DF": "/omnisummary/dev/threads-access-token",
             "Ssmthreadsuserid67A268F6": "/omnisummary/dev/threads-user-id",
+            # Added 2026-12-13; the five above are unchanged.
+            "Ssmopenalexapikey4BDA7513": "/omnisummary/dev/openalex-api-key",
         }
         params = application.find_resources("AWS::SSM::Parameter")
         assert {logical_id: r["Properties"]["Name"] for logical_id, r in params.items()} == deployed

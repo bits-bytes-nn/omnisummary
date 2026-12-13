@@ -1966,7 +1966,7 @@ spec에서 이름과 인자, 한 줄 요약을 뽑아 `<tools>` 블록을 만든
 **`community_search(query)`** — Reddit과 X, HN, Substack의 반응을 본다. `community_search_domains`를
 `include_domains`로 넘긴다.
 
-**`search_papers(query)`** — OpenAlex `works?search=`다(`paper_search`, 키 없음, 하루 약 100회 무료). 자연어
+**`search_papers(query)`** — OpenAlex `works?search=`다(`paper_search`, 선택적 키 `OPENALEX_API_KEY` / SSM `openalex-api-key`: 키 없는 호출은 IP당 하루 공용 예산을 나눠 쓰고 넘으면 429). 자연어
 쿼리를 받고 `filter=has_abstract:true`로 초록이 있는 논문만 받는다. 게시일과 피인용 수를 붙이고, 역색인으로 오는
 초록을 문장으로 되살린다. 429와 5xx는 retry와 backoff를 거친다. 키 없는 Semantic Scholar는 이 환경에서 7회 호출
 모두 429였고, 그래서 리포트에 논문이 한 편도 실리지 않았다.

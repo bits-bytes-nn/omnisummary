@@ -239,9 +239,9 @@ filter @message like /Evidence rewrote|Evidence queries failed|Evidence implicat
 ```
 
 근거 시사점의 논문 검색(OpenAlex)은 키 없이 IP당 하루 공용 예산을 나눠 쓰고, 넘으면 429를 답한다. 검색이 실패하면 다이제스트 로그에
-`Evidence searches failed: OpenAlex 429 x5`처럼 백엔드와 상태가 남는다. 무료 키(이메일 확인)를 받으면 로컬은 `.env`의 `OPENALEX_API_KEY`로
-바로 쓴다. Lambda에 쓰려면 SSM 비밀값 파라미터를 하나 더 만들어야 하는데, 스택 템플릿이 바뀐다. 그때 `SSM_SECRET_ENV_VARS`에 넣고 백엔드가 `resolve_secret`으로 읽게 바꾼 코드와
-함께 배포하고 `scripts/put_secrets.py`로 값을 넣는다.
+`Evidence searches failed: OpenAlex 429 x5`처럼 백엔드와 상태가 남는다. 무료 키(이메일 확인)는 `.env`의 `OPENALEX_API_KEY`에 두면
+로컬에서 바로 쓰이고, Lambda는 SSM `openalex-api-key` 파라미터에서 읽는다(프로세스당 한 번). 값은 `uv run python scripts/put_secrets.py`로
+넣는다. 확인: `uv run python scripts/put_secrets.py --verify`에서 `openalex-api-key`가 SecureString이고, 다음 실행 로그에 OpenAlex 429가 없다.
 
 근거 시사점(`pipeline.evidence_remarks`)을 끄려면 `config/config.yaml`이나 `config/invest.yaml`에서 `false`로 바꾸고
 `scripts/release.sh`로 배포한다. 설정이 이미지에 들어가므로 배포 전에는 반영되지 않는다. 끄면 에디터 예산의 유보(80자)도 함께
