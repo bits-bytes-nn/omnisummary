@@ -356,6 +356,9 @@ class PipelineConfig(_StrictModel):
     # tokens a run, eleven times the AI/ML edition's.
     ranking_text_max_chars: int | None = Field(default=None, ge=1)
     ranking_batch_size: int = Field(default=40, ge=1)
+    # Ranking Health emails only below this share of candidates scored; above it the loss is logged (the 30-day
+    # cases sat at 87-88% from model parse failures, with nothing for the operator to do).
+    ranking_alert_min_coverage: float = Field(default=0.8, ge=0.0, le=1.0)
     # How many ranking batches may be in flight against Bedrock at once. Unbounded fan-out threw
     # every batch at Converse simultaneously, so a large day self-throttled (ThrottlingException)
     # and dropped whole batches of candidates.

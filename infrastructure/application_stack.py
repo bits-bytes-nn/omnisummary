@@ -269,9 +269,11 @@ class OmniSummaryApplicationStack(Stack):
                 )
                 duration.add_alarm_action(alarm_action)
 
-        # Catches an empty digest AND a skipped run: the EMF metric lands once a run, so a window as long as the
-        # gap between runs (24h days, all breaching, missing-data=BREACHING) fires on both, and a weekly
-        # edition's six quiet days stay green. CloudWatch caps period * evaluations at 7 days.
+        # A daily edition: the EMF metric lands once a run, so a 24h window with missing-data=BREACHING catches both
+        # an empty digest and a skipped run. A weekly edition: missing data is NOT breaching (its six quiet days,
+        # and the days before its first run, are not failures; a breaching window sat in ALARM from the deploy on
+        # 2026-12-13 until the first datapoint), and any 0 among its days alarms (datapoints_to_alarm=1). A skipped
+        # weekly run then shows only through the Lambda error alarms. CloudWatch caps period * evaluations at 7 days.
         # One per edition, each on its own dimension map, so one edition's run cannot keep another's green.
         for edition, days in (editions or {"": 1}).items():
             empty_digest = cloudwatch.Metric(
@@ -286,8 +288,10 @@ class OmniSummaryApplicationStack(Stack):
                 threshold=1,
                 comparison_operator=cloudwatch.ComparisonOperator.LESS_THAN_THRESHOLD,
                 evaluation_periods=days,
-                datapoints_to_alarm=days if days > 1 else None,
-                treat_missing_data=cloudwatch.TreatMissingData.BREACHING,
+                datapoints_to_alarm=1 if days > 1 else None,
+                treat_missing_data=(
+                    cloudwatch.TreatMissingData.NOT_BREACHING if days > 1 else cloudwatch.TreatMissingData.BREACHING
+                ),
             )
             empty_digest.add_alarm_action(alarm_action)
 

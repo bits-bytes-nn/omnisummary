@@ -67,6 +67,12 @@ aws logs filter-log-events --profile research --region ap-northeast-2 --log-grou
 
 ### Source Health
 
+메일은 바뀐 것이 있을 때만 온다(`domain/alerting.py`). 소스가 새로 나빠졌을 때, 나쁜 상태의 종류가 바뀌었을 때, 실패한 소스의
+오류 내용이 바뀌었을 때, 회복했을 때(제목 끝이 `OK`)다. 같은 실패가 이어지는 날은 로그에만 남고, 7일에 한 번 `Source Health reminder`
+메일이 이어지는 실패를 모아 보낸다. 마지막 상태는 판마다 상태 버킷의 `alert_state.json`에 있고, 지우면 다음 실행이 지금 나쁜 소스를
+모두 새것으로 보고 한 번 메일을 보낸다. 11-14~12-13 기록에 대어 보면 Source Health 메일 52통이 10통으로 줄어든다(Reddit 404 첫날, Tavily
+한도 시작과 회복, 주간 알림).
+
 | 상태 | 뜻 | 할 일 |
 |------|----|-------|
 | `FAILED` | 소스가 아예 실패했다 | 보고서의 오류를 본다. 같은 소스가 이틀 연속 실패하면 일시적인 장애가 아니다. 알림 제목에 실패한 소스 이름이 붙으니, 매일 오는 소스 말고 새 이름이 보이면 바로 본다. 원인이 바깥에 있으면 그것을 고치고, 소스가 사라졌으면 끌지 운영자가 정한다 |
@@ -96,8 +102,9 @@ tail -1 digest_state/last_park_sync_rsshub.txt   # 정상 동기화로 기록된
 
 ### Ranking Health
 
-랭킹 배치 하나가 재시도까지 실패해 후보 일부가 빠진 채 다이제스트가 나갔다는 뜻이다. 게시물 자체는 정상이다. 30일 동안의
-3건은 모두 모델 응답이 스키마 밖이었던 경우였고, 할 일은 없다. 다이제스트 로그의 `returned no valid rankings (stop reason …)`가
+랭킹 배치 하나가 재시도까지 실패해 후보 일부가 빠진 채 다이제스트가 나갔다는 뜻이다. 게시물 자체는 정상이다. 메일은 채점된 후보가
+`pipeline.ranking_alert_min_coverage`(기본 80%)보다 적을 때만 오고, 그 위의 손실은 로그에만 남는다. 30일 동안의 3건(87~88%)은 모두
+모델 응답이 스키마 밖이었던 경우였고, 할 일은 없었다. 다이제스트 로그의 `returned no valid rankings (stop reason …)`가
 원인(`refusal`, `max_tokens` 등)을 남긴다. 같은 경고가 며칠 이어지거나 원인이 스로틀·권한이면 Bedrock을 본다.
 
 
@@ -134,7 +141,7 @@ tail -1 digest_state/last_park_sync_rsshub.txt   # 정상 동기화로 기록된
 | `DigestErrorsAlarm`, `VisualErrorsAlarm`, `InvestDigestErrorsAlarm`, `InvestVisualErrorsAlarm`, `AwsDigestErrorsAlarm`, `AwsVisualErrorsAlarm`, `ThreadsRefreshErrorsAlarm` | 그 Lambda가 예외로 끝났다 | 로그 그룹 `/aws/lambda/omnisummary-dev-digest`, `-visual`, `-invest-digest`, `-invest-visual`, `-aws-digest`, `-aws-visual`, `-threads-refresh`를 본다 |
 | 같은 이름의 `…TimeoutAlarm` | 실행 시간이 타임아웃의 90%에 닿았다 | 어느 단계가 느렸는지 로그를 본다 |
 | `EmptyDigestAlarm` / `InvestEmptyDigestAlarm` | 하루 동안 게시할 기사가 0건이었거나 다이제스트가 돌지 않았다 | 해당 판의 digest Lambda 로그를 본다 |
-| `AwsEmptyDigestAlarm` | 7일 동안 게시할 기사가 0건이었거나 주간 다이제스트가 돌지 않았다(24시간 구간 7개가 모두 비어야 울린다) | `omnisummary-dev-aws-digest` 로그를 본다. 데이터가 없으면 위반으로 세므로, 새로 배포한 직후 첫 실행 전까지는 ALARM 상태로 있다(2026-12-13 배포 직후 온 메일이 그것이다). 이 동안 첫 실행이 비어도 상태가 바뀌지 않아 새 메일은 오지 않으니, 첫 실행 뒤 로그를 직접 본다 |
+| `AwsEmptyDigestAlarm` | 지난 7일 중 실행이 게시할 기사 0건으로 끝난 날이 있다 | `omnisummary-dev-aws-digest` 로그를 본다. 주간 판은 데이터가 없는 날을 위반으로 세지 않으므로, 쉬는 6일과 첫 실행 전에는 울리지 않는다. 그 대신 실행 자체가 빠진 주는 이 알람이 아니라 Lambda 오류 알람과 로그로만 보인다 |
 | `AsyncDLQAlarm` | 실패한 digest·visual 실행이 DLQ에 쌓였다 | 아래 "그날을 다시 올리기"를 따른다 |
 
 
