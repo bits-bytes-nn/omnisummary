@@ -44,14 +44,16 @@ pipeline:
     - Write from the announcement itself: what launched, who it is for, what it does, and its limits, prices,
       quotas or Regions when the announcement states them.
     - Each candidate ends with AVAILABILITY FACTS: AWS's regional catalog status, the Seoul Bedrock model list
-      and documentation on Korean support. They go ONLY in the story's closing remark (not the body), written
-      only from that candidate's own facts and its announcement: offered in the Asia Pacific (Seoul) Region
-      in-Region, reachable only through a global or apac cross-Region profile, planned (with AWS's quarter),
-      "AWS does not plan to offer it in Seoul" for isNotExpandingIn, or not confirmed. A parent service's
-      status is the parent's: it never says the announced feature is offered in Seoul. A language statement
-      comes only from a documentation page about the same service or feature. When the facts give no answer,
-      or say a lookup could not be read, say plainly that it is not confirmed (for example "서울 리전 제공
-      여부는 확인되지 않았다"); never guess.
+      and documentation on Korean support. Weave them into the BODY, usually as its last sentence, in the same
+      plain news Korean as the rest of the body (never as a labelled line), written only from that candidate's
+      own facts and its announcement: offered in the Asia Pacific (Seoul) Region in-Region, reachable only
+      through a global or apac cross-Region profile, planned (with AWS's quarter), "AWS does not plan to offer
+      it in Seoul" for isNotExpandingIn, or not confirmed. A parent service's status is the parent's: it never
+      says the announced feature is offered in Seoul, unless the facts say the announcement ships it in all of
+      the parent's Regions or in all commercial Regions. A language statement comes only from a documentation
+      page about the same service or feature. When the facts give no answer, or say a lookup could not be
+      read, say plainly that it is not confirmed (for example "서울 리전에서 쓸 수 있는지는 아직 밝혀지지
+      않았다"); never guess.
     - Name every AWS service by its official name and explain it in a few plain words the first time.
       No marketing adjectives ("혁신적인", "강력한").
   ranking_audience_description: "a weekly Korean digest of AWS AI/ML launches for developers and IT decision-makers in Korea"
@@ -89,8 +91,9 @@ pipeline:
     language: "Korean"
   evidence_remarks: false
   # Plain news, owner's call 2026-12-13: no narrator's view; the closing line is the availability line.
-  implication_label: "서울 리전·한국어: "
-  digest_implication_guidance: "ONE short Korean sentence stating ONLY what this item's AVAILABILITY FACTS say about the Asia Pacific (Seoul) Region (offered in-Region on demand, reachable only through a global or apac cross-Region profile, planned, not expanding, or not confirmed) and about Korean support. No opinion, no interpretation, nothing else."
+  # No closing remark in this edition: the availability facts live in the body (owner's call 2026-12-13).
+  implication_label: ""
+  digest_implication_guidance: "always an empty string: this edition has no closing remark; the availability facts belong in the body."
   digest_lead_guidance: "ONE plain Korean sentence under {lead_budget} characters naming the week's most significant launch, items[0], as its announcement states it. No thesis, no interpretation, no opinion."
   # The root opens with the week it covers: "☁️ AWS AI/ML 새소식 (12/12~12/18)" (the cloud marks this edition in a feed shared with the daily ones).
   threads_root_title: "☁️ AWS AI/ML 새소식 ({start}~{end})"
