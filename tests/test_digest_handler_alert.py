@@ -299,3 +299,61 @@ class TestRankingFloor:
                 DigestResult(digest_text="b", ranking_health=health), date(2026, 12, 1), 0.8
             )
         client.assert_not_called()
+
+
+class TestAwsEditionRuns:
+    """The AWS edition's two reports per run (collectors, then availability) over consecutive runs."""
+
+    @staticmethod
+    def _config():
+        from pathlib import Path
+
+        from shared import Config
+
+        config = Config.from_yaml(str(Path(__file__).resolve().parents[1] / "config" / "aws-template.yaml"))
+        assert config.pipeline.availability is not None
+        return config
+
+    @staticmethod
+    def _run_once(config, store, day, collectors: HealthReport):
+        from domain.models import DigestResult
+
+        digest = DigestResult(digest_text="t")
+        digest.availability_health = SourceHealth(
+            name="availability", status=SourceStatus.DEGRADED, detail="regional catalog could not be read this run"
+        )
+        sns = MagicMock()
+        with patch("adapters.alerts.boto3.client", return_value=sns):
+            known = digest_handler._known_sources(config, collectors)
+            digest_handler._maybe_alert(collectors, None, store, day, known)
+            digest_handler._maybe_alert_availability(digest, store, day)
+        return sns.publish.call_args_list
+
+    def test_a_degraded_availability_emails_once_across_runs(self, monkeypatch):
+        monkeypatch.setenv("ALERT_SNS_TOPIC_ARN", "arn:aws:sns:::topic")
+        config, store = self._config(), MemoryStateStore()
+        collectors = HealthReport(sources=[SourceHealth(name="aws_whats_new", item_count=9)])
+        first = self._run_once(config, store, DAY, collectors)
+        second = self._run_once(config, store, DAY + timedelta(days=7), collectors)
+        assert len(first) == 1 and "availability" in first[0].kwargs["Subject"]
+        assert [c.kwargs["Subject"] for c in second] == ["[omnisummary] Source Health reminder (availability) — ALERT"]
+
+    def test_no_collector_ran_keeps_the_remembered_failures(self, monkeypatch):
+        monkeypatch.setenv("ALERT_SNS_TOPIC_ARN", "arn:aws:sns:::topic")
+        config, store = self._config(), MemoryStateStore()
+        self._run_once(config, store, DAY, _report_with_failure())
+        assert digest_handler._known_sources(config, HealthReport()) is None
+        self._run_once(config, store, DAY + timedelta(days=1), HealthReport())
+        assert "reddit" in AlertState.model_validate_json(store.read(ALERT_STATE_KEY) or "{}").sources
+
+    def test_the_one_input_report_never_sends_the_weekly_reminder(self, monkeypatch):
+        monkeypatch.setenv("ALERT_SNS_TOPIC_ARN", "arn:aws:sns:::topic")
+        store = MemoryStateStore()
+        degraded = HealthReport(
+            sources=[SourceHealth(name="availability", status=SourceStatus.DEGRADED, detail="catalog unread")]
+        )
+        sns = MagicMock()
+        with patch("adapters.alerts.boto3.client", return_value=sns):
+            digest_handler._maybe_alert(degraded, None, store, DAY, remind=False)
+            digest_handler._maybe_alert(degraded, None, store, DAY + timedelta(days=8), remind=False)
+        assert len(sns.publish.call_args_list) == 1

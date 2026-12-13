@@ -41,6 +41,7 @@ def _maybe_alert(
     state_store: StateStore | None,
     today: date,
     known: set[str] | None = None,
+    remind: bool = True,
 ) -> None:
     """Email the source health only on a change (domain.alerting): a newly unhealthy or recovered source, or a
     FAILED one failing for a new reason; an unchanged failure is logged, with a weekly reminder. A STALE source
@@ -48,9 +49,10 @@ def _maybe_alert(
     config watches (collectors.alert_on_empty) count as unhealthy. Without a state store (a local run) every
     unhealthy report is emailed, as before. The state is saved only once the email went out (or none was due), so
     a transition whose email failed is sent again next run. `known` names every source the edition still has; a
-    remembered source outside it is forgotten instead of being reported ongoing forever."""
+    remembered source outside it is forgotten instead of being reported ongoing forever. A report on one input
+    (`remind=False`) never sends the weekly reminder: it may run on a state the full report could not save."""
     previous = _alert_state(state_store)
-    decision = decide(previous, health, today, alert_on_empty, known)
+    decision = decide(previous, health, today, alert_on_empty, known, remind)
     unhealthy_now = unhealthy(health, alert_on_empty)
     if not decision.email and (state_store is not None or not unhealthy_now):
         _save_alert_state(state_store, decision.state)
@@ -72,8 +74,23 @@ def _maybe_alert(
     # The sources ride in the subject, so a new failure never hides under a known one's subject.
     named = decision.changed or decision.recovered or decision.ongoing or list(unhealthy_now)
     kind = "Source Health reminder" if decision.reminder else "Source Health"
-    if publish_alert(f"{kind} ({', '.join(named)})", "ALERT" if decision.changed or unhealthy_now else "OK", fields):
+    if publish_alert(
+        f"{kind} ({', '.join(named)})",
+        "ALERT" if decision.changed or decision.reminder or unhealthy_now else "OK",
+        fields,
+    ):
         _save_alert_state(state_store, decision.state)
+
+
+def _known_sources(config: Config, health: HealthReport) -> set[str] | None:
+    """Every source the edition still has, so a remembered one removed from config is forgotten. None when no
+    collector ran: an empty report says nothing about which sources exist and must not wipe the state."""
+    if not health.sources:
+        return None
+    known = {source.name for source in health.sources}
+    if config.pipeline.availability is not None:
+        known.add(AVAILABILITY_HEALTH_NAME)
+    return known
 
 
 def _save_alert_state(state_store: StateStore | None, state: AlertState) -> None:
@@ -117,7 +134,7 @@ def _maybe_alert_availability(digest: DigestResult | None, state_store: StateSto
     same change-only rule."""
     health = digest.availability_health if digest else None
     if health is not None:
-        _maybe_alert(HealthReport(sources=[health]), None, state_store, today)
+        _maybe_alert(HealthReport(sources=[health]), None, state_store, today, remind=False)
 
 
 def _maybe_alert_grounding(digest: DigestResult | None, digest_date: date) -> None:
@@ -184,10 +201,7 @@ async def _run(event: dict[str, Any] | None = None) -> None:
     )
     logger.info("Collected %d total items", len(collected_items))
     logger.info("Source health report:\n%s", health.summary())
-    known = {source.name for source in health.sources}
-    if config.pipeline.availability is not None:
-        known.add(AVAILABILITY_HEALTH_NAME)
-    _maybe_alert(health, config.collectors.alert_on_empty, state_store, digest_date, known)
+    _maybe_alert(health, config.collectors.alert_on_empty, state_store, digest_date, _known_sources(config, health))
 
     if not collected_items:
         logger.warning("No items collected. Exiting.")

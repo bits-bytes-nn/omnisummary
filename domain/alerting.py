@@ -56,11 +56,13 @@ def decide(
     today: date,
     watched_empty: list[str] | None = None,
     known: Collection[str] | None = None,
+    remind: bool = True,
 ) -> AlertDecision:
     """Compare this run's report with the last one. Only the sources the report covers are judged: a report about
     one input (the availability lookups) says nothing about the collectors. A FAILED source's detail is its
     failure's reason, so a new reason counts as a change; STALE and DEGRADED details carry counts that move every
-    day and do not. With `known`, a remembered source outside it (removed from config) is dropped silently."""
+    day and do not. With `known`, a remembered source outside it (removed from config) is dropped silently. A report on
+    one input passes `remind=False`: the weekly reminder belongs to the full report, which sees every source."""
     bad = unhealthy(report, watched_empty)
     sources = {name: s for name, s in previous.sources.items() if known is None or name in known}
     changed: list[str] = []
@@ -83,7 +85,7 @@ def decide(
             del sources[name]
     ongoing = [name for name in sources if name not in changed]
     due = previous.reminded is None or today - previous.reminded >= timedelta(days=REMINDER_DAYS)
-    reminder = bool(ongoing) and not changed and not recovered and due
+    reminder = remind and bool(ongoing) and not changed and not recovered and due
     sent = bool(changed or recovered or reminder)
     state = AlertState(sources=sources, reminded=today if sent else previous.reminded)
     return AlertDecision(changed=changed, recovered=recovered, ongoing=ongoing, reminder=reminder, state=state)

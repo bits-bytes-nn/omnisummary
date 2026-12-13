@@ -31,8 +31,8 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-# The local deep-research CLI's agent framework. No Lambda imports it, so the image (which installs no extras)
-# leaves it and its MCP/web-server dependencies out.
+# The deep-research agent framework: the image's `research` target (the AgentCore Runtime) installs it and
+# `--local` research runs need it; the Lambda target installs no extras, so it stays out of the Lambdas.
 research = [
     "strands-agents>=1.52.0",
 ]

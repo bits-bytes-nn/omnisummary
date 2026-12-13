@@ -15,6 +15,7 @@ from aws_cdk import aws_ssm as ssm
 from aws_cdk.aws_bedrockagentcore import CfnMemory
 from constructs import Construct
 
+from infrastructure.tagging import tag_managed_by_cdk
 from shared import Config
 from shared.constants import THREADS_TOKEN_SECRET, THREADS_USER_SECRET
 from shared.naming import (
@@ -54,9 +55,7 @@ class OmniSummaryFoundationStack(Stack):
 
         Tags.of(self).add("Project", project_name)
         Tags.of(self).add("Stage", stage)
-        # Not on the SSM parameters: a tag change is a property change, and on a secret placeholder that
-        # re-puts the placeholder over the live value (tests/test_infrastructure.py pins their tags).
-        Tags.of(self).add("ManagedBy", "CDK", exclude_resource_types=["AWS::SSM::Parameter"])
+        tag_managed_by_cdk(self)
 
         # The stack owns the state bucket, on every stage: it holds the post ledger that stops a second
         # post, so it is versioned (old versions kept 30 days), retained when the stack goes, private and

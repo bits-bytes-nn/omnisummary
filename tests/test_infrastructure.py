@@ -730,6 +730,11 @@ def test_a_monthly_budget_guards_the_projects_tagged_spend():
     )
     foundation.resource_count_is("AWS::CE::AnomalyMonitor", 1)
     foundation.resource_count_is("AWS::CE::AnomalySubscription", 1)
+    # ResourceTags on these is replace-on-change: a new tag re-creates a fixed-name monitor, the name clashes and
+    # the stack rolls back (2026-12-14), so the stack-wide ManagedBy tag skips them.
+    for kind in ("AWS::CE::AnomalyMonitor", "AWS::CE::AnomalySubscription"):
+        for resource in foundation.find_resources(kind).values():
+            assert "ManagedBy" not in json.dumps(resource["Properties"]), kind
 
 
 def test_no_budget_is_created_without_an_amount():
