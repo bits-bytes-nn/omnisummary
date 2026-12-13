@@ -98,7 +98,9 @@ def rejected(error: str, topic: str = "") -> tuple[dict[str, Any], int]:
 
 def with_env_edition(argv: list[str]) -> list[str]:
     """`argv` with `--edition` taken from OMNISUMMARY_EDITION when the caller gave none. The Runtime has no such
-    variable, so a client that only set it in its own environment silently read the AI/ML edition."""
+    variable, so a client that only set it in its own environment silently read the AI/ML edition. Options end
+    at a `--` separator: the flag goes before it, and an `--edition` after it is a positional, not a given flag."""
     edition = os.environ.get(EDITION_ENV, "").strip()
-    given = any(a == "--edition" or a.startswith("--edition=") for a in argv)
-    return [*argv, "--edition", edition] if edition and not given else list(argv)
+    end = argv.index("--") if "--" in argv else len(argv)
+    given = any(a == "--edition" or a.startswith("--edition=") for a in argv[:end])
+    return [*argv[:end], "--edition", edition, *argv[end:]] if edition and not given else list(argv)

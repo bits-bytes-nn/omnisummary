@@ -1,11 +1,12 @@
-"""When a source-health report is worth an email. A failure that has not changed (Reddit's 404, every day since
-2026-11-17: about 52 identical emails) buried the one that had (Tavily's spend limit, 11-25..30). So an email goes
-out on a TRANSITION — a source newly unhealthy, a different unhealthy status, a FAILED source failing for a
-different reason, or a recovery — and an unchanged failure is logged, with one reminder a week listing what is
-still failing. Pure: the caller keeps the state between runs."""
+"""When a source-health report is worth an email. An unchanged failure repeated daily buried a new one that had
+changed (docs/decisions.md, 2026-12-13). So an email goes out on a TRANSITION — a source newly unhealthy, a
+different unhealthy status, a FAILED source failing for a different reason, or a recovery — and an unchanged
+failure is logged, with one reminder a week listing what is still failing. Pure: the caller keeps the state
+between runs."""
 
 from __future__ import annotations
 
+from collections.abc import Collection
 from datetime import date, timedelta
 
 from pydantic import BaseModel, Field
@@ -50,14 +51,18 @@ def unhealthy(report: HealthReport, watched_empty: list[str] | None) -> dict[str
 
 
 def decide(
-    previous: AlertState, report: HealthReport, today: date, watched_empty: list[str] | None = None
+    previous: AlertState,
+    report: HealthReport,
+    today: date,
+    watched_empty: list[str] | None = None,
+    known: Collection[str] | None = None,
 ) -> AlertDecision:
     """Compare this run's report with the last one. Only the sources the report covers are judged: a report about
     one input (the availability lookups) says nothing about the collectors. A FAILED source's detail is its
     failure's reason, so a new reason counts as a change; STALE and DEGRADED details carry counts that move every
-    day and do not."""
+    day and do not. With `known`, a remembered source outside it (removed from config) is dropped silently."""
     bad = unhealthy(report, watched_empty)
-    sources = dict(previous.sources)
+    sources = {name: s for name, s in previous.sources.items() if known is None or name in known}
     changed: list[str] = []
     recovered: list[str] = []
     for source in report.sources:

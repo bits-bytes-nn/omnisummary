@@ -33,6 +33,16 @@ def threads_len(text: str) -> int:
     return total
 
 
+def threads_prefix(text: str, max_len: int) -> str:
+    """The longest prefix of text whose threads_len is at most max_len (a hard cut as Threads counts)."""
+    total = 0
+    for index, char in enumerate(text):
+        total += threads_len(char)
+        if total > max_len:
+            return text[:index]
+    return text
+
+
 # The longest subject Amazon SNS accepts: it must be shorter than 100 characters.
 SNS_SUBJECT_MAX_CHARS = 99
 
@@ -482,12 +492,12 @@ def split_sentences(text: str) -> list[str]:
 
 
 def truncate_at_word(text: str, max_len: int) -> str:
-    """Trim text to <=max_len on a whitespace boundary (never mid-word); if there's no space
-    in range, fall back to a hard character cut. Used only when prose has no sentence boundary."""
+    """Trim text to <=max_len (as threads_len counts) on a whitespace boundary (never mid-word); if there's no
+    space in range, fall back to a hard cut. Used only when prose has no sentence boundary."""
     text = text.strip()
-    if len(text) <= max_len:
+    if threads_len(text) <= max_len:
         return text
-    window = text[:max_len]
+    window = threads_prefix(text, max_len)
     cut = window.rfind(" ")
     return (window[:cut] if cut > 0 else window).rstrip()
 

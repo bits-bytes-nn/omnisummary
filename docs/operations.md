@@ -46,8 +46,8 @@ aws logs filter-log-events --profile research --region ap-northeast-2 --log-grou
 
 주간 AWS AI/ML판(`config/aws.yaml`, `OMNISUMMARY_EDITION=aws`)은 금요일 13:00 KST에 지난 금요일 실행 뒤의 AWS What's New 공지를
 `collectors.aws_whats_new.include_tags`의 태그로 걸러 읽는다. 에디터가 쓰기 전에 후보마다 AWS Knowledge MCP 서버의 리전별 제공
-현황, 서울 리전 Bedrock 모델 목록, 한국어 지원 문서 조각을 붙이고(`pipeline.availability`), 에디터가 본문에 서울 리전과 한국어 문장을 그
-사실로 쓴다. 조회가 실패하면 그 사실이 '이번 실행에서 읽지 못했다'로 적히고 Source Health 알림에 `availability` 소스가 DEGRADED로 온다(전부 실패하면 발표문만으로 쓴다). 예전 모델 키(`ranking_model`, `digest_model`, `trend_model`, `refine_model`, `pipeline.image_model`, `agent.model_id`)가 운영 설정에 남아 있으면 config 로드가 `Extra inputs are not permitted`로 멈춘다. 그 키는 `models:`(`default`, `stages`, `image`)로 옮긴다. 만화는
+현황, 서울 리전 Bedrock 모델 목록, 한국어 지원 문서 조각을 붙이고(`pipeline.availability`), 에디터가 그 사실을 본문에 녹여 서울 리전 제공 여부를 쓴다. 한국어 지원은 발표된 기능이 텍스트·음성·문서를
+다룰 때만 쓴다. 조회가 실패하면 그 사실이 '이번 실행에서 읽지 못했다'로 적히고 Source Health 알림에 `availability` 소스가 DEGRADED로 온다(전부 실패하면 발표문만으로 쓴다). 만화는
 그리지 않으므로(`pipeline.enable_comic: false`) 글만 올라가도 TEXT-ONLY 알림이 오지 않는다. 빈 다이제스트 알람은 7일 동안 게시가
 없을 때 울린다. 확인은 투자판과 같다(`OMNISUMMARY_EDITION=aws uv run python recall_cli.py digest <금요일 날짜>`, 비주얼 Lambda
 `omnisummary-dev-aws-visual`의 게시 줄). 태그 이름은 What's New 페이지의 JSON(`aws.amazon.com/api/dirs/items/search`)에서
@@ -70,8 +70,8 @@ aws logs filter-log-events --profile research --region ap-northeast-2 --log-grou
 메일은 바뀐 것이 있을 때만 온다(`domain/alerting.py`). 소스가 새로 나빠졌을 때, 나쁜 상태의 종류가 바뀌었을 때, 실패한 소스의
 오류 내용이 바뀌었을 때, 회복했을 때(제목 끝이 `OK`)다. 같은 실패가 이어지는 날은 로그에만 남고, 7일에 한 번 `Source Health reminder`
 메일이 이어지는 실패를 모아 보낸다. 마지막 상태는 판마다 상태 버킷의 `alert_state.json`에 있고, 지우면 다음 실행이 지금 나쁜 소스를
-모두 새것으로 보고 한 번 메일을 보낸다. 11-14~12-13 기록에 대어 보면 Source Health 메일 52통이 10통으로 줄어든다(Reddit 404 첫날, Tavily
-한도 시작과 회복, 주간 알림).
+모두 새것으로 보고 한 번 메일을 보낸다. 상태는 메일이 나간 뒤에만 저장되므로, SNS 게시가 실패한 변화는 다음 실행에서 다시 온다.
+설정에서 뺀 소스는 다음 실행에서 상태에서 지워진다. 이 규칙을 정한 근거는 [결정 기록](decisions.md#2026-12-13-알림은-상태가-바뀔-때만)에 있다.
 
 | 상태 | 뜻 | 할 일 |
 |------|----|-------|
@@ -103,8 +103,7 @@ tail -1 digest_state/last_park_sync_rsshub.txt   # 정상 동기화로 기록된
 ### Ranking Health
 
 랭킹 배치 하나가 재시도까지 실패해 후보 일부가 빠진 채 다이제스트가 나갔다는 뜻이다. 게시물 자체는 정상이다. 메일은 채점된 후보가
-`pipeline.ranking_alert_min_coverage`(기본 80%)보다 적을 때만 오고, 그 위의 손실은 로그에만 남는다. 30일 동안의 3건(87~88%)은 모두
-모델 응답이 스키마 밖이었던 경우였고, 할 일은 없었다. 다이제스트 로그의 `returned no valid rankings (stop reason …)`가
+`pipeline.ranking_alert_min_coverage`(기본 80%)보다 적을 때만 오고, 그 위의 손실은 로그에만 남는다([결정 기록](decisions.md#2026-12-13-알림은-상태가-바뀔-때만)). 다이제스트 로그의 `returned no valid rankings (stop reason …)`가
 원인(`refusal`, `max_tokens` 등)을 남긴다. 같은 경고가 며칠 이어지거나 원인이 스로틀·권한이면 Bedrock을 본다.
 
 
@@ -236,8 +235,14 @@ ARG로 지정한 이미지를 갱신하지 않으므로, ECR 스캔(`aws ecr des
 `list-imports`가 오류를 내고 `0`이 찍힌다).
 `for e in $(aws cloudformation list-exports --profile research --region ap-northeast-2 --query "Exports[?ExportingStackId!=null && contains(ExportingStackId, 'omnisummary-dev-foundation')].Name" --output text); do echo "$e $(aws cloudformation list-imports --export-name "$e" --profile research --region ap-northeast-2 --query 'length(Imports)' --output text 2>/dev/null || echo 0)"; done`
 
-2단계(#114) 이전 커밋으로 되돌릴 때는 `release.sh`의 cdk 단계처럼 `--all`로 배포한다. 기반 스택이 먼저 export를 다시 만들어야
+2단계(#117) 이전 커밋으로 되돌릴 때는 `release.sh`의 cdk 단계처럼 `--all`로 배포한다. 기반 스택이 먼저 export를 다시 만들어야
 옛 소비 스택이 그것을 가져다 쓸 수 있다.
+
+그렇게 되돌린 뒤 다시 main으로 올릴 때는 순서가 반대다. 옛 소비 스택이 export를 가져다 쓰는 동안 기반 스택은 export를 지울 수
+없으니, 먼저 소비 스택만 새 코드로 배포해 가져다 쓰기를 끊고 그다음 전체를 배포한다. 3단계의 자격증명과 `DIGEST_IMAGE_REF`,
+`RESEARCH_IMAGE_REF`를 그대로 두고:
+`npx cdk deploy omnisummary-dev-application omnisummary-dev-research --exclusively -a "uv run python scripts/deploy.py" --require-approval never`
+뒤에 `release.sh`(또는 같은 명령을 `--all`로).
 
 ## 딥 리서치 Runtime
 
@@ -299,10 +304,14 @@ filter @message like /Evidence rewrote|Evidence queries failed|Evidence implicat
 `scripts/release.sh`로 배포한다. 설정이 이미지에 들어가므로 배포 전에는 반영되지 않는다. 끄면 에디터 예산의 유보(80자)도 함께
 사라진다.
 
+설정을 읽다가 `Extra inputs are not permitted`로 멈추면 코드에서 빠진 키가 운영 설정에 남은 것이다. 예전 모델 키(`ranking_model`,
+`digest_model`, `trend_model`, `refine_model`, `pipeline.image_model`, `agent.model_id`)는 `models:`(`default`, `stages`, `image`)로
+옮긴다. 확인: `uv run python -c "from shared import Config; Config.load()"`(판마다 `OMNISUMMARY_EDITION`).
+
 ## 하지 말 것
 
 - 첫 글이 이미 올라간 날에 `--force-republish`를 쓰지 않는다.
-- 배포된 계정에서 `FOUNDATION_ONLY=1`을 쓰지 않는다.
+- 배포된 계정에서 `FOUNDATION_ONLY=1`을 쓰지 않는다. 기반 스택만 합성되므로 `cdk deploy --all`이 Lambda와 Runtime 스택을 조용히 건너뛰고, 이미지 digest 고정 검사도 지나친다.
 - `aws.state_bucket_name`은 스택이 만들고 보존하는 상태 버킷이다(버전 관리, 이전 버전 30일 보관). 이름을 바꾸면 새 버킷이 생기고 기존 버킷은 남으니, 바꿀 때는 `config.yaml`과 판마다의 `invest.yaml`, `aws.yaml`을 함께 바꾸고(deploy.py가 불일치를 거부한다) 배포한 뒤 `aws s3 sync`로 `omnisummary/` 접두사를 옮기고 객체 수를 확인한다. 로컬 동기화 사용자(`aws.s3_sync_user`)의 쓰기 권한은 스택이 새 버킷으로 옮긴다.
 - SSM 비밀값 파라미터의 템플릿 속성(태그 포함)을 바꾸지 않는다. CloudFormation이 실제 비밀값을 자리표시자로 덮는다.
 - `put_secrets.py --force`로 Threads 토큰을 덮어쓰지 않는다. Lambda가 갱신한 토큰이 오래된 로컬 값으로 돌아간다. 예외는 토큰이 무효가 된 때다(아래).

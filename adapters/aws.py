@@ -78,6 +78,17 @@ def session(aws: AWSConfig, region: str | None = None) -> boto3.Session:
     return boto3.Session(profile_name=available_boto_profile(aws.profile), region_name=region or aws.region or None)
 
 
+def operator_session(aws: AWSConfig, region: str | None = None) -> boto3.Session:
+    """session() for an operator script run from a laptop: a configured profile that does not resolve is an
+    error, not a fall-back to whatever account the shell's ambient credentials reach (secrets, park files and
+    inference profiles would land there). An empty `aws.profile` still means ambient credentials."""
+    if aws.profile and available_boto_profile(aws.profile) is None:
+        raise SystemExit(
+            f"AWS profile '{aws.profile}' (aws.profile) is not configured here; refusing ambient credentials"
+        )
+    return session(aws, region)
+
+
 def available_boto_profile(profile: str) -> str | None:
     """`profile` when boto3 can actually resolve it here, else None — i.e. "use ambient credentials".
 

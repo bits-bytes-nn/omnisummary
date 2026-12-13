@@ -143,3 +143,18 @@ def test_a_configured_profile_missing_here_falls_back_to_ambient_credentials():
     with patch("adapters.aws.available_boto_profile", return_value=None), patch("adapters.aws.boto3.Session") as s:
         aws.session(AWSConfig(profile="research", region="ap-northeast-2"), "us-west-2")
     s.assert_called_once_with(profile_name=None, region_name="us-west-2")
+
+
+def test_an_operator_script_refuses_ambient_credentials_when_the_profile_is_missing():
+    """A shell carrying another account's credentials would otherwise receive the secrets or park files."""
+    import pytest
+
+    from adapters import aws
+    from shared.config import AWSConfig
+
+    with patch("adapters.aws.available_boto_profile", return_value=None), patch("adapters.aws.boto3.Session") as s:
+        with pytest.raises(SystemExit, match="research"):
+            aws.operator_session(AWSConfig(profile="research", region="ap-northeast-2"))
+        s.assert_not_called()
+        aws.operator_session(AWSConfig(profile="", region="ap-northeast-2"))
+    s.assert_called_once()

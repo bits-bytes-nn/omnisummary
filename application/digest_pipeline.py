@@ -57,6 +57,25 @@ def resolve_digest_window(config: Config, date_arg: str | None = None) -> tuple[
     return digest_date, datetime(next_day.year, next_day.month, next_day.day, tzinfo=tz)
 
 
+def log_story_shortfall(stories: int, target: int, candidates: int) -> None:
+    """A digest under its target: INFO when the pool simply held fewer candidates above min_score (a quiet week of
+    the AWS edition, every time), WARNING when candidates were there and the editor dropped them (a same-event
+    duplicate legitimately does; a day that quietly halves is the same shape as a broken one)."""
+    if stories >= target:
+        return
+    if candidates < target:
+        logger.info(
+            "Digest carries %d stories: the pool had %d candidates for a target of %d", stories, candidates, target
+        )
+        return
+    logger.warning(
+        "Digest carries %d stories, fewer than the target %d from %d candidates (a same-event duplicate can do this)",
+        stories,
+        target,
+        candidates,
+    )
+
+
 async def run_collectors_with_health(
     config: Config, sources: list[tuple[str, ContentSource]]
 ) -> tuple[list[CollectedItem], HealthReport]:
@@ -241,15 +260,7 @@ async def run_pipeline(
     digest.ranking_health = ranker.health
     digest.availability_health = availability_health
     stories = len(digest.content.items) if digest.content else 0
-    if stories < config.pipeline.top_n:
-        # WARNING, not ERROR: keeping one of two same-event items legitimately shortens the digest, and the
-        # generator is explicitly allowed to emit fewer than the target. It still must not pass
-        # unremarked — a day that quietly halves is the same shape as a broken one.
-        logger.warning(
-            "Digest carries %d stories, fewer than the target %d (dropping a same-event duplicate can do this)",
-            stories,
-            config.pipeline.top_n,
-        )
+    log_story_shortfall(stories, config.pipeline.top_n, len(ranked_items))
     if ranker.health.degraded:
         logger.error("Digest was built on an incomplete candidate pool: %s", ranker.health.summary())
 

@@ -10,6 +10,7 @@ AgentCore SDK would add a web stack and pin pydantic below this project's versio
 from __future__ import annotations
 
 import json
+import re
 import tempfile
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -69,6 +70,9 @@ def _status() -> str:
         return "HealthyBusy" if _running else "Healthy"
 
 
+_HTTP_REQUEST_LINE = re.compile(r"^[A-Z]+ \S+ HTTP/\d\.\d$")
+
+
 class _Handler(BaseHTTPRequestHandler):
     def _send(self, status: int, body: dict[str, Any]) -> None:
         data = json.dumps(body, ensure_ascii=False).encode("utf-8")
@@ -114,6 +118,12 @@ class _Handler(BaseHTTPRequestHandler):
     def log_message(self, format: str, *args: Any) -> None:  # noqa: A002
         # The Runtime polls /ping every couple of seconds: about 140 lines a run said nothing.
         if "/ping" in str(args[0] if args else ""):
+            return
+        # A TLS handshake or a probe on the plain-HTTP port: its raw bytes made the log lines unreadable.
+        if not _HTTP_REQUEST_LINE.match(getattr(self, "requestline", "") or ""):
+            if not getattr(self, "_non_http_logged", False):
+                self._non_http_logged = True
+                logger.warning("Ignored a non-HTTP request from %s", self.address_string())
             return
         logger.info("%s %s", self.address_string(), format % args)
 

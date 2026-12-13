@@ -35,6 +35,9 @@ class OmniSummaryResearchStack(Stack):
         project_name, stage = config.aws.project_name, config.aws.stage
         Tags.of(self).add("Project", project_name)
         Tags.of(self).add("Stage", stage)
+        # Not on the SSM parameters: a tag change is a property change, and on a secret placeholder that
+        # re-puts the placeholder over the live value (tests/test_infrastructure.py pins their tags).
+        Tags.of(self).add("ManagedBy", "CDK", exclude_resource_types=["AWS::SSM::Parameter"])
         # Deploy order only; the foundation's resources come through `refs`, never through an export.
         self.add_stack_dependency(foundation)
         refs = FoundationRefs(self, "Foundation", config=config)

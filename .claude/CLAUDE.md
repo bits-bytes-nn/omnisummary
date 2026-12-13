@@ -16,7 +16,7 @@ Proactive AI/ML digests on Threads: collectors (RSS, Reddit, YouTube, X via RSSH
   → AgentCore Memory (digest snapshot) → Daily Visual Lambda (async)
        → Korean comic, form picked per story (gpt-image-2.5-sunburst) + Threads root/reply chain
 
-[OpenClaw skill / terminal] → research_cli.py (Cognito client-credentials token, HTTPS; --local runs in-process)
+[OpenClaw skill / terminal] → research_cli.py, recall_cli.py (Cognito client-credentials token, HTTPS; --local runs in-process)
   → [AgentCore Runtime, Dockerfile target research] → Deep Research Strands Agent, Claude Opus 5.5 (web_search, community_search, search_papers,
     read_url, recall_trends, recall_digest, attach_image, deliver_report)
   → JSON on stdout + reports/*.md; Threads only with --publish threads
@@ -72,7 +72,7 @@ Edition knobs: `pipeline.domain`, `ranking_criteria`, `domain_rules`, `threads_f
 - Investing (`invest`): daily 07:00 KST (local sync 06:30). Broker notes come from `collectors.naver_research` and
   the post names the broker but never links the Naver page (`DigestItem.show_link`). Gotcha: two of the five are the
   pool's best research note or X post (`pipeline.primary_quota`, the owner's exception); no buy/sell calls or own targets.
-- AWS AI/ML (`aws`): weekly, Fridays 13:00 KST, text only (`pipeline.enable_comic: false`), from `collectors.aws_whats_new`. Plain news by the owner's call (2026-12-13): a dated "AWS AI/ML 새소식" root title (`threads_root_title`), at most 5 stories, no narrator view, footer or evidence remarks; each closing line is the Seoul/Korean availability fact (`digest_implication_guidance`).
+- AWS AI/ML (`aws`): weekly, Fridays 13:00 KST, text only (`pipeline.enable_comic: false`), from `collectors.aws_whats_new`. Plain news by the owner's call (2026-12-13): a dated "AWS AI/ML 새소식" root title (`threads_root_title`), at most 5 stories, no narrator view, closing line, footer or evidence remarks; the Seoul-Region fact is woven into each body, Korean support only for a feature that handles language (`domain_rules`), and the lead sums up the week.
   Gotcha: `pipeline.availability` adds Seoul-Region and Korean-language facts from AWS's own lists before the editor
   writes (application/availability.py); a Bedrock model reached only through a cross-Region profile is not "offered in Seoul".
 Sources: technical access controls are never circumvented (paywall, bot check, 403/429, someone else's login wall; not
@@ -89,7 +89,7 @@ Ports and adapters (hexagonal). Dependencies point inward only, checked in CI by
 - `shared/` - the kernel: config, constants, models (stage names, built-in model flags and prices), logger, naming (names CDK and code share), utils (retry, LLM-JSON parsing)
 - `research_cli.py`, `recall_cli.py`, `main.py` - CLIs; they get their adapters from `entrypoints/bootstrap.py`. `research_cli.py` calls the research Runtime (`adapters/agentcore_runtime.py`) unless `--local`; the run itself is `entrypoints/research_run.py`, served on the Runtime by `entrypoints/research_runtime.py`
 - `infrastructure/` - CDK stacks (foundation + application + research: the AgentCore Runtime, its Cognito app client and role)
-- `scripts/` - release.sh, deploy, put_secrets, put_inference_profiles, ci_synth, sync_to_s3 + sync_all_to_s3.sh, sample_digest, sample_visual_brief, cost_report, eval_harness, render_excalidraw.mjs
+- `scripts/` - release.sh, deploy, put_secrets, put_inference_profiles, ci_synth, sync_to_s3 + sync_all_to_s3.sh, sample_digest, sample_visual_brief, cost_report, eval_harness, web_ab, render_excalidraw.mjs
 - Tests hand the core fakes (`tests/fakes.py`: FakeThreads, FakeRenderer, FakeSources, MemoryStateStore) instead of patching clients. A new outside dependency goes behind a port in `application/ports.py`, an adapter, and one line in `bootstrap.py`.
 
 ## Config
@@ -155,7 +155,7 @@ Ports and adapters (hexagonal). Dependencies point inward only, checked in CI by
   shipped source mix (it fired on 14/30 runs, nobody could act, and it buried the X outage alert).
 - **config.yaml is gitignored and every config model is `extra="forbid"`**: a key deleted from the code
   but left in the operator's `config.yaml` makes `Config.load()` fail. Remove both together.
-- **Local runs read the deployed AgentCore Memory**: without `MEMORY_ID` (set only on the Lambdas)
+- **Local runs read the deployed AgentCore Memory**: without `MEMORY_ID` (set on the Lambdas and the research Runtime)
   `create_memory_store` finds the stack's memory by name (`digest_memory_name`, shared with CDK) in
   `config.aws.region`, so a local run sees the same snapshots production writes. The lookup AND the
   `bedrock-agentcore` read client share ONE session on `available_boto_profile(config.aws.profile)` +

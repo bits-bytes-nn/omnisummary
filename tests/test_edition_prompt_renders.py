@@ -1,6 +1,8 @@
 """Every edition's rendered prompts, from its tracked template, pinned by sha256. An edition knob or a shared
 prompt text that moves another edition's prompt by accident fails here; the weekly AWS edition's digest prompt is
-its own wording and must not follow changes to the daily editions' defaults (owner's call 2026-12-13)."""
+its own wording and must not follow changes to the daily editions' defaults (owner's call 2026-12-13). Only the
+tracked templates are covered: an operator's gitignored config/<edition>.yaml is not, so a live edit must be
+mirrored in its template."""
 
 import hashlib
 from pathlib import Path
@@ -26,8 +28,9 @@ PINS = {
         "digest": "1d47bb667bde15d037111e740f5148ac8a1315f7f16be4f5ea743a5e4e8e0796",
         "visual": "35106ee90a09fe0e1ac970b266f3f3f890c87101c9d9c5d30892e279193dca7a",
     },
+    # AWS: the owner's 2026-12-14 wording (상용 리전 glossary, a week-summary lead, Korean only for language features).
     "aws-template.yaml": {
-        "digest": "163bf48b848a7ee5059647f76defd505514fb664363a46a506135a2d9e43af54",
+        "digest": "d17368bfe3b0fe183547d0db7103b62b23b16fcbf56de5b8e3c4c302afd85b17",
     },
 }
 EVIDENCE_PIN = "4aa88b9723b6a6797ce334b8da3c3ddb67c16f81a6fec5ff434387e421c4c184"

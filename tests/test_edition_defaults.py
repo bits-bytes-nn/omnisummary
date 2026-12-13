@@ -14,6 +14,13 @@ def test_an_explicit_edition_wins_over_the_env(monkeypatch):
     assert with_env_edition(["digest", "--edition=invest"]) == ["digest", "--edition=invest"]
 
 
+def test_the_env_edition_goes_before_a_separator(monkeypatch):
+    # After `--` argparse reads every token as a positional, so an appended flag became part of the topic.
+    monkeypatch.setenv("OMNISUMMARY_EDITION", "aws")
+    assert with_env_edition(["--", "--edition topic"]) == ["--edition", "aws", "--", "--edition topic"]
+    assert with_env_edition(["--json", "--", "-x"]) == ["--json", "--edition", "aws", "--", "-x"]
+
+
 def test_no_env_edition_leaves_the_arguments(monkeypatch):
     monkeypatch.delenv("OMNISUMMARY_EDITION", raising=False)
     assert with_env_edition(["trends"]) == ["trends"]

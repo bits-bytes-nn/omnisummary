@@ -730,3 +730,32 @@ def test_an_emoji_title_root_stays_inside_the_cap_threads_counts():
     root, _ = render_threads_posts(content, title=title)
     assert root.startswith("☁️ AWS AI/ML 새소식 (12/12~12/18)")
     assert threads_len(root) <= 500
+
+
+def test_every_hard_trim_counts_as_threads_does():
+    """A word-less overflow fell back to len(): an emoji-heavy string cut to 500 len() was over 500 to Threads."""
+    from domain.formatting import threads_len, threads_prefix, truncate_at_word
+    from domain.renderers import _trim_long_sentence
+
+    emoji_run = "☁️" * 300
+    assert threads_len(threads_prefix(emoji_run, 500)) <= 500
+    assert threads_len(truncate_at_word(emoji_run, 500)) <= 500
+    assert threads_len(truncate_at_word("☁️ 단어 " * 120, 500)) <= 500
+    worded = _trim_long_sentence("☁️ 클라우드 " * 80 + "(https://e.com/a)", 200)
+    assert threads_len(worded) <= 200 and worded.endswith("https://e.com/a")
+
+
+async def test_the_threads_backstop_caps_by_threads_length():
+    from unittest.mock import AsyncMock, patch
+
+    from adapters import threads
+    from domain.formatting import threads_len
+
+    create = AsyncMock(return_value="c1")
+    with (
+        patch.object(threads, "_create_container", create),
+        patch.object(threads, "_await_container", AsyncMock()),
+        patch.object(threads, "_publish_container", AsyncMock(return_value="p1")),
+    ):
+        await threads._publish_post(None, "u", "t", text="☁️" * 300)
+    assert threads_len(create.call_args.kwargs["text"]) <= 500

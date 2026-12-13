@@ -26,7 +26,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).parent.parent))
 CONFIG_PATH = Path(__file__).resolve().parent.parent / "config" / "config.yaml"
 
-from adapters.aws import session as aws_session  # noqa: E402
+from adapters.aws import operator_session as aws_session  # noqa: E402
 from adapters.bedrock import BedrockCrossRegionModelHelper  # noqa: E402
 from shared import Config  # noqa: E402
 from shared.config import local_editions  # noqa: E402

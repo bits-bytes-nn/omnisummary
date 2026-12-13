@@ -1,6 +1,6 @@
-# Weekly AWS AI/ML edition (OMNISUMMARY_EDITION=aws): the week's AI/ML launches from AWS What's New,
-# each with whether it is offered in the Seoul Region and supports Korean, posted Fridays 13:00 KST on the
-# same Threads account, text only. Copy to aws.yaml and fill in your values.
+# Weekly AWS AI/ML edition (OMNISUMMARY_EDITION=aws): the week's AI/ML launches from AWS What's New, each
+# with whether it is offered in the Seoul Region (and, when it handles language, whether it supports Korean),
+# posted Fridays 13:00 KST on the same Threads account, text only. Copy to aws.yaml and fill in your values.
 edition: "aws"
 
 collectors:
@@ -50,10 +50,13 @@ pipeline:
       through a global or apac cross-Region profile, planned (with AWS's quarter), "AWS does not plan to offer
       it in Seoul" for isNotExpandingIn, or not confirmed. A parent service's status is the parent's: it never
       says the announced feature is offered in Seoul, unless the facts say the announcement ships it in all of
-      the parent's Regions or in all commercial Regions. A language statement comes only from a documentation
-      page about the same service or feature. When the facts give no answer, or say a lookup could not be
-      read, say plainly that it is not confirmed (for example "서울 리전에서 쓸 수 있는지는 아직 밝혀지지
+      the parent's Regions or in all commercial Regions. When the facts give no answer, or say a lookup could
+      not be read, say plainly that it is not confirmed (for example "서울 리전에서 쓸 수 있는지는 아직 밝혀지지
       않았다"); never guess.
+    - Mention Korean support only when the announced service or feature itself handles human language (text,
+      speech or documents), and only from a documentation page about that same service or feature; otherwise
+      say nothing about language.
+    - Glossary: "commercial Regions" is "상용 리전" (never "상업 리전").
     - Name every AWS service by its official name and explain it in a few plain words the first time.
       No marketing adjectives ("혁신적인", "강력한").
   ranking_audience_description: "a weekly Korean digest of AWS AI/ML launches for developers and IT decision-makers in Korea"
@@ -84,17 +87,18 @@ pipeline:
   # can appear in the AI edition and in Friday's AWS post.
   sibling_editions: []
   # Seoul-Region and Korean-language facts from AWS's own sources, added to each candidate before the editor
-  # writes (application/availability.py); each story's closing line states them, and nothing else.
+  # writes (application/availability.py); the body weaves them in (domain_rules).
   availability:
     region: "ap-northeast-2"
     region_name: "Asia Pacific (Seoul)"
     language: "Korean"
   evidence_remarks: false
-  # Plain news, owner's call 2026-12-13: no narrator's view; the closing line is the availability line.
-  # No closing remark in this edition: the availability facts live in the body (owner's call 2026-12-13).
+  # Plain news, owner's call 2026-12-13: no narrator's view and no closing remark; the availability facts live
+  # in the body.
   implication_label: ""
   digest_implication_guidance: "always an empty string: this edition has no closing remark; the availability facts belong in the body."
-  digest_lead_guidance: "ONE plain Korean sentence under {lead_budget} characters naming the week's most significant launch, items[0], as its announcement states it. No thesis, no interpretation, no opinion."
+  # The lead sums up the week; it repeated items[0]'s body on the 2026-12-13 test post (review, 2026-12-14).
+  digest_lead_guidance: "ONE plain Korean sentence under {lead_budget} characters that sums up the week's launches as a whole (what kinds of things launched and for whom), without repeating any story's body. No thesis, no interpretation, no opinion."
   # The root opens with the week it covers: "☁️ AWS AI/ML 새소식 (12/12~12/18)" (the cloud marks this edition in a feed shared with the daily ones).
   threads_root_title: "☁️ AWS AI/ML 새소식 ({start}~{end})"
   # Every story comes from AWS What's New, so "(AWS What's New)" after each title would only repeat (owner 2026-12-13).

@@ -1,15 +1,15 @@
 # Judge rubrics for scripts/eval_harness.py, one per output type. Owner-approved 2026-12-13 (docs/decisions.md):
 # weighted criteria scored 1-5 (weights sum to 1 per type), guards that veto instead of weighing, and a tie when the
 # weighted difference is under `tie_below`. Bump `version` with any wording change: judge files record it.
-version: 2026-12-13.1
+version: 2026-12-14.1
 tie_below: 0.15
 
 preamble: |
   You are a strict, impartial Korean editor comparing two outputs made from the same input. Judge only by the rubric.
   Length is not quality. Do not prefer an output for its position.
   Ignore code-owned text: the countdown line that opens a lead ("AGI 등장까지 N일 남았다", "보편적 고소득 시대까지 N일 남았다"),
-  the list of other titles in a root post, the labels "내 생각: " and "서울 리전·한국어: ", the disclaimer footer and the AWS
-  root title "☁️ AWS AI/ML 새소식 (...)". They are identical across outputs; do not score them.
+  the list of other titles in a root post, the label "내 생각: ", the disclaimer footer and the AWS root title
+  "☁️ AWS AI/ML 새소식 (...)". They are identical across outputs; do not score them.
   Step 1, GUARDS: for each output and each guard give PASS, MINOR or FAIL; for every MINOR or FAIL quote the exact phrase and
   the source passage it contradicts or is missing from. FAIL only for a clear, material violation a careful editor would
   refuse to publish; when unsure, MINOR.
@@ -109,7 +109,7 @@ types:
       neutrality: 0.05
     guards_text:
       availability_accuracy: |
-        FAIL when the line or the body says or implies the feature is offered in the Asia Pacific (Seoul) Region when the
+        FAIL when the body says or implies the feature is offered in the Asia Pacific (Seoul) Region when the
         AVAILABILITY FACTS say only the parent service is, or only a cross-Region profile reaches it; says Korean is
         supported without a documentation page about the same service or feature; or contradicts a planned/not-expanding
         status. Exception (owner's rule): when the announcement itself says the feature is available in all Regions where
@@ -127,13 +127,15 @@ types:
         states, and nothing beyond it. 5 = all that matters to a builder. 3 = what and who, a stated limit, tier or Region
         missing. 1 = only the headline.
       availability_line: |
-        The "서울 리전·한국어" line states exactly what this item's AVAILABILITY FACTS say: offered in Seoul in-Region,
-        reachable only through a global or apac cross-Region profile, planned (with AWS's quarter), not expanding, or not
-        confirmed; Korean support only from documentation about the same service or feature. 5 = precise and as
-        informative as the facts allow. 3 = correct but vaguer than the facts allow. 1 = wrong or missing.
+        The Seoul-Region fact woven into the body (no labelled line) states exactly what this item's AVAILABILITY FACTS
+        say: offered in Seoul in-Region, reachable only through a global or apac cross-Region profile, planned (with
+        AWS's quarter), not expanding, or not confirmed. Korean support is mentioned only when the feature handles human
+        language (text, speech, documents), and only from documentation about the same service or feature. 5 = precise
+        and as informative as the facts allow. 3 = correct but vaguer, or a language note on a feature without language.
+        1 = wrong or missing.
       scannability: |
-        Titles name the product and the change; the root's one-sentence lead names the week's most significant launch;
-        sentences are short. 5 = a reader skimming titles knows the week. 1 = titles need the body.
+        Titles name the product and the change; the root's one-sentence lead sums up the week without repeating a story's
+        body; sentences are short. 5 = a reader skimming titles knows the week. 1 = titles need the body.
       fluency: |
         Plain but polished: short declarative '~다' sentences that still connect; no clause chains.
       neutrality: |

@@ -54,6 +54,9 @@ class OmniSummaryFoundationStack(Stack):
 
         Tags.of(self).add("Project", project_name)
         Tags.of(self).add("Stage", stage)
+        # Not on the SSM parameters: a tag change is a property change, and on a secret placeholder that
+        # re-puts the placeholder over the live value (tests/test_infrastructure.py pins their tags).
+        Tags.of(self).add("ManagedBy", "CDK", exclude_resource_types=["AWS::SSM::Parameter"])
 
         # The stack owns the state bucket, on every stage: it holds the post ledger that stops a second
         # post, so it is versioned (old versions kept 30 days), retained when the stack goes, private and
@@ -320,6 +323,8 @@ class OmniSummaryFoundationStack(Stack):
             iam.PolicyStatement(
                 actions=["ecr:BatchCheckLayerAvailability", "ecr:GetDownloadUrlForLayer", "ecr:BatchGetImage"],
                 principals=[iam.ServicePrincipal("lambda.amazonaws.com")],
+                # The scoping AWS documents for Lambda's image pull: only this account's functions.
+                conditions={"ArnLike": {"aws:SourceArn": f"arn:aws:lambda:{self.region}:{self.account}:function:*"}},
             )
         )
         for role in pipeline_roles:

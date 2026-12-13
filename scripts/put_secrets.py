@@ -36,7 +36,7 @@ from botocore.exceptions import ClientError
 
 sys.path.insert(0, str(Path(__file__).parent.parent))
 
-from adapters.aws import session as aws_session  # noqa: E402
+from adapters.aws import operator_session as aws_session  # noqa: E402
 from shared import Config  # noqa: E402
 from shared.constants import SSM_PLACEHOLDER, SSM_SECRET_ENV_VARS  # noqa: E402
 
