@@ -97,7 +97,7 @@ pipeline:
   # in the body.
   implication_label: ""
   digest_implication_guidance: "always an empty string: this edition has no closing remark; the availability facts belong in the body."
-  # The lead sums up the week; it repeated items[0]'s body on the 2026-12-13 test post (owner, 2026-12-14).
+  # The lead sums up the week; it repeated items[0]'s body on the 2026-12-13 test post (review, 2026-12-14).
   digest_lead_guidance: "ONE plain Korean sentence under {lead_budget} characters that sums up the week's launches as a whole (what kinds of things launched and for whom), without repeating any story's body. No thesis, no interpretation, no opinion."
   # The root opens with the week it covers: "☁️ AWS AI/ML 새소식 (12/12~12/18)" (the cloud marks this edition in a feed shared with the daily ones).
   threads_root_title: "☁️ AWS AI/ML 새소식 ({start}~{end})"
