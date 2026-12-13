@@ -274,6 +274,9 @@ class PipelineConfig(_StrictModel):
     # Closes every Threads root and research thread this edition posts (the investing disclaimer).
     # Code-owned, never trimmed: the lead budget and the research post budget make room for it.
     threads_footer: str = ""
+    # The root's first line, e.g. "AWS AI/ML 새소식 ({start}~{end})": {start} and {end} are the first and last dates the run
+    # covers (the digest date back over aws.days_between_runs), written as M/D. Empty (the default) adds nothing.
+    threads_root_title: str = ""
     # Code-owned label the Threads post puts before each story's closing remark ("내 생각: "), so the
     # narrator's view reads as the narrator's. Empty: none. Counted in every item's prose budget.
     implication_label: str = ""
@@ -290,6 +293,24 @@ class PipelineConfig(_StrictModel):
     # wording (a forecast or a claim drawn as someone saying it) won 15:7 on images against a 7:15 re-render
     # control, and the same sentence did not clear the AI control (10:12 vs 8:14; docs/decisions.md 2026-12-13).
     visual_claim_guidance: str = ""
+    # What each story's closing remark and the lead say. Edition knobs like digest_body_guidance: the weekly AWS
+    # edition states only the availability facts there and a plain headline sentence, with no view (owner's call
+    # 2026-12-13); the defaults render the AI and investing prompts byte-identically. `{lead_budget}` is filled in
+    # by the generator.
+    digest_implication_guidance: str = (
+        "ONE short Korean sentence that takes a stance on THIS story a reader could disagree with and adds what th"
+        "e source itself does not say, not a general truth about the industry. It is the remark you would add next"
+        " when telling that friend, in the body's plain voice, not a tagline or maxim; caveats, 'unverified' and '"
+        "self-reported' included, belong in the body. Provocation is in the angle, never in invented facts."
+    )
+    digest_lead_guidance: str = (
+        "3-4 plain, concrete sentences, a standalone opening under {lead_budget} characters about items[0], the he"
+        "adline the image depicts: name that story in ONE assertive sentence a stranger could follow (the actual c"
+        "ompany / model / event — no label, no emoji), then land ONE thesis that items[0]'s implication does not a"
+        "lready make: the wider arc it belongs to, when the trend context below supports one. The reader sees item"
+        "s[0] directly beneath, so ADD to it rather than re-telling it — no replay of its sequence and no repeat o"
+        "f its numbers."
+    )
     # Editorial voice for the digest lead/implications: a recurring narrator persona (a singularity-
     # believing, science-geek/sci-fi technologist) written in a dry Gruber register — opinionated,
     # evidence-obsessed, watching who captures AI's upside; critiques ideas/decisions, never a

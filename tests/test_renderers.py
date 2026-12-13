@@ -667,3 +667,24 @@ def test_a_cited_finding_without_a_view_still_carries_the_label():
     item = DigestItem(title="T", url="https://e.com/a", body="본문.", evidence="근거.", implication="")
     _, replies = render_threads_posts(DigestContent(lead="리드.", items=[item]), implication_label="내 생각: ")
     assert "\n\n내 생각: 근거.\n\n" in replies[0]
+
+
+def test_the_root_title_opens_the_root_with_the_covered_dates():
+    from datetime import date
+
+    from domain.renderers import root_title
+
+    title = root_title("AWS AI/ML 새소식 ({start}~{end})", date(2026, 12, 18), 7)
+    assert title == "AWS AI/ML 새소식 (12/12~12/18)"
+    root, _ = render_threads_posts(_content(3, lead="리드. " * 200), title=title)
+    assert root.startswith("AWS AI/ML 새소식 (12/12~12/18)\n\n리드.")
+    assert len(root) <= THREADS_MAX_POST_CHARS
+
+
+def test_no_title_template_leaves_the_root_unchanged():
+    from datetime import date
+
+    from domain.renderers import root_title
+
+    assert root_title("", date(2026, 12, 18), 1) == ""
+    assert render_threads_posts(_content(3), title="")[0] == render_threads_posts(_content(3))[0]

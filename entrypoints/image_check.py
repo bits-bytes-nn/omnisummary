@@ -28,10 +28,11 @@ def main() -> None:
             else ""
         ),
         "persona sheet missing" if not Path(config.pipeline.visual_character_reference).is_file() else "",
-        # Every edition beside the AI one posts to the same account under its own rules and footer.
+        # Every edition beside the AI one posts to the same account under its own rules (its footer, where it
+        # needs one, is its own config's: the investing disclaimer is pinned by tests/test_image_check.py).
         (
-            f"edition '{config.edition}' has no footer or domain rules"
-            if config.edition and not (config.pipeline.threads_footer and config.pipeline.domain_rules)
+            f"edition '{config.edition}' has no domain rules"
+            if config.edition and not config.pipeline.domain_rules
             else ""
         ),
     ]
