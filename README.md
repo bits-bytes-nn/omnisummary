@@ -138,7 +138,7 @@ docker run -d --name rsshub --restart unless-stopped -p 1200:1200 \
 
 ## Deep research
 
-The deep-research agent runs on Amazon Bedrock AgentCore Runtime (the `omnisummary-dev-research` stack, an ARM64 container built from the Dockerfile's `research` target). `research_cli.py` takes a token with the Cognito app client's client credentials, calls the Runtime over HTTPS through its JWT authorizer and prints the same JSON; `--local` runs the same run in this process on the local AWS profile (development and evals). The agent is a Strands agent with eight tools: `web_search`, `community_search` (Reddit, X, HN, Substack), `search_papers` (OpenAlex), `read_url`, `recall_trends`, `recall_digest`, `attach_image` and `deliver_report`.
+The deep-research agent runs on Amazon Bedrock AgentCore Runtime (the `omnisummary-dev-research` stack, an ARM64 container built from the Dockerfile's `research` target). `research_cli.py` takes a token with the Cognito app client's client credentials, calls the Runtime over HTTPS through its JWT authorizer and prints the same JSON; `--local` runs the same run in this process on the local AWS profile (development and evals). The agent is a Strands agent with eight tools: `web_search`, `community_search` (Reddit, X, HN, Substack), `search_papers` (OpenAlex), `read_url`, `recall_trends`, `recall_digest`, `attach_image` and `deliver_report`. The investing edition adds three: `market_quote`, `analyst_ratings` and `search_reports`.
 
 Before a thread goes public, `deliver_report` checks that every cited URL came from a tool call, that a separate model finds each claim supported by its source, that the thread fits Threads' limits, and that its image comes from a cited page. A failed check sends the thread back to be rewritten.
 
@@ -196,8 +196,8 @@ It builds, pushes and deploys the pushed, CI-green HEAD of `main`, and refuses a
 
 | Resource | Purpose |
 |----------|---------|
-| Lambda: digest | Collects, ranks and writes (daily, `aws.digest_cron_hour` in UTC) |
-| Lambda: visual | Draws the comic and posts to Threads; the only publish path |
+| Lambda: digest (one per edition: AI/ML, investing, weekly AWS) | Collects, ranks and writes (daily, or weekly for AWS; `aws.digest_cron_hour` in UTC) |
+| Lambda: visual (one per edition) | Draws the comic (not for the text-only AWS edition) and posts to Threads; the only publish path |
 | Lambda: token refresh | Renews the Threads token weekly |
 | AgentCore Memory | One digest snapshot per date |
 | S3, SSM, SQS, SNS, CloudWatch, ECR | State, secrets, dead-letter queue, alerts and alarms, the image |

@@ -2239,15 +2239,18 @@ id는 서비스 경계를 넘어 전달된다. 다이제스트 Lambda는 비주�
 
 ### 알람
 
-CloudWatch 알람이 모두 SNS 알림 토픽으로, 그리고 이메일로 라우팅된다(`_add_alarms`). 세 판이면 20개다: Lambda 8개의 Errors와
-Timeout, 판마다 EmptyDigest, DLQ 하나.
+CloudWatch 알람이 모두 SNS 알림 토픽으로, 그리고 이메일로 라우팅된다(`_add_alarms`). 세 판이면 18개다: Lambda 7개(판마다
+digest와 visual, threads-refresh)의 Errors와 Timeout, 판마다 EmptyDigest, DLQ 하나.
 
 - **Lambda별 Errors와 Timeout** — digest와 visual(판마다), threads-refresh 각각에 대해 예외(Errors)와 타임아웃
   임박(max Duration이 설정 타임아웃의 90% 이상) 알람을 둔다. 타임아웃은 Errors로 집계되지 않으니 별도가 필요하다.
 - **EmptyDigestAlarm**(판마다 하나, `Edition` 차원) — EMF `OmniSummary/DigestItemsPublished`(실행당 한 번)에 대한 알람이다. 기간은
-  24시간이고 평가 기간 수는 그 판의 실행 간격(`aws.days_between_runs`, 매일 1, 주간 7)이며, 간격이 2일 이상이면 모든 기간이
-  비어야 울린다(`datapoints_to_alarm`). 그래서 주간판의 실행 없는 엿새는 초록이다. CloudWatch는 1시간 이상 기간에서
-  `evaluation_periods × period ≤ 604800s`(7일)로 제한한다. 0건 게시와 미실행을 모두 포착한다(missing-data=BREACHING).
+  24시간이고 평가 기간 수는 그 판의 실행 간격(`aws.days_between_runs`, 매일 1, 주간 7)이다. CloudWatch는 1시간 이상 기간에서
+  `evaluation_periods × period ≤ 604800s`(7일)로 제한한다.
+  - 매일 판: 데이터 없음도 위반으로 센다(missing-data=BREACHING). 0건 게시와 돌지 않은 날을 모두 잡는다.
+  - 주간 판: 데이터 없음을 위반으로 세지 않고(NOT_BREACHING), 7일 중 0건인 날이 하나라도 있으면 울린다(`datapoints_to_alarm=1`).
+    실행 없는 엿새와 첫 실행 전이 실패가 아니기 때문이다. 대신 주간 실행이 통째로 빠지면 이 알람은 울리지 않고 Lambda 오류
+    알람과 로그로만 보인다(결정 기록: [decisions.md](decisions.md)).
 - **AsyncDLQAlarm** — async DLQ에 메시지가 쌓이면 알린다. 실패한 digest나 visual 실행이 대기 중이라는 뜻이다.
 
 딥 리서치 Runtime에는 CloudWatch 알람이 없다. 호출이 동기라 실패는 클라이언트의 종료 코드와 `error` 필드로 호출자에게 바로 돌아가고, Runtime 로그 그룹(`/aws/bedrock-agentcore/runtimes/<id>-DEFAULT`, 30일 보관)에 남는다.

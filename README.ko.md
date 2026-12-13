@@ -137,7 +137,7 @@ docker run -d --name rsshub --restart unless-stopped -p 1200:1200 \
 
 ## 딥 리서치
 
-딥 리서치 에이전트는 Amazon Bedrock AgentCore Runtime(`omnisummary-dev-research` 스택, ARM64 컨테이너, Dockerfile의 `research` 타깃)에서 돈다. `research_cli.py`는 Cognito 앱 클라이언트의 클라이언트 자격증명으로 토큰을 받아 Runtime의 JWT 인증을 거쳐 HTTPS로 호출하고, 같은 JSON을 출력한다. `--local`은 같은 실행을 이 프로세스에서 로컬 AWS 프로필로 돌린다(개발과 평가용). 에이전트는 도구 8개를 쓰는 Strands 에이전트다. `web_search`, `community_search`(Reddit, X, HN, Substack), `search_papers`(OpenAlex), `read_url`, `recall_trends`, `recall_digest`, `attach_image`, `deliver_report`다.
+딥 리서치 에이전트는 Amazon Bedrock AgentCore Runtime(`omnisummary-dev-research` 스택, ARM64 컨테이너, Dockerfile의 `research` 타깃)에서 돈다. `research_cli.py`는 Cognito 앱 클라이언트의 클라이언트 자격증명으로 토큰을 받아 Runtime의 JWT 인증을 거쳐 HTTPS로 호출하고, 같은 JSON을 출력한다. `--local`은 같은 실행을 이 프로세스에서 로컬 AWS 프로필로 돌린다(개발과 평가용). 에이전트는 도구 8개를 쓰는 Strands 에이전트다. `web_search`, `community_search`(Reddit, X, HN, Substack), `search_papers`(OpenAlex), `read_url`, `recall_trends`, `recall_digest`, `attach_image`, `deliver_report`다. 투자판은 `market_quote`, `analyst_ratings`, `search_reports` 셋을 더 쓴다.
 
 공개하기 전에 `deliver_report`가 검사한다. 인용한 URL이 모두 도구 호출 결과에서 나왔는지, 별도 모델이 보기에 주장마다 출처가 뒷받침하는지, Threads 한도 안에 드는지, 이미지가 인용한 페이지의 것인지 본다. 검사에 걸리면 고쳐 쓰도록 돌려보낸다.
 
@@ -195,8 +195,8 @@ scripts/release.sh
 
 | 리소스 | 용도 |
 |--------|------|
-| Lambda: digest | 수집, 랭킹, 작성(매일, `aws.digest_cron_hour`는 UTC 기준) |
-| Lambda: visual | 만화를 그리고 Threads에 게시한다. 유일한 게시 경로 |
+| Lambda: digest(판마다 하나: AI/ML, 투자, 주간 AWS) | 수집, 랭킹, 작성(매일, AWS판은 매주. `aws.digest_cron_hour`는 UTC 기준) |
+| Lambda: visual(판마다 하나) | 만화를 그리고(글만 올리는 AWS판은 빼고) Threads에 게시한다. 유일한 게시 경로 |
 | Lambda: 토큰 갱신 | 매주 Threads 토큰을 갱신한다 |
 | AgentCore Memory | 날짜마다 다이제스트 스냅샷 하나 |
 | S3, SSM, SQS, SNS, CloudWatch, ECR | 상태, 비밀값, DLQ, 알림과 알람, 이미지 |

@@ -32,7 +32,7 @@ class RuntimeClientError(RuntimeError):
 
 
 class RuntimeRunUnknownError(RuntimeClientError):
-    """The invocation was sent but no answer came back (a timeout or a dropped connection): the run may still
+    """The invocation was sent but no result came back (a timeout, a dropped connection or a 5xx): the run may still
     be finishing on the Runtime, and with Threads publishing it may still post."""
 
 
@@ -95,7 +95,9 @@ def invoke_research_runtime(payload: dict[str, Any]) -> tuple[dict[str, Any], in
         raise RuntimeClientError(f"invocation failed: {type(e).__name__}") from e
     if response.status_code != 200:
         error = response.headers.get("X-Amzn-Bedrock-AgentCore-Runtime-Error", "")
-        raise RuntimeClientError(f"invocation answered {response.status_code} {error}: {response.text[:300]}".strip())
+        # A 5xx can come after the run started (and posted); a 4xx was refused before it ran.
+        failure = RuntimeRunUnknownError if response.status_code >= 500 else RuntimeClientError
+        raise failure(f"invocation answered {response.status_code} {error}: {response.text[:300]}".strip())
     try:
         body = response.json()
         result, code = body["result"], int(body["exit_code"])

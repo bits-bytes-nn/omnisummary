@@ -93,7 +93,7 @@ def _fit_lead(lead: str, cap: int = THREADS_MAX_POST_CHARS) -> str:
     means the editor's prose budget was overrun."""
     if threads_len(lead) <= cap:
         return lead
-    logger.warning("Threads lead is %d chars (cap %d); trimming prose", len(lead), cap)
+    logger.warning("Threads lead is %d chars (cap %d); trimming prose", threads_len(lead), cap)
     return _pack_sentences(lead, cap)
 
 

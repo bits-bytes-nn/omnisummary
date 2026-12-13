@@ -12,6 +12,7 @@ from aws_cdk import aws_sqs as sqs
 from aws_cdk import aws_ssm as ssm
 from constructs import Construct
 
+from infrastructure.tagging import tag_managed_by_cdk
 from shared import Config
 from shared.config import EDITION_ENV
 from shared.constants import DIGEST_ITEMS_METRIC, METRIC_NAMESPACE, SSM_PLACEHOLDER, SSM_SECRET_ENV_VARS
@@ -40,9 +41,7 @@ class OmniSummaryApplicationStack(Stack):
 
         Tags.of(self).add("Project", project_name)
         Tags.of(self).add("Stage", stage)
-        # Not on the SSM parameters: a tag change is a property change, and on a secret placeholder that
-        # re-puts the placeholder over the live value (tests/test_infrastructure.py pins their tags).
-        Tags.of(self).add("ManagedBy", "CDK", exclude_resource_types=["AWS::SSM::Parameter"])
+        tag_managed_by_cdk(self)
         # Deploy order only: every resource of the foundation is reached through `refs` (by name or a published
         # parameter), never through the stack object, so no export ties the two stacks together.
         self.add_stack_dependency(foundation)

@@ -90,6 +90,20 @@ def test_a_failed_call_is_a_client_error_without_the_secret(monkeypatch, token, 
     assert "secret-value" not in str(exc.value)
 
 
+def test_a_5xx_may_have_run_but_a_4xx_did_not(monkeypatch):
+    from adapters.agentcore_runtime import RuntimeRunUnknownError
+
+    _settings(monkeypatch)
+    token = _Response(200, {"access_token": "tok"})
+    with patch.object(httpx, "post", side_effect=[token, _Response(502, "bad gateway")]):
+        with pytest.raises(RuntimeRunUnknownError):
+            invoke_research_runtime({"topic": "t"})
+    with patch.object(httpx, "post", side_effect=[token, _Response(424, "")]):
+        with pytest.raises(RuntimeClientError) as exc:
+            invoke_research_runtime({"topic": "t"})
+    assert not isinstance(exc.value, RuntimeRunUnknownError)
+
+
 def test_the_cli_runs_on_the_runtime_by_default_and_saves_the_report(monkeypatch, tmp_path):
     seen = {}
 
@@ -252,15 +266,17 @@ def test_an_unanswered_run_says_it_may_still_finish_and_post(tmp_path, publish, 
     assert ("do NOT re-run" in result["error"]) is warned
 
 
-def test_a_non_http_request_logs_one_short_warning_without_its_bytes(caplog):
+def test_a_non_http_request_logs_one_short_warning_without_its_bytes(caplog, monkeypatch):
     import logging
 
+    monkeypatch.setattr(research_runtime, "_non_http_logged", False)
     caplog.set_level(logging.INFO)
-    handler = research_runtime._Handler.__new__(research_runtime._Handler)
-    handler.client_address = ("10.0.0.1", 5000)
-    handler.requestline = "\x16\x03\x01\x02\x00\x01\x00\x01\xfc\x03\x03garbage"
-    handler.log_message("code %d, message %s", 400, "Bad request version ('\x16\x03')")
-    handler.log_message('"%s" %s %s', handler.requestline, "400", "-")
+    for port in (5000, 5001):  # a handler per connection, as ThreadingHTTPServer builds them
+        handler = research_runtime._Handler.__new__(research_runtime._Handler)
+        handler.client_address = ("10.0.0.1", port)
+        handler.requestline = "\x16\x03\x01\x02\x00\x01\x00\x01\xfc\x03\x03garbage"
+        handler.log_message("code %d, message %s", 400, "Bad request version ('\x16\x03')")
+        handler.log_message('"%s" %s %s', handler.requestline, "400", "-")
     assert [r.levelno for r in caplog.records] == [logging.WARNING]
     assert "\x16" not in caplog.text
     caplog.clear()

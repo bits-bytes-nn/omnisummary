@@ -372,4 +372,4 @@ aws:
   project_name: "omnisummary"
   stage: "dev"
   state_bucket_name: ""    # MUST equal config.yaml's: the stack is built from that one (deploy.py refuses a mismatch)
-  s3_prefix: "invest"            # its own prefix UNDER config.yaml's s3_prefix (deploy.py checks)
+  s3_prefix: "invest"            # the full prefix, starting with config.yaml's s3_prefix (deploy.py checks)

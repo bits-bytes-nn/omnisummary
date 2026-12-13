@@ -25,6 +25,7 @@ REPORTS_KEY = "research"
 
 _running = 0
 _lock = threading.Lock()
+_non_http_logged = False
 
 
 def _argv(payload: dict[str, Any], output_dir: Path) -> list[str]:
@@ -120,10 +121,12 @@ class _Handler(BaseHTTPRequestHandler):
         if "/ping" in str(args[0] if args else ""):
             return
         # A TLS handshake or a probe on the plain-HTTP port: its raw bytes made the log lines unreadable.
+        # ThreadingHTTPServer builds a handler per connection, so the once-only flag lives on the module.
         if not _HTTP_REQUEST_LINE.match(getattr(self, "requestline", "") or ""):
-            if not getattr(self, "_non_http_logged", False):
-                self._non_http_logged = True
-                logger.warning("Ignored a non-HTTP request from %s", self.address_string())
+            global _non_http_logged
+            if not _non_http_logged:
+                _non_http_logged = True
+                logger.warning("Ignored a non-HTTP request from %s; later ones are not logged", self.address_string())
             return
         logger.info("%s %s", self.address_string(), format % args)
 

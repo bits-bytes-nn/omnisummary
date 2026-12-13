@@ -21,7 +21,7 @@ from zoneinfo import ZoneInfo
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from adapters.aws import session as aws_session
+from adapters.aws import operator_session
 from shared import Config
 from shared.config import local_editions
 
@@ -96,7 +96,7 @@ def main() -> None:
     args = parser.parse_args()
 
     config = Config.load()
-    session = aws_session(config.aws)
+    session = operator_session(config.aws)
     logs = session.client("logs")
     prefix = f"/aws/lambda/{config.aws.project_name}-{config.aws.stage}-"
     tz = ZoneInfo(config.aws.timezone)

@@ -48,8 +48,8 @@ aws logs filter-log-events --profile research --region ap-northeast-2 --log-grou
 `collectors.aws_whats_new.include_tags`의 태그로 걸러 읽는다. 에디터가 쓰기 전에 후보마다 AWS Knowledge MCP 서버의 리전별 제공
 현황, 서울 리전 Bedrock 모델 목록, 한국어 지원 문서 조각을 붙이고(`pipeline.availability`), 에디터가 그 사실을 본문에 녹여 서울 리전 제공 여부를 쓴다. 한국어 지원은 발표된 기능이 텍스트·음성·문서를
 다룰 때만 쓴다. 조회가 실패하면 그 사실이 '이번 실행에서 읽지 못했다'로 적히고 Source Health 알림에 `availability` 소스가 DEGRADED로 온다(전부 실패하면 발표문만으로 쓴다). 만화는
-그리지 않으므로(`pipeline.enable_comic: false`) 글만 올라가도 TEXT-ONLY 알림이 오지 않는다. 빈 다이제스트 알람은 7일 동안 게시가
-없을 때 울린다. 확인은 투자판과 같다(`OMNISUMMARY_EDITION=aws uv run python recall_cli.py digest <금요일 날짜>`, 비주얼 Lambda
+그리지 않으므로(`pipeline.enable_comic: false`) 글만 올라가도 TEXT-ONLY 알림이 오지 않는다. 빈 다이제스트 알람이 무엇을 잡고 무엇을 못 잡는지는 아래
+[CloudWatch 알람](#cloudwatch-알람) 표의 `AwsEmptyDigestAlarm` 행을 본다. 확인은 투자판과 같다(`OMNISUMMARY_EDITION=aws uv run python recall_cli.py digest <금요일 날짜>`, 비주얼 Lambda
 `omnisummary-dev-aws-visual`의 게시 줄). 태그 이름은 What's New 페이지의 JSON(`aws.amazon.com/api/dirs/items/search`)에서
 `tags[].id`의 `whats-new-v2#` 뒤 부분이다.
 
@@ -149,7 +149,7 @@ tail -1 digest_state/last_park_sync_rsshub.txt   # 정상 동기화로 기록된
 먼저 Threads 앱에서 그날 첫 글이 정말 없는지 확인한다. 일부만 올라간 첫 글이 있으면 먼저 지운다. 지우지 않고 다시 올리면 첫 글이 둘이 된다.
 
 **저장된 스냅샷으로 다시 게시한다(권장).** 다이제스트는 이미 만들어져 저장돼 있으니 visual Lambda만 다시 부른다. 같은
-글과 같은 기사가 나가고, 만화는 새로 그린다. Threads Delivery 알림에 날짜가 채워진 이 명령이 오니 `--profile research`를 붙여 실행한다.
+글과 같은 기사가 나가고, 만화는 새로 그린다. Threads Delivery 알림에 날짜와 프로필이 채워진 이 명령이 오니 그대로 실행한다.
 
 ```bash
 aws lambda invoke --profile research --region ap-northeast-2 --function-name omnisummary-dev-visual --invocation-type Event \
@@ -213,6 +213,8 @@ ECR은 이미지를 60개까지(`latest` 포함) 남긴다. 배포마다 Lambda 
    뒤에 `DIGEST_IMAGE_REF=<digest> RESEARCH_IMAGE_REF=<research- 태그 이미지의 digest> npx cdk deploy --all -a "uv run python scripts/deploy.py" --require-approval never`.
 4. main을 고칠 때까지 `release.sh`를 돌리지 않는다.
 
+배포가 실패해 스택이 `UPDATE_ROLLBACK_FAILED`에 멈추면(되돌리던 리소스가 아직 바뀌는 중이었을 때), 그 리소스가 안정 상태(예: AgentCore Memory `ACTIVE`)가 되기를 기다린 뒤 `aws cloudformation continue-update-rollback --stack-name <스택> --profile research --region ap-northeast-2`로 되돌리기를 마치고 원인을 고쳐 다시 배포한다.
+
 옛 이미지에는 그때의 운영 설정(`config/*.yaml`, 게시 여부와 소스 목록)이 함께 들어 있다. 그때의 설정을 다시 보려면 그 이미지에서 꺼낸다: `docker run --rm --entrypoint cat <ECR>@<digest> config/invest.yaml`(먼저 `aws ecr get-login-password … | docker login …`). 되돌리면 그 설정으로 돈다. 11-24
 배포(#94) 이전 이미지는 스토리의 `evidence` 칸을 모르므로, 그 뒤에 저장된 날을 옛 이미지로 다시 게시하면 근거 문장 없이 "내 생각:
 {의견}"만 나간다. 11-24 배포(#94)부터 11-29 배포(#96) 전까지의 이미지는 라벨을 근거 문장 뒤에 붙여 "{근거} 내 생각: {의견}"으로 낸다.
@@ -273,10 +275,10 @@ grep -v '^OMNISUMMARY_RESEARCH_CLIENT_SECRET=' .env > .env.new && echo "OMNISUMM
 
 - **비용:** 실행 한 번의 Bedrock 비용(약 $1~2)에 Runtime이 실행 중인 몇 분의 vCPU·메모리 과금이 붙는다. 실행하지 않을 때는 과금되지 않는다.
 - **시크릿 교체:** `aws cognito-idp add-user-pool-client-secret`(사용자 풀 id, 클라이언트 id)로 새 시크릿을 더하고, 응답의 새 값을 출력하지 말고 `.env`에 바로 쓴 뒤 한 번 실행해 확인한다. 그다음 `list-user-pool-client-secrets`로 옛 시크릿 id를 찾아 `delete-user-pool-client-secret`으로 지운다. 클라이언트 id는 그대로라 배포할 필요가 없다.
-- **실패 모양:** 다섯 값이 없으면 `not configured: …`, 토큰이 거부되면 `token request answered 400 … invalid_client`, Runtime이 실행 전에 실패하면 `invocation answered 4xx/5xx <X-Amzn-Bedrock-AgentCore-Runtime-Error>`가 `error`에 실린다. 모두 종료 코드 1이다. Runtime 안의 실패(Bedrock 권한, Tavily 키)는 로컬 실행과 같은 JSON으로 온다.
+- **실패 모양:** 다섯 값이 없으면 `not configured: …`, 토큰이 거부되면 `token request answered 400 … invalid_client`, Runtime이 요청을 거부하면 `invocation answered 4xx <X-Amzn-Bedrock-AgentCore-Runtime-Error>`가 `error`에 실린다. 5xx는 실행이 시작된 뒤일 수 있어 아래 '답이 없을 때'와 같이 다룬다. 모두 종료 코드 1이다. Runtime 안의 실패(Bedrock 권한, Tavily 키)는 로컬 실행과 같은 JSON으로 온다.
 - **시간 상한:** 실행 한 번은 `agent.research_max_seconds`(780초)에서 멈춘다. Runtime이 동기 요청을 15분에 끊기 때문이다. Threads 스레드는 그 상한까지 `THREADS_PUBLISH_BUDGET_SEC`(390초)가 남아 있을 때만 게시를 시작하고, 아니면 게시하지 않았다고 `warnings`에 적는다. 클라이언트는 14분 30초까지 기다린다.
-- **답이 없을 때:** 요청을 보냈는데 답 없이 끊기면(시간 초과, 연결 끊김) `error`가 "Runtime에서 아직 끝나는 중일 수 있다"고 말하고, 리포트가 남을 S3 위치를 알려 준다. `--publish threads`였다면 스레드가 아직 올라갈 수 있으니 Threads 계정을 먼저 보고, 다시 실행하거나 `--local`로 돌리지 않는다. 다시 돌리면 같은 스레드가 두 번 올라간다.
-- **급할 때:** Runtime이 죽었으면(`not configured`나 `4xx/5xx`처럼 실행 전에 실패했을 때만) `--local`로 같은 실행을 로컬 AWS 프로필로 돌린다(SSO 로그인이 필요하다).
+- **답이 없을 때:** 요청을 보냈는데 결과 없이 끝나면(시간 초과, 연결 끊김, 5xx) `error`가 "Runtime에서 아직 끝나는 중일 수 있다"고 말하고, 리포트가 남을 S3 위치를 알려 준다. `--publish threads`였다면 스레드가 아직 올라갈 수 있으니 Threads 계정을 먼저 보고, 다시 실행하거나 `--local`로 돌리지 않는다. 다시 돌리면 같은 스레드가 두 번 올라간다.
+- **급할 때:** Runtime이 죽었으면(`not configured`, 토큰 거부, `4xx`처럼 실행 전에 실패했을 때만. 5xx나 답 없음 뒤의 `--publish threads` 실행은 이미 게시했을 수 있으니 다시 돌리지 않는다) `--local`로 같은 실행을 로컬 AWS 프로필로 돌린다(SSO 로그인이 필요하다).
 
 ## 자주 하는 점검
 

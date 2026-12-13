@@ -18,7 +18,7 @@ Proactive AI/ML digests on Threads: collectors (RSS, Reddit, YouTube, X via RSSH
 
 [OpenClaw skill / terminal] → research_cli.py, recall_cli.py (Cognito client-credentials token, HTTPS; --local runs in-process)
   → [AgentCore Runtime, Dockerfile target research] → Deep Research Strands Agent, Claude Opus 5.5 (web_search, community_search, search_papers,
-    read_url, recall_trends, recall_digest, attach_image, deliver_report)
+    read_url, recall_trends, recall_digest, attach_image, deliver_report; investing adds market_quote, analyst_ratings, search_reports)
   → JSON on stdout + reports/*.md; Threads only with --publish threads
 ```
 

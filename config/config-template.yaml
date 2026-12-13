@@ -115,7 +115,7 @@ pipeline:
     web: 1
     x: 1
     rss: 1
-    reddit: 1
+    # No guaranteed Reddit seat: r/LocalLLaMA hobbyist tuning took it daily; Reddit now competes on score.
     youtube: 1
   trend_retention_days: 30
   trend_max_evidence: 5
