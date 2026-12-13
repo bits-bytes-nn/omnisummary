@@ -76,6 +76,7 @@ def _maybe_alert_threads_outcome(
     marker_kept: bool = False,
     visual_failure: str = "",
     profile: str = "",
+    comic_expected: bool = True,
 ) -> None:
     """SNS notice when the Threads post did not fully land: a partial reply chain (the reader sees
     a digest whose stories stop mid-way), a total delivery failure, or a day that published without
@@ -98,7 +99,7 @@ def _maybe_alert_threads_outcome(
             )
         publish_alert("Threads Delivery", "ALERT" if outcome.published else "FAILED", fields)
         return
-    if outcome.published and not outcome.with_image:
+    if outcome.published and not outcome.with_image and comic_expected:
         # `expected` counts posts only, so a text-only day was complete success by that measure and
         # said nothing at all: the image is silently dropped on a render failure, a missing OpenAI
         # key or an unreadable secret, and the only trace was one log line inside the maker.
@@ -196,6 +197,7 @@ async def _run(event: dict[str, Any] | None = None, *, deadline: float | None = 
         marker_kept=marker_kept,
         visual_failure=maker.visual_failure,
         profile=config.aws.profile,
+        comic_expected=config.pipeline.enable_comic,
     )
     if maker.threads_unprotected:
         publish_alert(

@@ -13,6 +13,7 @@ from application.digest_pipeline import (
     run_collectors_with_health,
 )
 from domain.aggregator import normalize_url
+from domain.models import SourceStatus
 from entrypoints import bootstrap
 from shared import Config, logger
 from shared.constants import COLLECTOR_NAMES
@@ -99,6 +100,8 @@ async def main() -> int:
         logger.error("No digest was produced")
         return 1
     ranked_items, digest = run.ranked_items, run.digest
+    if digest.availability_health is not None and digest.availability_health.status != SourceStatus.OK:
+        logger.warning("Availability facts DEGRADED: %s", digest.availability_health.detail)
     if not args.dry_run:
         # Persisted BEFORE the post: a store that fails after the post went up would leave the day's
         # posted digest stored nowhere, and a re-run would record a different one.

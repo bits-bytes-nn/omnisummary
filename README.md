@@ -85,20 +85,19 @@ Everything that isn't a secret lives in `config/config.yaml`. Every section reje
 
 ### Editions
 
-One codebase runs more than one edition. The investing edition (stocks, macro, crypto and Korean real estate) runs at 07:30 KST, the AI/ML one at 19:00 KST. To run it, `cp config/invest-template.yaml config/invest.yaml` and set `OMNISUMMARY_EDITION=invest` (the CLIs take `--edition invest`). It posts to the same Threads account but keeps its own S3 prefix (`omnisummary/invest`) and its own Lambdas.
+One codebase runs more than one edition. The investing edition (stocks, macro, crypto and Korean real estate) runs at 07:00 KST, the AI/ML one at 19:00 KST, and the weekly AWS AI/ML edition on Fridays at 13:00 KST. To run it, `cp config/invest-template.yaml config/invest.yaml` and set `OMNISUMMARY_EDITION=invest` (the CLIs take `--edition invest`). It posts to the same Threads account but keeps its own S3 prefix (`omnisummary/invest`) and its own Lambdas. The weekly AWS edition (`cp config/aws-template.yaml config/aws.yaml`, `OMNISUMMARY_EDITION=aws`) reads only AWS What's New, filters the AI/ML launches by AWS's own tags, adds each candidate's Seoul-Region status and Korean-language support from AWS's own catalog, Bedrock model list and documentation before the editor writes, and posts text only; it needs no local sync.
 
 ### Models
 
-Every LLM stage runs on Bedrock through the Converse API and takes any id from `shared/constants.py` (Claude, or GPT `openai.gpt-6.1-sol` / `-terra`). [design.md §6](docs/design.md#모델-팩토리) has the reasons and measurements.
+Every LLM stage runs on Bedrock through the Converse API. The config's `models:` section picks the model per stage: `models.default` for every stage not listed, `models.stages.<stage>` to override one (stage names in `shared/models.py`), `models.registry` to add a model the built-ins lack with its verified flags and price, and `models.image` for the comic. An unregistered id fails at config load. [design.md §6](docs/design.md#모델-팩토리) has the reasons and measurements.
 
-| Stage | Config key | Default |
-|-------|------------|---------|
-| Ranking | `pipeline.ranking_model` | Sonnet 5.5 (the AI edition's config sets Opus 5.5) |
-| Digest, grounding, evidence remarks, comic, comment replies, research fact check | `pipeline.digest_model` | Sonnet 5.5 |
-| Trends | `pipeline.trend_model` | Sonnet 5.5 |
-| Search-query refinement | `collectors.web_search.refine_model` | Sonnet 5.5 |
-| Deep research | `agent.model_id` | Opus 5.5 |
-| Comic image | `pipeline.image_model` | `gpt-image-2.5-sunburst` |
+| Stage | Default |
+|-------|---------|
+| Ranking (`ranking`) | Sonnet 5.5 (the AI edition's config sets Opus 5.5) |
+| Every other pipeline stage, comment replies, research fact check | Sonnet 5.5 (`models.default`) |
+| Deep research (`research`), eval judge (`eval-judge`) | Opus 5.5 |
+| CountTokens (`token-count`) | Sonnet 4.6 |
+| Comic image (`models.image`) | `gpt-image-2.5-sunburst` |
 
 ### Secrets
 
@@ -211,7 +210,7 @@ X and YouTube transcripts block datacenter IPs, so sync them from your machine s
 ```bash
 # crontab, in the machine's local time: 30 minutes before the 19:00 KST digest
 30 18 * * * AWS_PROFILE=<profile> /path/to/omnisummary/scripts/sync_all_to_s3.sh >> /path/to/omnisummary/logs/sync.log 2>&1
-# The investing edition (07:30 KST run)
+# The investing edition (07:00 KST run)
 30 6 * * * OMNISUMMARY_EDITION=invest AWS_PROFILE=<profile> /path/to/omnisummary/scripts/sync_all_to_s3.sh >> /path/to/omnisummary/logs/sync.log 2>&1
 ```
 

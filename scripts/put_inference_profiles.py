@@ -30,32 +30,39 @@ CONFIG_PATH = Path(__file__).resolve().parent.parent / "config" / "config.yaml"
 
 from adapters.bedrock import BedrockCrossRegionModelHelper  # noqa: E402
 from shared import Config  # noqa: E402
-from shared.constants import LanguageModelId  # noqa: E402
+from shared.models import ModelStage  # noqa: E402
 
 
-def _configured_models(config: Config) -> dict[LanguageModelId, str]:
-    """Every model this deployment can invoke, with the setting that selects it. A profile is only
-    worth creating for models actually in use — the registry carries many that are not."""
-    pipeline, agent, collectors = config.pipeline, config.agent, config.collectors
-    wanted: dict[LanguageModelId, list[str]] = {}
-    for setting, model in (
-        ("pipeline.ranking_model", pipeline.ranking_model),
-        ("pipeline.digest_model", pipeline.digest_model),
-        ("pipeline.trend_model", pipeline.trend_model),
-        ("agent.model_id", agent.model_id),
-        ("collectors.web_search.refine_model", collectors.web_search.refine_model),
-    ):
-        wanted.setdefault(model, []).append(setting)
-    return {model: ", ".join(settings) for model, settings in wanted.items()}
+def _configured_models(configs: list[Config]) -> dict[str, str]:
+    """Every model these editions invoke, with the stages that select it. A profile is only worth
+    creating for models actually in use, and the editions share one account and one set of profiles.
+    The token-count stage is left out: CountTokens takes the base model id, never a profile."""
+    wanted: dict[str, list[str]] = {}
+    for config in configs:
+        edition = config.edition or "ai"
+        for model, stages in config.models.in_use().items():
+            names = [stage.value for stage in stages if stage is not ModelStage.TOKEN_COUNT]
+            if names:
+                wanted.setdefault(model, []).append(f"{edition}: {', '.join(names)}")
+    return {model: "; ".join(settings) for model, settings in wanted.items()}
 
 
-def _copy_from_arn(source: str, model: LanguageModelId, region: str, account: Callable[[], str]) -> str:
+def _edition_configs(config_dir: Path) -> list[Config]:
+    """The AI config plus every edition with its own `config/<edition>.yaml` (the editions share one AWS
+    stage, so one profile per model covers them all)."""
+    editions = sorted(
+        path.stem for path in config_dir.glob("*.yaml") if path.stem != "config" and not path.stem.endswith("-template")
+    )
+    return [Config.load(""), *(Config.load(edition) for edition in editions)]
+
+
+def _copy_from_arn(source: str, model: str, region: str, account: Callable[[], str]) -> str:
     """The `copyFrom` ARN for what the resolver returned: an ARN as is, a system-defined profile id
     (`global.`/`us.`/`apac.` + model id), or the bare model id it falls back to, which is a
     foundation model and has no account in its ARN."""
     if source.startswith("arn:"):
         return source
-    if source == model.value:
+    if source == model:
         return f"arn:aws:bedrock:{region}::foundation-model/{source}"
     return f"arn:aws:bedrock:{region}:{account()}:inference-profile/{source}"
 
@@ -79,15 +86,13 @@ def main() -> int:
         for summary in page.get("inferenceProfileSummaries", []):
             existing[summary["inferenceProfileName"]] = summary["inferenceProfileArn"]
 
-    models = _configured_models(config)
+    models = _configured_models(_edition_configs(CONFIG_PATH.parent))
     print(f"region {region} | {len(models)} configured model(s) | {len(existing)} existing application profile(s)\n")
 
     # One set for the Lambdas (the stage) and one for local runs (`<stage>-local`, what the resolver picks
     # outside AWS), so research, eval and judge spend is told apart from production by its Stage tag.
     stages = (config.aws.stage, f"{config.aws.stage}-local")
-    for (model, settings), stage in (
-        (m, st) for m in sorted(models.items(), key=lambda kv: kv[0].value) for st in stages
-    ):
+    for (model, settings), stage in ((m, st) for m in sorted(models.items(), key=lambda kv: kv[0]) for st in stages):
         # Named from the config it tags with, not the PROJECT_NAME/STAGE env (unset locally, so a
         # prod config used to create dev-named profiles the prod Lambdas never found).
         name = BedrockCrossRegionModelHelper.application_profile_name(model, config.aws.project_name, stage)

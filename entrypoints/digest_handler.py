@@ -17,7 +17,7 @@ from application.digest_pipeline import (
     resolve_digest_window,
     run_collectors_with_health,
 )
-from domain.models import DigestResult, HealthReport
+from domain.models import DigestResult, HealthReport, SourceStatus
 from entrypoints import bootstrap
 from entrypoints.invocation import invoke_payload
 from shared import Config, get_correlation_id, is_running_in_aws, logger, set_correlation_id
@@ -69,6 +69,14 @@ def _maybe_alert_ranking(digest: DigestResult | None, digest_date: date) -> None
     if health is None or not health.degraded:
         return
     publish_alert("Ranking Health", "ALERT", {"Digest date": digest_date.isoformat(), "Detail": health.summary()})
+
+
+def _maybe_alert_availability(digest: DigestResult | None) -> None:
+    """The availability facts are an input of the edition like a source: a lookup that could not be read is a
+    DEGRADED source in the Source Health alert (the posts then say the facts could not be checked)."""
+    health = digest.availability_health if digest else None
+    if health is not None and health.status != SourceStatus.OK:
+        _maybe_alert(HealthReport(sources=[health]))
 
 
 def _maybe_alert_grounding(digest: DigestResult | None, digest_date: date) -> None:
@@ -155,6 +163,7 @@ async def _run(event: dict[str, Any] | None = None) -> None:
     # itself looks entirely normal.
     _maybe_alert_ranking(digest, digest_date)
     _maybe_alert_grounding(digest, digest_date)
+    _maybe_alert_availability(digest)
 
     if result is not None:
         try:

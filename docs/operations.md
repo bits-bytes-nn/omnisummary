@@ -15,7 +15,8 @@
 | 19:00 | 수집, 랭킹, 다이제스트 작성, 스냅샷 저장 | digest Lambda |
 | 19:0x | 만화를 그리고 Threads에 첫 글과 답글 5개를 올린다 | visual Lambda |
 | 06:30 | 투자판의 X와 YouTube 자막을 모아 S3(`omnisummary/invest/`)에 올린다 | 로컬 cron(`OMNISUMMARY_EDITION=invest scripts/sync_all_to_s3.sh`) |
-| 07:30 | 투자판: 수집, 랭킹, 다이제스트 작성, 스냅샷 저장, 만화와 게시 | invest-digest, invest-visual Lambda |
+| 07:00 | 투자판: 수집, 랭킹, 다이제스트 작성, 스냅샷 저장, 만화와 게시 | invest-digest, invest-visual Lambda |
+| 금 13:00 | 주간 AWS AI/ML판: 지난 한 주의 AWS What's New 수집, 랭킹, 공식 문서로 서울 리전·한국어 지원 확인, 글만 게시 | aws-digest, aws-visual Lambda |
 | 매시간 | 최근 일주일 게시물의 새 댓글에 답한다(켜 두었을 때) | comment-replies Lambda |
 | 매주 | Threads 토큰을 갱신해 SSM에 쓴다 | threads-refresh Lambda |
 
@@ -35,7 +36,7 @@ OMNISUMMARY_EDITION=invest uv run python recall_cli.py digest   # 투자판
 켠 뒤 확인한다.
 
 1. 배포한 이미지가 켠 설정으로 빌드됐는지 본다. `grep -n enable_threads_post config/invest.yaml`이 `true`이고, 그 체크아웃에서 빌드한 이미지 digest로 배포했어야 한다.
-2. 다음 07:30 실행 뒤 비주얼 Lambda 로그에 게시 줄이 있는지 본다. `Threads posting is disabled; nothing to publish for <날짜>`가 보이면 꺼진 설정이 배포된 것이다.
+2. 다음 07:00 실행 뒤 비주얼 Lambda 로그에 게시 줄이 있는지 본다. `Threads posting is disabled; nothing to publish for <날짜>`가 보이면 꺼진 설정이 배포된 것이다.
 
 ```bash
 aws logs filter-log-events --profile research --region ap-northeast-2 --log-group-name /aws/lambda/omnisummary-dev-invest-visual \
@@ -43,6 +44,15 @@ aws logs filter-log-events --profile research --region ap-northeast-2 --log-grou
 ```
 
 3. Threads 앱에서 그날 투자판 첫 글(만화, 리드, 나머지 기사 제목, 고지 문구)과 답글이 모두 올라왔는지 본다.
+
+주간 AWS AI/ML판(`config/aws.yaml`, `OMNISUMMARY_EDITION=aws`)은 금요일 13:00 KST에 지난 금요일 실행 뒤의 AWS What's New 공지를
+`collectors.aws_whats_new.include_tags`의 태그로 걸러 읽는다. 에디터가 쓰기 전에 후보마다 AWS Knowledge MCP 서버의 리전별 제공
+현황, 서울 리전 Bedrock 모델 목록, 한국어 지원 문서 조각을 붙이고(`pipeline.availability`), 에디터가 본문에 서울 리전과 한국어 문장을 그
+사실로 쓴다. 조회가 실패하면 그 사실이 '이번 실행에서 읽지 못했다'로 적히고 Source Health 알림에 `availability` 소스가 DEGRADED로 온다(전부 실패하면 발표문만으로 쓴다). 운영 설정을 새 코드에 맞출 때 예전 모델 키(`ranking_model` 등)가 남아 있으면 config 로드가 `models:`로 옮기라는 오류로 멈춘다. 만화는
+그리지 않으므로(`pipeline.enable_comic: false`) 글만 올라가도 TEXT-ONLY 알림이 오지 않는다. 빈 다이제스트 알람은 7일 동안 게시가
+없을 때 울린다. 확인은 투자판과 같다(`OMNISUMMARY_EDITION=aws uv run python recall_cli.py digest <금요일 날짜>`, 비주얼 Lambda
+`omnisummary-dev-aws-visual`의 게시 줄). 태그 이름은 What's New 페이지의 JSON(`aws.amazon.com/api/dirs/items/search`)에서
+`tags[].id`의 `whats-new-v2#` 뒤 부분이다.
 
 ## 알림을 받았을 때
 

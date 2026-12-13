@@ -25,6 +25,7 @@ from domain.formatting import citation_key, extract_urls, host_matches, normaliz
 from domain.models import FactIssue, ImageAsset, TrendMemory
 from domain.renderers import footer_overhead, render_threads_research, research_post_budget
 from shared import THREADS_MAX_POST_CHARS, TRENDS_KEY, Config, logger, parse_json_from_llm_output
+from shared.models import ModelStage
 
 # The two places a research report can go. MARKDOWN is the report handed back to the caller (the CLI
 # prints it and saves it); THREADS publishes a plain-text thread to the public account and is allowed
@@ -615,7 +616,7 @@ async def check_thread_facts(report: str, delivery: DeliveryContext) -> list[Fac
         sources = "\n\n".join(
             f"[{n}]\n{text[: config.pipeline.item_text_max_tokens]}" for n, text in enumerate(cited, start=1)
         )
-        llm = delivery.ports.models.get_model(config.pipeline.digest_model, stage="research-fact-check")
+        llm = delivery.ports.models.get_model(ModelStage.RESEARCH_FACT_CHECK)
         raw = await (ThreadFactCheckPrompt.get_prompt() | llm | StrOutputParser()).ainvoke(
             {"thread": thread, "sources": sources}
         )

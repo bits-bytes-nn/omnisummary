@@ -10,6 +10,7 @@ from datetime import date, datetime, timedelta
 from typing import TYPE_CHECKING, NamedTuple
 from zoneinfo import ZoneInfo
 
+from application.availability import add_availability_facts
 from application.digest_generator import DigestGenerator
 from application.history import (
     PublishedUrlLedger,
@@ -17,6 +18,7 @@ from application.history import (
     published_urls_from_snapshots,
 )
 from application.ports import (
+    AvailabilityFacts,
     ContentSource,
     LanguageModels,
     MemoryStore,
@@ -148,6 +150,7 @@ async def run_pipeline(
     paid_check: PaidPageCheck,
     note_text: NoteText,
     research: ResearchSources | None = None,
+    availability: AvailabilityFacts | None = None,
     dry_run: bool = False,
 ) -> PipelineRun | None:
     """Aggregate, rank and write the day's digest, then record its stories and lead. `memory_store`
@@ -189,6 +192,11 @@ async def run_pipeline(
         return None
 
     await require_primary(ranked_items, config.pipeline.primary_quota, config.pipeline.primary_source_types, note_text)
+    availability_health = None
+    if config.pipeline.availability is not None and availability is not None:
+        availability_health = await add_availability_facts(
+            config.pipeline.availability, models, availability, ranked_items, digest_date
+        )
 
     trend_tracker = TrendTracker(config.pipeline, models, state_store)
     trends_context = trend_tracker.get_trends_context(today=digest_date)
@@ -206,6 +214,7 @@ async def run_pipeline(
     # Carry the ranking verdict on the result so the delivery/alerting layer can say the digest was
     # built on an incomplete candidate pool — the digest itself looks normal either way.
     digest.ranking_health = ranker.health
+    digest.availability_health = availability_health
     stories = len(digest.content.items) if digest.content else 0
     if stories < config.pipeline.top_n:
         # WARNING, not ERROR: keeping one of two same-event items legitimately shortens the digest, and the
@@ -306,7 +315,7 @@ async def require_primary(
 
 def sibling_snapshots(stores: Callable[[], list[MemoryStore]], digest_date: date) -> list[DigestSnapshot]:
     """The other editions' snapshots for the digest date and the day before, newest first: what this
-    Threads account posted in the last day or so. The editions run at different hours (07:30 and 19:00),
+    Threads account posted in the last day or so. The editions run at different hours (07:00 and 19:00),
     so the same date can already be live. Best-effort: it only steers the ranker and the editor."""
     out: list[DigestSnapshot] = []
     try:

@@ -13,11 +13,11 @@ from strands.types.agent import Limits
 
 from adapters import research_tools
 from adapters.aws import available_boto_profile
-from adapters.bedrock import LANGUAGE_MODEL_INFO, BedrockCrossRegionModelHelper, BedrockLanguageModelFactory
+from adapters.bedrock import BedrockCrossRegionModelHelper, BedrockLanguageModelFactory
 from adapters.research_tools import RESEARCH_TOOLS
 from application.prompts import KOREAN_STYLE_RULES
 from domain.renderers import footer_overhead, research_post_budget
-from shared import Config, logger
+from shared import Config, ModelStage, logger
 
 
 def research_run_limits(config: Config) -> Limits:
@@ -202,8 +202,8 @@ def create_research_agent(config: Config, tools: list[Any] | None = None) -> Age
         retries={"max_attempts": BedrockLanguageModelFactory.BOTO_MAX_ATTEMPTS, "mode": "adaptive"},
     )
 
-    model_id = config.agent.model_id
-    model_info = LANGUAGE_MODEL_INFO[model_id]
+    model_id = config.models.for_stage(ModelStage.RESEARCH)
+    model_info = config.models.info(model_id)
     resolved_model_id = BedrockCrossRegionModelHelper.get_cross_region_model_id(
         boto_session,
         model_id,

@@ -154,7 +154,9 @@ class OmniSummaryApplicationStack(Stack):
             async_dlq,
             project_name=project_name,
             stage=stage,
-            editions=("", *(edition_config.edition for edition_config in editions)),
+            editions={
+                edition_config.edition: edition_config.aws.days_between_runs for edition_config in (config, *editions)
+            },
         )
 
         CfnOutput(self, "StateBucket", value=foundation.state_bucket.bucket_name)
@@ -250,13 +252,18 @@ class OmniSummaryApplicationStack(Stack):
             },
         )
 
+        # Named by its schedule: the daily rules keep their names (a rename replaces the live rule), a rule on
+        # named days carries them ("-digest-fri").
+        weekday = config.aws.digest_cron_weekday
+        daily = weekday == "*"
         events.Rule(
             self,
-            f"{ids}DailyDigestRule",
-            rule_name=f"{names}-daily-digest",
+            f"{ids}DailyDigestRule" if daily else f"{ids}DigestRule",
+            rule_name=f"{names}-daily-digest" if daily else f"{names}-digest-{weekday.lower().replace(',', '-')}",
             schedule=events.Schedule.cron(
                 hour=config.aws.digest_cron_hour,
                 minute=config.aws.digest_cron_minute,
+                **({} if daily else {"week_day": weekday}),
             ),
             targets=[targets.LambdaFunction(digest_lambda)],
         )
@@ -270,7 +277,7 @@ class OmniSummaryApplicationStack(Stack):
         *,
         project_name: str,
         stage: str,
-        editions: tuple[str, ...] = ("",),
+        editions: dict[str, int] | None = None,
     ) -> None:
         # The EMF-backed metrics below are published with these dimensions (adapters/metrics.py), so
         # the alarm MUST carry the same map: an undimensioned alarm reads every deployment's
@@ -300,10 +307,11 @@ class OmniSummaryApplicationStack(Stack):
                 )
                 duration.add_alarm_action(alarm_action)
 
-        # Catches an empty digest AND a skipped run: the EMF metric lands once a day, so a 24h window
-        # with missing-data=BREACHING fires on both. CloudWatch caps period * evaluations at 24h.
+        # Catches an empty digest AND a skipped run: the EMF metric lands once a run, so a window as long as the
+        # gap between runs (24h days, all breaching, missing-data=BREACHING) fires on both, and a weekly
+        # edition's six quiet days stay green. CloudWatch caps period * evaluations at 7 days.
         # One per edition, each on its own dimension map, so one edition's run cannot keep another's green.
-        for edition in editions:
+        for edition, days in (editions or {"": 1}).items():
             empty_digest = cloudwatch.Metric(
                 namespace=METRIC_NAMESPACE,
                 metric_name=DIGEST_ITEMS_METRIC,
@@ -315,7 +323,8 @@ class OmniSummaryApplicationStack(Stack):
                 f"{edition.capitalize()}EmptyDigestAlarm",
                 threshold=1,
                 comparison_operator=cloudwatch.ComparisonOperator.LESS_THAN_THRESHOLD,
-                evaluation_periods=1,
+                evaluation_periods=days,
+                datapoints_to_alarm=days if days > 1 else None,
                 treat_missing_data=cloudwatch.TreatMissingData.BREACHING,
             )
             empty_digest.add_alarm_action(alarm_action)

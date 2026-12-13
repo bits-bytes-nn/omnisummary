@@ -26,6 +26,7 @@ from domain.aggregator import normalize_url
 from domain.models import DigestContent, DigestItem, RankedItem, RecentComic, ThreadsDelivery, VisualBrief, VisualPlan
 from shared import logger, parse_json_from_llm_output
 from shared.config import Config
+from shared.models import ModelStage
 
 VISUAL_BRIEFS_PREFIX = "visual_briefs/"
 
@@ -53,7 +54,7 @@ class DailyVisualMaker:
         self.config = config
         self.models = models
         self.threads = threads
-        self.llm = models.get_model(config.pipeline.digest_model, stage="visual-editor")
+        self.llm = models.get_model(ModelStage.VISUAL_EDITOR)
         self.publisher = DigestPublisher(config, store, threads)
         # Why the last run's visual did not reach the post ("" when it did or none was tried): the operator's
         # text-only alert carries it, because the fix differs (a spend limit, a missing key, a deadline).
@@ -64,7 +65,6 @@ class DailyVisualMaker:
         self.store = store
         self.generator = VisualGenerator(
             models,
-            config.pipeline.digest_model,
             renderer,
             image_sizes=config.pipeline.image_sizes,
             source_max_tokens=config.pipeline.visual_synopsis_source_max_tokens,
@@ -181,6 +181,9 @@ class DailyVisualMaker:
         the digest, and this is the only Threads publish path. run() used to return early on all
         three, so a visual-only failure silently cost the whole day's digest."""
         self.visual_failure = ""
+        if not self.config.pipeline.enable_comic:
+            logger.info("Comics are off for this edition; publishing the digest text-only")
+            return None, None
         if not self.generator.renderer.ready():
             self.visual_failure = "no image renderer (OPENAI_API_KEY missing or unreadable)"
             return None, None

@@ -2,9 +2,16 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 
-from adapters.bedrock import LANGUAGE_MODEL_INFO
 from shared.config import Config
-from shared.constants import LanguageModelId
+from shared.models import (
+    BUILTIN_MODELS,
+    CLAUDE_HAIKU_5_5,
+    CLAUDE_OPUS_5_5,
+    CLAUDE_SONNET_5_5,
+    GPT_6_1_SOL,
+    LanguageModelInfo,
+    ModelStage,
+)
 
 
 class TestAgentPromptCaching:
@@ -259,7 +266,7 @@ class TestVoiceInjection:
 
 class TestAgentTemperatureGating:
     def test_temperature_omitted_for_the_default_model(self):
-        # config.agent.model_id defaults to Opus 5.5 (supports_temperature=False), which 400s on
+        # The research stage defaults to Opus 5.5 (supports_temperature=False), which 400s on
         # a non-default temperature. The agent must omit it, mirroring the Bedrock factory gate.
         captured = {}
 
@@ -283,7 +290,6 @@ class TestAgentTemperatureGating:
         assert "temperature" not in captured
 
     def test_temperature_sent_when_model_accepts_it(self):
-        from adapters.bedrock import LanguageModelInfo
 
         captured = {}
 
@@ -302,11 +308,10 @@ class TestAgentTemperatureGating:
             ),
         ):
             import adapters.research_agent as ra
-            from shared.config import Config
 
-            model_id = Config.load().agent.model_id
-            with patch.dict(ra.LANGUAGE_MODEL_INFO, {model_id: temp_ok}, clear=False):
-                ra.create_research_agent(Config.load())
+            cfg = Config.load()
+            cfg.models.registry[cfg.models.for_stage(ModelStage.RESEARCH)] = temp_ok
+            ra.create_research_agent(cfg)
 
         assert captured.get("temperature") == 0.0
         # A model that takes temperature gets no effort field (effort is the newer models' knob).
@@ -338,12 +343,12 @@ class TestAgentClaude55Request:
     @pytest.mark.parametrize(
         "model_id",
         [
-            LanguageModelId.CLAUDE_V5_5_OPUS,
-            LanguageModelId.CLAUDE_V5_5_SONNET,
-            LanguageModelId.CLAUDE_V5_5_HAIKU,
-            LanguageModelId.GPT_V6_1_SOL,
+            CLAUDE_OPUS_5_5,
+            CLAUDE_SONNET_5_5,
+            CLAUDE_HAIKU_5_5,
+            GPT_6_1_SOL,
         ],
-        ids=lambda m: m.name,
+        ids=str,
     )
     def test_request_has_no_temperature_auto_tool_choice_and_pinned_effort(self, model_id):
         from strands.models.bedrock import BedrockModel
@@ -351,7 +356,7 @@ class TestAgentClaude55Request:
         from shared.config import Config
 
         cfg = Config.load()
-        cfg.agent.model_id = model_id
+        cfg.models.stages[ModelStage.RESEARCH] = model_id
         captured = {}
 
         def fake_bedrock_model(**kwargs):
@@ -364,7 +369,7 @@ class TestAgentClaude55Request:
             patch("adapters.research_agent.boto3.Session", return_value=MagicMock()),
             patch(
                 "adapters.research_agent.BedrockCrossRegionModelHelper.get_cross_region_model_id",
-                return_value=f"global.{model_id.value}",
+                return_value=f"global.{model_id}",
             ),
         ):
             from adapters.research_agent import create_research_agent
@@ -379,9 +384,9 @@ class TestAgentClaude55Request:
         )
         assert "temperature" not in request["inferenceConfig"]
         assert request["toolConfig"]["toolChoice"] == {"auto": {}}
-        assert request.get("additionalModelRequestFields") == (LANGUAGE_MODEL_INFO[model_id].request_fields() or None)
+        assert request.get("additionalModelRequestFields") == (BUILTIN_MODELS[model_id].request_fields() or None)
         # GPT rejects a Converse cachePoint; Claude keeps the explicit strategy.
-        anthropic = LANGUAGE_MODEL_INFO[model_id].provider == "anthropic"
+        anthropic = BUILTIN_MODELS[model_id].provider == "anthropic"
         assert ("cache_config" in captured) is anthropic
 
 

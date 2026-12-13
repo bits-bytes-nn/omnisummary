@@ -34,11 +34,9 @@ from langchain_core.prompts import ChatPromptTemplate  # noqa: E402
 from application.daily_visual import recent_comics  # noqa: E402
 from domain.digest_snapshot import DigestSnapshot  # noqa: E402
 from entrypoints import bootstrap  # noqa: E402
-from shared import Config, logger, parse_json_from_llm_output  # noqa: E402
-from shared.constants import LanguageModelId  # noqa: E402
+from shared import Config, ModelStage, logger, parse_json_from_llm_output  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[1] / "evals"
-JUDGE_MODEL = LanguageModelId.CLAUDE_V5_5_OPUS
 
 RUBRICS = {
     "digest": [
@@ -339,7 +337,7 @@ def _research(label: str, topics: list[str]) -> None:
 
 async def _judge(kind: str, label_a: str, label_b: str) -> None:
     config = Config.load()
-    llm = bootstrap.language_models(config).get_model(JUDGE_MODEL, stage="eval-judge")
+    llm = bootstrap.language_models(config).get_model(ModelStage.EVAL_JUDGE)
     chain = _JUDGE | llm | StrOutputParser()
     criteria = RUBRICS[kind] + EDITION_RUBRIC.get((kind, config.edition), [])
     rubric = "\n".join(f"- {name}: {text}" for name, text in criteria)

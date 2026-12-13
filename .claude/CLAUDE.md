@@ -6,7 +6,7 @@ Proactive AI/ML daily digest: collects from 6 sources (RSS, Reddit, YouTube, X/T
 ## Architecture
 ```
 [EventBridge Cron] → [Digest Lambda (Docker)]
-  → Collectors (RSS, Reddit, YouTube, WebSearch, X/S3; NaverResearch for investing)
+  → Collectors (RSS, Reddit, YouTube, WebSearch, X/S3; NaverResearch for investing; AWS What's New for the weekly AWS edition)
   → Aggregator (URL + title dedup)
   → Ranker (Claude Opus 5.5 for AI, Sonnet 5.5 for investing; parallel batches) → candidate pool (top_n + buffer; source slots shape the POOL)
   → DigestGenerator (Claude Sonnet 5.5 picks the strongest top_n and writes DigestContent)
@@ -77,8 +77,8 @@ uv run python scripts/put_inference_profiles.py   # --dry-run / --delete; accoun
 
 ## Editions
 One codebase, several editions. `OMNISUMMARY_EDITION=invest` (research CLI: `--edition invest`) loads
-`config/invest.yaml` (gitignored; `config/invest-template.yaml` tracked): the investing digest at 07:30 KST
-(22:30 UTC, 42h window), same narrator, same Threads account, its own S3 prefix (`omnisummary/invest`),
+`config/invest.yaml` (gitignored, like every `config/<edition>.yaml`; `config/invest-template.yaml` tracked): the investing digest at 07:00 KST
+(22:00 UTC, 42h window), same narrator, same Threads account, its own S3 prefix (`omnisummary/invest`),
 AgentCore sessions (`digest-invest-<date>`), Lambdas (`omnisummary-dev-invest-digest`/`-visual`), EMF
 `Edition` dimension and empty-digest alarm. With no extra edition the synthesized templates are
 byte-identical to before. `pipeline.domain`, `pipeline.ranking_criteria` and `pipeline.threads_footer`
@@ -90,6 +90,20 @@ price targets (`pipeline.domain_rules`; the comment prompt declines such questio
 from `collectors.naver_research` (Naver 증권 JSON; SourceType.RESEARCH, one origin per broker): the post names the broker and
 never links the Naver page (`DigestItem.show_link`); same-stock same-day notes collapse into one consensus item. Two of the investing five are the pool's best research note or X post (`pipeline.primary_quota`), a note with its attached PDF's text (stock.pstatic.net, public; owner's call 11-07): 12-2 blind on 7 stored days. consensus.hankyung.com and nhqv.com are not collected.
 Investing posting is ON in the local `config/invest.yaml` since 2026-11-01 (the tracked template keeps it off).
+`OMNISUMMARY_EDITION=aws` (`config/aws.yaml`, `config/aws-template.yaml` tracked) is the WEEKLY AWS AI/ML edition (owner 2026-12-13):
+Fridays 13:00 KST (`aws.digest_cron_weekday: FRI`, 04:00 UTC, 180h window), text only (`pipeline.enable_comic: false`), same
+account and narrator, explanation-first. It reads only `collectors.aws_whats_new` (the What's New page's own public JSON, paged back
+to the window; `include_tags` picks AI/ML; SourceType.ANNOUNCEMENT, one origin per product). Before the editor writes,
+`pipeline.availability` (absent in the daily editions) adds AVAILABILITY FACTS to each pool candidate (application/availability.py,
+port `AvailabilityFacts`, adapter `adapters/aws_knowledge.py`): one `availability`-stage call names each announcement as AWS's lists
+name it (echoing each candidate's title; the feature's own entry and its parent service's are separate fields, and a parent's
+status is printed as the parent's), code keeps only exact catalog names and Bedrock model ids, then looks up the region's status in the public AWS Knowledge MCP
+regional catalog, the region's Bedrock ListFoundationModels/ListInferenceProfiles, and the top documentation chunks for language
+support (only pages whose title holds the product's name); a lookup that could not be read is written as such and makes
+the `availability` source DEGRADED in the Source Health alert; `bedrock:ListFoundationModels` is granted only to such an edition's
+role; the editor writes the Seoul/Korean sentence in the body from that block and grounding checks it. Evidence remarks are off,
+label "내 생각: ". (A Tavily docs search found no Seoul or Korean statement in 0 of 4 dry-run stories, 2026-12-13.) Footer: "개인이 정리한 내용이며 AWS의 공식 입장이 아닙니다." The lookback validator, the URL-ledger TTL check and the
+empty-digest alarm (period x days between runs) follow the run gap, so a weekly edition is not held to daily assumptions.
 
 ## Project Structure
 Ports and adapters (hexagonal). Dependencies point inward only, checked in CI by `uv run lint-imports`
@@ -98,7 +112,7 @@ Ports and adapters (hexagonal). Dependencies point inward only, checked in CI by
 - `adapters/` - the port implementations: `bedrock.py` (LLM factory + model registry), `aws.py` (sessions, SSM secrets), `state_store.py`, `memory.py` (AgentCore digest snapshots), `alerts.py` (SNS), `metrics.py` (EMF), `threads.py` (Threads API + `ThreadsGateway`), `openai_images.py`, `research_backends.py` (Tavily + OpenAlex + `WebResearchSources`), `og_image.py`, `collectors/` (RSS, Reddit, RSSHub, YouTube, WebSearch, NaverResearch + the S3 park loader), `research_agent.py` + `research_tools.py` (Strands; the tools only carry the spec the model reads)
 - `application/` - `ports.py` + the use cases: `digest_pipeline.py` (collect/rank/write, `persist_digest`, `publish_inline`), ranker, digest_generator, trend_tracker, daily_visual + visual_generator, digest_publisher, comment_replies, `research.py` (citation guard, fact check, delivery), `history.py` (dedup ledger, rolling logs, Threads ledger, comment-reply ledger), `evidence.py` (evidence searches), `prompts/` (the prompt classes, and `rules.py`: the Korean rules and comic text no edition sets)
 - `domain/` - models, aggregator (URL normalization + dedup), formatting, renderers (Threads posts), digest_snapshot (`DigestSnapshot` value object)
-- `shared/` - the kernel: config, constants, logger, naming (names CDK and code share), utils (retry, LLM-JSON parsing)
+- `shared/` - the kernel: config, constants, models (stage names, built-in model flags and prices), logger, naming (names CDK and code share), utils (retry, LLM-JSON parsing)
 - `research_cli.py`, `recall_cli.py`, `main.py` - local CLIs; they get their adapters from `entrypoints/bootstrap.py`
 - `infrastructure/` - CDK stacks (foundation + application)
 - `scripts/` - release.sh, deploy, put_secrets, put_inference_profiles, ci_synth, sync_to_s3 + sync_all_to_s3.sh, sample_digest, sample_visual_brief, sample_comment_replies, cost_report, eval_harness, render_excalidraw.mjs
@@ -113,11 +127,13 @@ Ports and adapters (hexagonal). Dependencies point inward only, checked in CI by
 - AWS Bedrock Claude (and GPT, see below) via langchain-aws ChatBedrockConverse. Only `langchain-core` + `langchain-aws`
   are dependencies — **do NOT add the top-level `langchain` umbrella package**; nothing imports it and
   it drags in advisory-carrying packages this code never reaches.
-- Models per stage: the table with reasons is docs/design.md §6 (`#모델-팩토리`); the measurements are in
-  docs/decisions.md. Ranking: Sonnet 5.5 code default, Opus 5.5 in the AI edition's config (Sonnet under-filled
-  the AI pool). Digest, grounding, visual editor and art director, comment replies, story groups and the research
-  thread's fact check and the evidence remarks (`evidence-queries`, `evidence-implication`) read `digest_model` (Sonnet 5.5); trends and query refine Sonnet 5.5; deep research Opus 5.5;
-  CountTokens Sonnet 4.6 (the 5.5 models don't expose it, and its tokenizer counts English about 1.7x short).
+- Models per stage come from config `models:` (`default`, per-stage `stages` keyed by `shared.models.ModelStage`,
+  `registry` for a model the built-ins in `shared/models.py` lack, `image`); use cases call `get_model(ModelStage.X)`
+  and never name a model. An unregistered id fails at config load. The table with reasons is docs/design.md §6
+  (`#모델-팩토리`); the measurements are in docs/decisions.md. Ranking: Opus 5.5 in the AI edition's config (Sonnet
+  under-filled the AI pool), Sonnet 5.5 for investing; every other pipeline stage Sonnet 5.5 (`models.default`);
+  deep research and the eval judge Opus 5.5 and CountTokens Sonnet 4.6 by code default (the 5.5 models don't expose
+  CountTokens, and its tokenizer counts English about 1.7x short).
   Schema-shaped answers use json_schema constrained output (an answer outside the schema raises
   OutputParserException; the ranker turns that into [] so the batch is split, not re-sent). The research fact
   check is logged as `stage=research-fact-check` and is NOT in the research CLI's `usage` JSON.

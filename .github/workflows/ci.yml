@@ -166,6 +166,10 @@ jobs:
         run: >
           docker run --rm --network none -e OMNISUMMARY_EDITION=invest --entrypoint python omnisummary-digest:ci
           -m entrypoints.image_check
+      - name: Config-check the weekly AWS edition in the image
+        run: >
+          docker run --rm --network none -e OMNISUMMARY_EDITION=aws --entrypoint python omnisummary-digest:ci
+          -m entrypoints.image_check
 
   security:
     name: Dependency & secret scan

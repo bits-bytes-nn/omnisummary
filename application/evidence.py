@@ -15,6 +15,7 @@ from domain.aggregator import normalize_url
 from domain.models import CollectedItem
 from shared import logger, parse_json_from_llm_output
 from shared.config import PipelineConfig
+from shared.models import ModelStage
 
 # How much of each story the query writer reads to decide what to search: its opening is enough.
 _STORY_TOKENS = 500
@@ -29,7 +30,7 @@ async def gather_evidence(
         stories = "\n\n".join(
             f"[{i + 1}] {it.title}\n{models.truncate_to_tokens(it.text, _STORY_TOKENS)}" for i, it in enumerate(items)
         )
-        chain = EvidenceQueryPrompt.get_prompt() | models.get_model(config.digest_model, stage="evidence-queries")
+        chain = EvidenceQueryPrompt.get_prompt() | models.get_model(ModelStage.EVIDENCE_QUERIES)
         data = parse_json_from_llm_output(
             await (chain | StrOutputParser()).ainvoke({"domain": config.domain, "stories": stories})
         )

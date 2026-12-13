@@ -17,8 +17,10 @@ from typing import Any
 import boto3
 
 from adapters.aws import available_boto_profile
+from adapters.aws_knowledge import AwsKnowledgeAvailability
 from adapters.bedrock import BedrockLanguageModelFactory
 from adapters.collectors import (
+    AWSWhatsNewCollector,
     NaverResearchCollector,
     RedditCollector,
     RSSCollector,
@@ -35,6 +37,7 @@ from adapters.threads import ThreadsGateway
 from application.daily_visual import DailyVisualMaker
 from application.digest_pipeline import PipelineRun, run_pipeline
 from application.ports import (
+    AvailabilityFacts,
     ContentSource,
     LanguageModels,
     MemoryStore,
@@ -54,7 +57,9 @@ def language_models(config: Config) -> BedrockLanguageModelFactory:
     session = boto3.Session(
         profile_name=available_boto_profile(config.aws.profile), region_name=config.aws.bedrock_region
     )
-    return BedrockLanguageModelFactory(aws=config.aws, boto_session=session, region_name=config.aws.bedrock_region)
+    return BedrockLanguageModelFactory(
+        aws=config.aws, models=config.models, boto_session=session, region_name=config.aws.bedrock_region
+    )
 
 
 def paid_check() -> PaidPageCheck:
@@ -97,6 +102,7 @@ def collector_registry(
     against — a source this registry names but that vocabulary doesn't could never be watched for
     going dark."""
     return {
+        "aws_whats_new": (AWSWhatsNewCollector, config.collectors.aws_whats_new, {}),
         "naver_research": (NaverResearchCollector, config.collectors.naver_research, {}),
         "reddit": (RedditCollector, config.collectors.reddit, {}),
         "rsshub": (RSSHubCollector, config.collectors.rsshub, {}),
@@ -140,7 +146,7 @@ def threads(config: Config) -> ThreadsGateway:
 
 def image_renderer(config: Config) -> OpenAIImageRenderer:
     return OpenAIImageRenderer(
-        image_model=config.pipeline.image_model,
+        image_model=config.models.image,
         image_quality=config.pipeline.visual_image_quality,
         timeout_sec=config.pipeline.visual_image_timeout_sec,
         max_retries=config.pipeline.visual_image_max_retries,
@@ -171,6 +177,12 @@ def research_sources(config: Config) -> ResearchSources:
     return WebResearchSources(config, usage_stage="evidence-search")
 
 
+def availability_facts(config: Config) -> AvailabilityFacts | None:
+    """Where the candidates are offered, for an edition that reports it (pipeline.availability); None otherwise."""
+    availability = config.pipeline.availability
+    return AwsKnowledgeAvailability(availability, config.aws) if availability is not None else None
+
+
 def research_ports(config: Config) -> ResearchPorts:
     """A research run's reading, its Threads account, the fact check's model and the read-only stores
     its recall tools use. The models are built here, each store once, on first use."""
@@ -193,8 +205,8 @@ async def digest_run(
     dry_run: bool = False,
 ) -> PipelineRun | None:
     """run_pipeline with the adapters it reads beside the collected items (the edition's memory, the other
-    editions' memory, the paid check, the note reader and the evidence searches), for the digest Lambda and
-    main.py alike: the two carried the same call."""
+    editions' memory, the paid check, the note reader, the evidence searches and the edition's availability
+    lookup), for the digest Lambda and main.py alike: the two carried the same call."""
     return await run_pipeline(
         config,
         models,
@@ -206,5 +218,6 @@ async def digest_run(
         paid_check=paid_check(),
         note_text=note_text(config),
         research=research_sources(config),
+        availability=availability_facts(config),
         dry_run=dry_run,
     )

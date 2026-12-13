@@ -65,7 +65,6 @@ collectors:
           - "AI policy regulation open source"
     max_results_per_query: 10
     lookback_hours: *lookback_hours
-    refine_model: "anthropic.claude-sonnet-5-5"
     max_refine_queries: 3
     # Search queries in flight at once; unbounded fan-out self-throttled and lost whole queries.
     max_concurrency: 5
@@ -93,13 +92,6 @@ collectors:
 pipeline:
   top_n: 5
   min_score: 0.6
-  # Any *_model / model_id takes a LanguageModelId value (shared/constants.py): Claude
-  # ("anthropic.claude-...") or GPT ("openai.gpt-6.1-sol", "openai.gpt-6.1-terra"), all on Bedrock.
-  # Opus 5.5 for the AI edition (2026-11-05): Sonnet 5.5 scores lower, and at min_score 0.6 it put 13 and 19
-  # items over the bar against Opus's 23 and 29 on the 11-03 and 11-05 pools, so the 12-seat pool filled
-  # only 9 (production: 6 and 10 on 11-04/05). The investing edition keeps Sonnet (100+ over the bar).
-  ranking_model: "anthropic.claude-opus-5-5"
-  digest_model: "anthropic.claude-sonnet-5-5"
   ranking_criteria: |-
     1. Research Significance — papers, benchmarks and technical results with a real new contribution: what they show and what they change in what can be built.
     2. Original Analysis and Insight — an expert's reasoned analysis, original data or reporting that explains why, over a restatement of an announcement. Thin content scores low.
@@ -125,7 +117,6 @@ pipeline:
     rss: 1
     reddit: 1
     youtube: 1
-  trend_model: "anthropic.claude-sonnet-5-5"
   trend_retention_days: 30
   trend_max_evidence: 5
   trend_max_active_trends: 10
@@ -142,7 +133,6 @@ pipeline:
   comment_reply_max_per_commenter: 3
 
   # --- Daily visual (values below are the code defaults) ---
-  image_model: "gpt-image-2.5-sunburst"
   # orientation -> gpt-image size; a panel grid is `portrait` and `tall` is a stacked vertical strip
   # (longest edge kept at or under 2560, where larger
   # sizes turn experimental). Only the SIZES are tunable: the keys are the brief's orientation
@@ -164,13 +154,31 @@ pipeline:
   visual_character_enabled: true
 
 agent:
-  model_id: "anthropic.claude-opus-5-5"
   # Hard per-invocation bounds on the research tool loop, enforced by the Strands SDK at every turn
   # boundary. A run that
   # trips one is reported to the user as cut short.
   research_max_turns: 40
   research_max_total_tokens: 2000000
   research_max_output_tokens: 100000
+
+models:
+  # Which model each stage runs on. An id is a built-in (shared/models.py: Claude "anthropic.claude-...",
+  # GPT "openai.gpt-6.1-sol" / "openai.gpt-6.1-terra", all on Bedrock) or one added under `registry` with
+  # its flags verified against Converse. A stage not under `stages` runs on its code default (research and
+  # eval-judge on Opus 5.5, token-count on Sonnet 4.6) or else on `default`. Stage names: shared/models.py.
+  default: "anthropic.claude-sonnet-5-5"
+  stages:
+    # Opus 5.5 for the AI edition (2026-11-05): Sonnet 5.5 scores lower, and at min_score 0.6 it put 13 and 19
+    # items over the bar against Opus's 23 and 29 on the 11-03 and 11-05 pools, so the 12-seat pool filled
+    # only 9 (production: 6 and 10 on 11-04/05). The investing edition keeps Sonnet (100+ over the bar).
+    ranking: "anthropic.claude-opus-5-5"
+  # registry:
+  #   anthropic.claude-new-model:
+  #     max_output_tokens: 64000
+  #     supports_forced_tool_choice: false
+  #     effort: "high"
+  #     price: {input: 2.0, output: 10.0, cache_read: 0.1, cache_write: 2.5}
+  image: "gpt-image-2.5-sunburst"
 
 aws:
   region: "ap-northeast-2"

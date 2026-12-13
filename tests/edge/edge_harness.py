@@ -23,7 +23,12 @@ class ScriptedModels:
         self.prompts: dict[str, list[str]] = defaultdict(list)
         self.truncate_to_tokens = MagicMock(side_effect=lambda text, max_tokens: text)
 
-    def get_model(self, model_id, *, stage: str = "", **kwargs):
+    def model_id(self, stage) -> str:
+        return f"scripted-{stage.value}"
+
+    def get_model(self, stage, **kwargs):
+        stage = stage.value
+
         def answer(prompt_value):
             text = prompt_value.to_string()
             self.calls[stage] += 1

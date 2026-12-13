@@ -26,7 +26,7 @@ collectors:
     # the floor (48 - the run's local hour, i.e. 29h for a 19:00 run); 30 leaves an hour of margin.
     # Widening cannot re-run a story: cross-day repeats are excluded by URL identity
     # (PublishedUrlLedger + recent AgentCore snapshots), not by the window.
-    # 07:30 KST run: the window must reach back past the previous morning's run (48 - 7 = 41h).
+    # 07:00 KST run: the window must reach back past the previous morning's run (48 - 7 = 41h).
     lookback_hours: &lookback_hours 42
     # Channels collected at once (each parks worker threads for the scrape/transcript fetches);
     # same bound as rss.max_concurrency.
@@ -163,7 +163,6 @@ collectors:
       - No generic terms ("stock market news", "crypto update")
     max_results_per_query: 10
     lookback_hours: *lookback_hours
-    refine_model: "anthropic.claude-sonnet-5-5"
     max_refine_queries: 3
     # Search queries in flight at once; unbounded fan-out self-throttled and lost whole queries.
     max_concurrency: 5
@@ -252,12 +251,6 @@ pipeline:
   domain: "investing (Korean, US and global stocks, macro and markets, crypto assets, and Korean real estate)"
   top_n: 5
   min_score: 0.6
-  # Any *_model / model_id takes a LanguageModelId value (shared/constants.py): Claude
-  # ("anthropic.claude-...") or GPT ("openai.gpt-6.1-sol", "openai.gpt-6.1-terra"), all on Bedrock.
-  # Sonnet 5.5 for investing (2026-11-03): on the same 798-item pool it cost $1.92 against Opus 5.5's
-  # $4.24 and a blind pool judge picked it in both orders; 100+ items still clear min_score.
-  ranking_model: "anthropic.claude-sonnet-5-5"
-  digest_model: "anthropic.claude-sonnet-5-5"
   # Rewrite each closing remark from searched theory, research, past cases and data (docs/design.md)
   evidence_remarks: true
   # Code-owned label before each closing remark in the Threads post
@@ -278,7 +271,6 @@ pipeline:
     # No guaranteed Reddit seat: it went to a 0.60 post that never shipped in 3 of 4 runs.
     youtube: 1
     research: 1
-  trend_model: "anthropic.claude-sonnet-5-5"
   # The other editions on this Threads account ("" is the AI/ML one): their last day or two of titles,
   # leads and implications join this edition's own.
   sibling_editions: [""]
@@ -298,7 +290,6 @@ pipeline:
   comment_reply_max_per_commenter: 3
 
   # --- Daily visual (values below are the code defaults) ---
-  image_model: "gpt-image-2.5-sunburst"
   # orientation -> gpt-image size; a panel grid is `portrait` and `tall` is a stacked vertical strip
   # (longest edge kept at or under 2560, where larger
   # sizes turn experimental). Only the SIZES are tunable: the keys are the brief's orientation
@@ -320,7 +311,6 @@ pipeline:
   visual_character_enabled: true
 
 agent:
-  model_id: "anthropic.claude-opus-5-5"
   # Investing edition: the same narrator, reading markets in Korea, the US and globally, and crypto.
   market_quotes: true
   # Research publishers the agent's search_reports tool is scoped to. Korean broker notes also arrive
@@ -354,10 +344,28 @@ agent:
   research_max_total_tokens: 2000000
   research_max_output_tokens: 100000
 
+models:
+  # Which model each stage runs on. An id is a built-in (shared/models.py: Claude "anthropic.claude-...",
+  # GPT "openai.gpt-6.1-sol" / "openai.gpt-6.1-terra", all on Bedrock) or one added under `registry` with
+  # its flags verified against Converse. A stage not under `stages` runs on its code default (research and
+  # eval-judge on Opus 5.5, token-count on Sonnet 4.6) or else on `default`. Stage names: shared/models.py.
+  default: "anthropic.claude-sonnet-5-5"
+  stages:
+    # Sonnet 5.5 for investing (2026-11-03): on the same 798-item pool it cost $1.92 against Opus 5.5's
+    # $4.24 and a blind pool judge picked it in both orders; 100+ items still clear min_score.
+    ranking: "anthropic.claude-sonnet-5-5"
+  # registry:
+  #   anthropic.claude-new-model:
+  #     max_output_tokens: 64000
+  #     supports_forced_tool_choice: false
+  #     effort: "high"
+  #     price: {input: 2.0, output: 10.0, cache_read: 0.1, cache_write: 2.5}
+  image: "gpt-image-2.5-sunburst"
+
 aws:
-  # 22:30 UTC = 07:30 KST, after the US close and before Korea opens.
+  # 22:00 UTC = 07:00 KST, after the US close and before Korea opens.
   digest_cron_hour: "22"
-  digest_cron_minute: "30"
+  digest_cron_minute: "0"
   region: "ap-northeast-2"
   bedrock_region: "us-west-2"
   # The digest date and the cron's local hour are read on this clock.

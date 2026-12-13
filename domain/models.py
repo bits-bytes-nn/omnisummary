@@ -145,6 +145,8 @@ class DigestResult(BaseModel):
     evidence: dict[str, str] = Field(default_factory=dict, exclude=True)
     # The editor's draft before the evidence step, so an eval can replay that step alone; never persisted.
     editor_content: DigestContent | None = Field(default=None, exclude=True)
+    # How the availability step went (pipeline.availability), for the Source Health alert; never persisted.
+    availability_health: SourceHealth | None = Field(default=None, exclude=True)
 
 
 class VisualBrief(BaseModel):
@@ -230,6 +232,26 @@ class EvidenceRemarks(BaseModel):
     """The evidence step's answer, as Bedrock constrained output."""
 
     remarks: list[EvidenceRemark] = Field(default_factory=list)
+
+
+class AvailabilityMatch(BaseModel):
+    """What one candidate announces, named as AWS's own lists name it. `title` echoes the candidate's, so an
+    answer attached to the wrong candidate is dropped."""
+
+    index: int
+    title: str = ""
+    catalog_names: list[str] = Field(default_factory=list)
+    parent_catalog_names: list[str] = Field(default_factory=list)
+    announces_bedrock_model: bool = False
+    bedrock_model_ids: list[str] = Field(default_factory=list)
+    docs_query: str = ""
+    docs_product: str = ""
+
+
+class AvailabilityMatches(BaseModel):
+    """The availability matcher's answer, as Bedrock constrained output."""
+
+    matches: list[AvailabilityMatch] = Field(default_factory=list)
 
 
 class CommentReply(BaseModel):

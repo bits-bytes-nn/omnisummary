@@ -238,6 +238,43 @@ Answer with one entry per story in "remarks": its story number as "index", and "
     human_prompt_template = "{stories}"
 
 
+class AvailabilityMatchPrompt(BasePrompt):
+    """Name each candidate AWS announcement as AWS's regional catalog and the region's Bedrock model list name it,
+    so code can look up where it is offered (application/availability.py). Only exact names count."""
+
+    input_variables = ["region", "region_name", "language", "candidates", "catalog", "models"]
+
+    system_prompt_template = """\
+You match AWS announcements to AWS's own lists for the {region_name} Region ({region}). For each numbered \
+announcement, answer:
+- "title": its TITLE, copied exactly.
+- "catalog_names": the entries of the REGIONAL CATALOG that are the announced service or feature ITSELF, copied \
+exactly. Empty when the catalog has no entry for it, even when it has one for the service it belongs to.
+- "parent_catalog_names": the entry of the service the announced feature belongs to, copied exactly, when that \
+is a different entry. Empty otherwise.
+- "announces_bedrock_model": true when the announcement makes a foundation model available on Amazon Bedrock.
+- "bedrock_model_ids": the ids in BEDROCK MODELS that are the announced model, copied exactly. Empty when it is \
+not listed.
+- "docs_query": when the announced thing reads, writes or speaks human language, one search phrase for the AWS \
+documentation that lists the languages it supports (its service and feature names and "supported languages"), \
+so a reader can learn whether it supports {language}. Otherwise empty.
+- "docs_product": with a docs_query, the product's name as AWS documentation page titles write it ("Amazon \
+Bedrock", "AWS Quick", "Amazon SES"). Otherwise empty.
+Never write a name or an id that is not in the lists.
+
+Answer with one entry per announcement in "matches", its number as "index"."""
+
+    human_prompt_template = """\
+ANNOUNCEMENTS:
+{candidates}
+
+REGIONAL CATALOG ({region}):
+{catalog}
+
+BEDROCK MODELS ({region}):
+{models}"""
+
+
 class TrendClassifyPrompt(BasePrompt):
     """Classify today's digest against existing trends. The LLM only decides which
     existing trend an observation extends (or that it is new) and writes a one-sentence

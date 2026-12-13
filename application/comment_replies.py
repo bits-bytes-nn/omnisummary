@@ -12,6 +12,7 @@ from application.prompts import KOREAN_PROSE_RULES, CommentReplyPrompt
 from domain.formatting import URL_RE
 from domain.models import CommentReply, ThreadsComment
 from shared import Config, logger
+from shared.models import ModelStage
 
 
 @dataclass
@@ -155,9 +156,7 @@ class CommentResponder:
         self.threads = threads
         # json_schema is Bedrock's constrained output, so every answer is a verdict. Sonnet 5.5 takes the
         # schema tool only under "auto", and then answered 4 of 5 English comments in plain prose.
-        self.llm = models.get_model(self.config.digest_model, stage="comment-reply").with_structured_output(
-            CommentReply, method="json_schema"
-        )
+        self.llm = models.get_model(ModelStage.COMMENT_REPLY).with_structured_output(CommentReply, method="json_schema")
         self.ledger = CommentReplyLedger(store, retention=timedelta(days=2 * self.config.comment_reply_lookback_days))
 
     @property

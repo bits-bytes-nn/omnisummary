@@ -4,17 +4,28 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 
-from adapters.bedrock import LANGUAGE_MODEL_INFO, TOKEN_COUNT_MODEL, BedrockLanguageModelFactory
-from shared.config import AWSConfig
-from shared.constants import LanguageModelId
+from adapters.bedrock import BedrockLanguageModelFactory
+from shared.config import AWSConfig, ModelsConfig
+from shared.models import (
+    BUILTIN_MODELS,
+    CLAUDE_HAIKU_5_5,
+    CLAUDE_OPUS_5_5,
+    CLAUDE_SONNET_4_6,
+    CLAUDE_SONNET_5_5,
+    GPT_6_1_SOL,
+    GPT_6_1_TERRA,
+    OPUS_5_5_PRICE,
+    SONNET_5_5_PRICE,
+    ModelStage,
+)
 
 
-def _factory(client=None):
+def _factory(client=None, models: ModelsConfig | None = None):
     with patch("adapters.bedrock.boto3.Session") as session:
         session.return_value.client.return_value = client or MagicMock()
         session.return_value.region_name = "us-west-2"
         session.return_value.profile_name = None
-        return BedrockLanguageModelFactory(aws=AWSConfig(), region_name="us-west-2")
+        return BedrockLanguageModelFactory(aws=AWSConfig(), models=models or ModelsConfig(), region_name="us-west-2")
 
 
 class TestCountTokens:
@@ -25,7 +36,7 @@ class TestCountTokens:
         client.count_tokens.return_value = {"inputTokens": 42}
         f = _factory(client)
         assert f.count_tokens("some text") == 42
-        assert client.count_tokens.call_args.kwargs["modelId"] == TOKEN_COUNT_MODEL.value
+        assert client.count_tokens.call_args.kwargs["modelId"] == CLAUDE_SONNET_4_6
 
     def test_falls_back_to_char_estimate_on_api_error(self):
         client = MagicMock()
@@ -87,8 +98,8 @@ class TestCountTokens:
 
 
 NO_FORCED_TOOL_CHOICE = [
-    LanguageModelId.CLAUDE_V5_5_OPUS,
-    LanguageModelId.CLAUDE_V5_5_SONNET,
+    CLAUDE_OPUS_5_5,
+    CLAUDE_SONNET_5_5,
 ]
 PROFILE_ARN = "arn:aws:bedrock:us-west-2:1:application-inference-profile/abc"
 
@@ -98,51 +109,51 @@ class TestRequestGating:
     forced tool_choice return ValidationException where the registry says so), so these pin the
     request shape rather than restating the table."""
 
-    @pytest.mark.parametrize("model", [m for m in LANGUAGE_MODEL_INFO if m != LanguageModelId.CLAUDE_V4_6_SONNET])
+    @pytest.mark.parametrize("model", [m for m in BUILTIN_MODELS if m != CLAUDE_SONNET_4_6])
     def test_temperature_is_never_sent(self, model):
-        cfg = _factory()._build_model_config(LANGUAGE_MODEL_INFO[model], f"global.{model.value}", temperature=0.7)
+        cfg = _factory()._build_model_config(BUILTIN_MODELS[model], f"global.{model}", temperature=0.7)
         assert "temperature" not in cfg
 
     def test_the_counting_model_still_takes_temperature(self):
-        info = LANGUAGE_MODEL_INFO[LanguageModelId.CLAUDE_V4_6_SONNET]
+        info = BUILTIN_MODELS[CLAUDE_SONNET_4_6]
         cfg = _factory()._build_model_config(info, "anthropic.claude-sonnet-4-6")
         assert cfg["temperature"] == BedrockLanguageModelFactory.DEFAULT_TEMPERATURE
         assert "model_kwargs" not in cfg
 
     @pytest.mark.parametrize("resolved", ["global", "arn"])
-    @pytest.mark.parametrize("model", NO_FORCED_TOOL_CHOICE, ids=lambda m: m.name)
+    @pytest.mark.parametrize("model", NO_FORCED_TOOL_CHOICE, ids=str)
     def test_tool_choice_is_limited_to_auto_for_any_resolved_id(self, model, resolved):
-        resolved_id = PROFILE_ARN if resolved == "arn" else f"global.{model.value}"
-        cfg = _factory()._build_model_config(LANGUAGE_MODEL_INFO[model], resolved_id)
+        resolved_id = PROFILE_ARN if resolved == "arn" else f"global.{model}"
+        cfg = _factory()._build_model_config(BUILTIN_MODELS[model], resolved_id)
         assert cfg["supports_tool_choice_values"] == ("auto",)
 
     @pytest.mark.parametrize("resolved", ["global", "arn"])
     @pytest.mark.parametrize(
         "model",
-        [LanguageModelId.CLAUDE_V4_6_SONNET, LanguageModelId.CLAUDE_V5_5_HAIKU, LanguageModelId.GPT_V6_1_SOL],
-        ids=lambda m: m.name,
+        [CLAUDE_SONNET_4_6, CLAUDE_HAIKU_5_5, GPT_6_1_SOL],
+        ids=str,
     )
     def test_models_that_accept_forced_tool_choice_say_so_for_any_resolved_id(self, model, resolved):
         # langchain-aws infers () for an ARN and for every GPT id: structured output then went unforced
         # and GPT answered in prose, which parsed as None.
-        resolved_id = PROFILE_ARN if resolved == "arn" else f"global.{model.value}"
-        cfg = _factory()._build_model_config(LANGUAGE_MODEL_INFO[model], resolved_id)
+        resolved_id = PROFILE_ARN if resolved == "arn" else f"global.{model}"
+        cfg = _factory()._build_model_config(BUILTIN_MODELS[model], resolved_id)
         assert cfg["supports_tool_choice_values"] == ("auto", "any", "tool")
 
-    @pytest.mark.parametrize("model", [LanguageModelId.CLAUDE_V5_5_OPUS, LanguageModelId.CLAUDE_V5_5_HAIKU])
+    @pytest.mark.parametrize("model", [CLAUDE_OPUS_5_5, CLAUDE_HAIKU_5_5])
     def test_a_medium_default_effort_is_pinned_to_high(self, model):
-        cfg = _factory()._build_model_config(LANGUAGE_MODEL_INFO[model], f"global.{model.value}")
+        cfg = _factory()._build_model_config(BUILTIN_MODELS[model], f"global.{model}")
         assert cfg["additional_model_request_fields"] == {"output_config": {"effort": "high"}}
 
-    @pytest.mark.parametrize("model", [LanguageModelId.GPT_V6_1_SOL, LanguageModelId.GPT_V6_1_TERRA])
+    @pytest.mark.parametrize("model", [GPT_6_1_SOL, GPT_6_1_TERRA])
     def test_gpt_effort_goes_in_its_own_field(self, model):
         # GPT rejects output_config ("Unknown parameter: 'output_config'").
-        cfg = _factory()._build_model_config(LANGUAGE_MODEL_INFO[model], f"global.{model.value}")
+        cfg = _factory()._build_model_config(BUILTIN_MODELS[model], f"global.{model}")
         assert cfg["additional_model_request_fields"] == {"reasoning": {"effort": "high"}}
 
-    @pytest.mark.parametrize("model", [LanguageModelId.CLAUDE_V4_6_SONNET, LanguageModelId.CLAUDE_V5_5_SONNET])
+    @pytest.mark.parametrize("model", [CLAUDE_SONNET_4_6, CLAUDE_SONNET_5_5])
     def test_a_high_default_effort_sends_nothing(self, model):
-        cfg = _factory()._build_model_config(LANGUAGE_MODEL_INFO[model], f"global.{model.value}")
+        cfg = _factory()._build_model_config(BUILTIN_MODELS[model], f"global.{model}")
         assert "additional_model_request_fields" not in cfg
 
 
@@ -171,34 +182,34 @@ class TestStructuredOutputRequest:
         "metrics": {"latencyMs": 1},
     }
 
-    def _converse_request(self, model: LanguageModelId, resolved: str) -> dict:
+    def _converse_request(self, model: str, resolved: str) -> dict:
         from adapters.bedrock import BedrockCrossRegionModelHelper as H
         from domain.models import VisualBrief
 
         client = MagicMock()
         # A fresh copy per call: the response parser pops keys off the dict it is given.
         client.converse.side_effect = lambda **_: copy.deepcopy(self.TOOL_USE_RESPONSE)
-        f = _factory(client)
+        f = _factory(client, ModelsConfig(stages={ModelStage.VISUAL_SYNOPSIS: model}))
         with patch.object(H, "get_cross_region_model_id", return_value=resolved):
             with patch("boto3.client", return_value=MagicMock()):
-                llm = f.get_model(model, stage="visual-synopsis")
+                llm = f.get_model(ModelStage.VISUAL_SYNOPSIS)
         brief = llm.with_structured_output(VisualBrief).invoke("draw it")
         assert isinstance(brief, VisualBrief)
         return client.converse.call_args.kwargs
 
     @pytest.mark.parametrize("resolved", ["global", "arn"])
-    @pytest.mark.parametrize("model", NO_FORCED_TOOL_CHOICE, ids=lambda m: m.name)
+    @pytest.mark.parametrize("model", NO_FORCED_TOOL_CHOICE, ids=str)
     def test_no_forced_tool_choice_and_no_sampling_params(self, model, resolved):
-        request = self._converse_request(model, PROFILE_ARN if resolved == "arn" else f"global.{model.value}")
+        request = self._converse_request(model, PROFILE_ARN if resolved == "arn" else f"global.{model}")
         assert "toolChoice" not in request["toolConfig"]
         assert [t["toolSpec"]["name"] for t in request["toolConfig"]["tools"]] == ["VisualBrief"]
         assert "temperature" not in request["inferenceConfig"]
-        assert request.get("additionalModelRequestFields") == (LANGUAGE_MODEL_INFO[model].request_fields() or None)
+        assert request.get("additionalModelRequestFields") == (BUILTIN_MODELS[model].request_fields() or None)
 
     @pytest.mark.parametrize("resolved", ["global", "arn"])
-    @pytest.mark.parametrize("model", [LanguageModelId.CLAUDE_V4_6_SONNET, LanguageModelId.GPT_V6_1_SOL])
+    @pytest.mark.parametrize("model", [CLAUDE_SONNET_4_6, GPT_6_1_SOL])
     def test_a_model_that_accepts_forced_tool_choice_gets_it(self, model, resolved):
-        request = self._converse_request(model, PROFILE_ARN if resolved == "arn" else f"global.{model.value}")
+        request = self._converse_request(model, PROFILE_ARN if resolved == "arn" else f"global.{model}")
         assert request["toolConfig"]["toolChoice"] == {"tool": {"name": "VisualBrief"}}
 
 
@@ -208,7 +219,7 @@ class TestModelClassConstructorSurface:
     ChatBedrockConverse sets pydantic extra="forbid", so actually constructing it
     is what turns a silent framework break into a red build. No network: the boto client is a mock."""
 
-    CASES = [(model, {}) for model in LANGUAGE_MODEL_INFO]
+    CASES = [(model, {}) for model in BUILTIN_MODELS]
 
     def test_every_built_config_constructs_the_model_class(self):
         from langchain_aws import ChatBedrockConverse
@@ -218,8 +229,8 @@ class TestModelClassConstructorSurface:
         # so opt in with a mock. Still no network — nothing is invoked.
         with patch("boto3.client", return_value=MagicMock()):
             for model, kwargs in self.CASES:
-                info = LANGUAGE_MODEL_INFO[model]
-                cfg = f._build_model_config(info, model.value, stage="ranking", **kwargs)
+                info = BUILTIN_MODELS[model]
+                cfg = f._build_model_config(info, model, stage="ranking", **kwargs)
                 ChatBedrockConverse(**cfg)  # raises on an unknown/renamed kwarg
 
     def test_the_application_profile_arn_config_constructs(self):
@@ -228,7 +239,7 @@ class TestModelClassConstructorSurface:
         from langchain_aws import ChatBedrockConverse
 
         f = _factory()
-        info = LANGUAGE_MODEL_INFO[LanguageModelId.CLAUDE_V4_6_SONNET]
+        info = BUILTIN_MODELS[CLAUDE_SONNET_4_6]
         cfg = f._build_model_config(
             info, "arn:aws:bedrock:us-west-2:1:application-inference-profile/abc", stage="digest"
         )
@@ -245,7 +256,7 @@ class TestTokenUsageAttribution:
         from adapters.bedrock import _TokenUsageLogger
 
         f = _factory()
-        info = LANGUAGE_MODEL_INFO[LanguageModelId.CLAUDE_V4_6_SONNET]
+        info = BUILTIN_MODELS[CLAUDE_SONNET_4_6]
         cfg = f._build_model_config(info, "global.anthropic.claude-sonnet-4-6", stage="ranking")
         loggers = [c for c in cfg["callbacks"] if isinstance(c, _TokenUsageLogger)]
         assert [h.stage for h in loggers] == ["ranking"]
@@ -255,7 +266,7 @@ class TestTokenUsageAttribution:
         from adapters.bedrock import _TokenUsageLogger
 
         f = _factory()
-        info = LANGUAGE_MODEL_INFO[LanguageModelId.CLAUDE_V4_6_SONNET]
+        info = BUILTIN_MODELS[CLAUDE_SONNET_4_6]
         cfg = f._build_model_config(info, "global.anthropic.claude-sonnet-4-6")
         assert [c.stage for c in cfg["callbacks"] if isinstance(c, _TokenUsageLogger)] == ["unattributed"]
 
@@ -264,7 +275,7 @@ class TestTokenUsageAttribution:
 
         mine = MagicMock()
         f = _factory()
-        info = LANGUAGE_MODEL_INFO[LanguageModelId.CLAUDE_V4_6_SONNET]
+        info = BUILTIN_MODELS[CLAUDE_SONNET_4_6]
         cfg = f._build_model_config(info, "global.anthropic.claude-sonnet-4-6", callbacks=[mine], stage="digest")
         assert mine in cfg["callbacks"]
         assert any(isinstance(c, _TokenUsageLogger) for c in cfg["callbacks"])
@@ -282,7 +293,7 @@ class TestTokenUsageAttribution:
         logged = []
         monkeypatch.setattr(bedrock.logger, "info", lambda msg, *a: logged.append(msg % a))
         monkeypatch.setenv("AWS_LAMBDA_FUNCTION_NAME", "fn")
-        handler = bedrock._TokenUsageLogger("ranking", "anthropic.claude-opus-5-5", bedrock.OPUS_5_5_PRICE)
+        handler = bedrock._TokenUsageLogger("ranking", "anthropic.claude-opus-5-5", OPUS_5_5_PRICE)
         message = MagicMock(
             usage_metadata={
                 "input_tokens": 1_000_000,
@@ -305,7 +316,7 @@ class TestTokenUsageAttribution:
 
         logged = []
         monkeypatch.setattr(bedrock.logger, "info", lambda msg, *a: logged.append(msg % a))
-        handler = bedrock._TokenUsageLogger("digest", "anthropic.claude-sonnet-5-5", bedrock.SONNET_5_5_PRICE)
+        handler = bedrock._TokenUsageLogger("digest", "anthropic.claude-sonnet-5-5", SONNET_5_5_PRICE)
         details = {"cache_read": 0, "cache_creation": 0, "ephemeral_5m_input_tokens": 1_000_000}
         message = MagicMock(
             usage_metadata={"input_tokens": 1_000_000, "output_tokens": 0, "input_token_details": details}
@@ -322,18 +333,10 @@ class TestTokenUsageAttribution:
 
     def test_every_stage_model_is_priced(self):
         # A stage on an unpriced model logs tokens with no dollar figure, and the report undercounts.
-        from pydantic import BaseModel
-
-        import shared.config as config_module
-
-        defaults = {
-            field.default
-            for model in vars(config_module).values()
-            if isinstance(model, type) and issubclass(model, BaseModel)
-            for field in model.model_fields.values()
-            if isinstance(field.default, LanguageModelId)
-        }
-        assert defaults and all(LANGUAGE_MODEL_INFO[m].price for m in defaults)
+        # CountTokens is free and logs no usage.
+        models = ModelsConfig()
+        stages = [stage for stage in ModelStage if stage is not ModelStage.TOKEN_COUNT]
+        assert all(models.info(models.for_stage(stage)).price for stage in stages)
 
 
 class TestApplicationProfileResolution:
@@ -345,10 +348,10 @@ class TestApplicationProfileResolution:
     def test_profile_name_is_deterministic_and_slugged(self):
         from adapters.bedrock import BedrockCrossRegionModelHelper as H
 
-        name = H.application_profile_name(LanguageModelId.CLAUDE_V5_5_OPUS, "omnisummary", "dev")
+        name = H.application_profile_name(CLAUDE_OPUS_5_5, "omnisummary", "dev")
         assert name == "omnisummary-dev-anthropic-claude-opus-5-5"
         # dots and colons in a model id are not valid in a profile name
-        name = H.application_profile_name(LanguageModelId.CLAUDE_V5_5_OPUS, "omnisummary", "prod")
+        name = H.application_profile_name(CLAUDE_OPUS_5_5, "omnisummary", "prod")
         assert name.startswith("omnisummary-prod-") and "." not in name and ":" not in name
 
     def test_the_resolver_looks_up_the_name_the_script_creates(self, monkeypatch):
@@ -358,17 +361,14 @@ class TestApplicationProfileResolution:
 
         monkeypatch.setenv("PROJECT_NAME", "omnisummary")
         monkeypatch.setenv("STAGE", "prod")
-        wanted = H.application_profile_name(LanguageModelId.CLAUDE_V5_5_OPUS, "omnisummary", "prod")
+        wanted = H.application_profile_name(CLAUDE_OPUS_5_5, "omnisummary", "prod")
         client = MagicMock()
         client.get_paginator.return_value.paginate.return_value = [
             {"inferenceProfileSummaries": [{"inferenceProfileName": wanted, "inferenceProfileArn": "arn:prod"}]}
         ]
         session = MagicMock()
         session.client.return_value = client
-        assert (
-            H._application_profile_arn(session, LanguageModelId.CLAUDE_V5_5_OPUS, "us-west-2", "fb", AWSConfig())
-            == "arn:prod"
-        )
+        assert H._application_profile_arn(session, CLAUDE_OPUS_5_5, "us-west-2", "fb", AWSConfig()) == "arn:prod"
 
     def test_a_local_run_bills_to_the_injected_configs_local_profile(self, monkeypatch):
         # The project and stage come from the config the composition root hands in, not a second,
@@ -377,7 +377,7 @@ class TestApplicationProfileResolution:
 
         monkeypatch.delenv("PROJECT_NAME", raising=False)
         monkeypatch.delenv("STAGE", raising=False)
-        wanted = H.application_profile_name(LanguageModelId.CLAUDE_V5_5_OPUS, "other", "prod-local")
+        wanted = H.application_profile_name(CLAUDE_OPUS_5_5, "other", "prod-local")
         client = MagicMock()
         client.get_paginator.return_value.paginate.return_value = [
             {"inferenceProfileSummaries": [{"inferenceProfileName": wanted, "inferenceProfileArn": "arn:local"}]}
@@ -385,9 +385,7 @@ class TestApplicationProfileResolution:
         session = MagicMock()
         session.client.return_value = client
         aws = AWSConfig(project_name="other", stage="prod")
-        assert (
-            H._application_profile_arn(session, LanguageModelId.CLAUDE_V5_5_OPUS, "us-west-2", "fb", aws) == "arn:local"
-        )
+        assert H._application_profile_arn(session, CLAUDE_OPUS_5_5, "us-west-2", "fb", aws) == "arn:local"
 
     def test_matching_profile_is_preferred(self, monkeypatch):
         from adapters.bedrock import BedrockCrossRegionModelHelper as H
@@ -406,9 +404,7 @@ class TestApplicationProfileResolution:
         ]
         session = MagicMock()
         session.client.return_value = client
-        got = H._application_profile_arn(
-            session, LanguageModelId.CLAUDE_V5_5_OPUS, "us-west-2", "fallback-id", AWSConfig()
-        )
+        got = H._application_profile_arn(session, CLAUDE_OPUS_5_5, "us-west-2", "fallback-id", AWSConfig())
         assert got == arn
 
     def test_absent_profile_keeps_the_system_defined_id(self, monkeypatch):
@@ -420,9 +416,7 @@ class TestApplicationProfileResolution:
         session = MagicMock()
         session.client.return_value = client
         assert (
-            H._application_profile_arn(
-                session, LanguageModelId.CLAUDE_V4_6_SONNET, "us-west-2", "global.anthropic.x", AWSConfig()
-            )
+            H._application_profile_arn(session, CLAUDE_SONNET_4_6, "us-west-2", "global.anthropic.x", AWSConfig())
             == "global.anthropic.x"
         )
 
@@ -434,7 +428,7 @@ class TestApplicationProfileResolution:
         monkeypatch.setattr(H, "_resolve", staticmethod(lambda *a: "global.anthropic.x"))
         session = MagicMock()
         session.client.side_effect = RuntimeError("ThrottlingException")
-        model = LanguageModelId.CLAUDE_V4_6_SONNET
+        model = CLAUDE_SONNET_4_6
         assert H.get_cross_region_model_id(session, model, "us-west-2", AWSConfig()) == "global.anthropic.x"
         assert H._resolution_cache == {}
 
@@ -442,11 +436,11 @@ class TestApplicationProfileResolution:
         # ChatBedrockConverse refuses an ARN without a provider ("Model provider should be supplied
         # when passing a model ARN as model_id"), which is exactly what a profile ARN is.
         f = _factory()
-        info = LANGUAGE_MODEL_INFO[LanguageModelId.CLAUDE_V4_6_SONNET]
+        info = BUILTIN_MODELS[CLAUDE_SONNET_4_6]
         cfg = f._build_model_config(info, "arn:aws:bedrock:us-west-2:1:application-inference-profile/abc")
         assert cfg["provider"] == "anthropic"
         assert "provider" not in f._build_model_config(info, "global.anthropic.claude-sonnet-4-6")
-        gpt = LANGUAGE_MODEL_INFO[LanguageModelId.GPT_V6_1_SOL]
+        gpt = BUILTIN_MODELS[GPT_6_1_SOL]
         assert f._build_model_config(gpt, PROFILE_ARN)["provider"] == "openai"
 
 
@@ -472,51 +466,45 @@ class TestCrossRegionResolution:
     broad except decide that, and nothing exercised them: get_model is mocked in every consumer test.
     A ladder that silently always returned the standard id would look identical in the logs."""
 
-    MODEL = LanguageModelId.CLAUDE_V4_6_SONNET
+    MODEL = CLAUDE_SONNET_4_6
 
     def test_a_global_profile_wins(self):
         from adapters.bedrock import BedrockCrossRegionModelHelper as H
 
-        client = _resolution_client(f"global.{self.MODEL.value}", f"us.{self.MODEL.value}")
+        client = _resolution_client(f"global.{self.MODEL}", f"us.{self.MODEL}")
         assert (
             H.get_cross_region_model_id(_session(client), self.MODEL, "us-west-2", AWSConfig())
-            == f"global.{self.MODEL.value}"
+            == f"global.{self.MODEL}"
         )
 
     def test_the_regional_profile_is_the_second_choice(self):
         from adapters.bedrock import BedrockCrossRegionModelHelper as H
 
-        client = _resolution_client(f"us.{self.MODEL.value}")
-        assert (
-            H.get_cross_region_model_id(_session(client), self.MODEL, "us-west-2", AWSConfig())
-            == f"us.{self.MODEL.value}"
-        )
+        client = _resolution_client(f"us.{self.MODEL}")
+        assert H.get_cross_region_model_id(_session(client), self.MODEL, "us-west-2", AWSConfig()) == f"us.{self.MODEL}"
 
     def test_asia_pacific_regions_use_the_apac_prefix(self):
         # ap-northeast-2's profiles are named apac.*, not ap.* — the one region family whose prefix
         # is not the first two characters of its name.
         from adapters.bedrock import BedrockCrossRegionModelHelper as H
 
-        client = _resolution_client(f"apac.{self.MODEL.value}")
+        client = _resolution_client(f"apac.{self.MODEL}")
         assert (
             H.get_cross_region_model_id(_session(client), self.MODEL, "ap-northeast-2", AWSConfig())
-            == f"apac.{self.MODEL.value}"
+            == f"apac.{self.MODEL}"
         )
 
     def test_other_regions_use_their_two_letter_prefix(self):
         from adapters.bedrock import BedrockCrossRegionModelHelper as H
 
-        client = _resolution_client(f"eu.{self.MODEL.value}")
-        assert (
-            H.get_cross_region_model_id(_session(client), self.MODEL, "eu-west-1", AWSConfig())
-            == f"eu.{self.MODEL.value}"
-        )
+        client = _resolution_client(f"eu.{self.MODEL}")
+        assert H.get_cross_region_model_id(_session(client), self.MODEL, "eu-west-1", AWSConfig()) == f"eu.{self.MODEL}"
 
     def test_no_cross_region_profile_falls_back_to_the_standard_id(self):
         from adapters.bedrock import BedrockCrossRegionModelHelper as H
 
         client = _resolution_client()
-        assert H.get_cross_region_model_id(_session(client), self.MODEL, "us-west-2", AWSConfig()) == self.MODEL.value
+        assert H.get_cross_region_model_id(_session(client), self.MODEL, "us-west-2", AWSConfig()) == self.MODEL
 
     def test_a_denied_listing_falls_back_to_the_standard_id(self):
         # ListInferenceProfiles is denied / throttled: the digest must still run against the plain
@@ -526,14 +514,14 @@ class TestCrossRegionResolution:
         client = MagicMock()
         client.list_inference_profiles.side_effect = RuntimeError("AccessDenied")
         client.get_paginator.return_value.paginate.return_value = [{"inferenceProfileSummaries": []}]
-        assert H.get_cross_region_model_id(_session(client), self.MODEL, "us-west-2", AWSConfig()) == self.MODEL.value
+        assert H.get_cross_region_model_id(_session(client), self.MODEL, "us-west-2", AWSConfig()) == self.MODEL
 
     def test_resolution_is_cached_per_model_and_region(self):
         # ranker/digest/trend/refine each build a model; without the cache every build pays the
         # round-trip (and re-risks the AccessDenied path).
         from adapters.bedrock import BedrockCrossRegionModelHelper as H
 
-        client = _resolution_client(f"global.{self.MODEL.value}")
+        client = _resolution_client(f"global.{self.MODEL}")
         session = _session(client)
         H.get_cross_region_model_id(session, self.MODEL, "us-west-2", AWSConfig())
         H.get_cross_region_model_id(session, self.MODEL, "us-west-2", AWSConfig())
@@ -547,19 +535,19 @@ class TestGetModel:
     which model class it builds or that the resolved id reaches the model."""
 
     @staticmethod
-    def _built(model_id: LanguageModelId, resolved: str, **kwargs):
+    def _built(stage: ModelStage, resolved: str, models: ModelsConfig | None = None, **kwargs):
         from adapters.bedrock import BedrockCrossRegionModelHelper as H
 
-        f = _factory()
+        f = _factory(models=models)
         with patch.object(H, "get_cross_region_model_id", return_value=resolved):
             with patch("boto3.client", return_value=MagicMock()):
-                return f.get_model(model_id, **kwargs)
+                return f.get_model(stage, **kwargs)
 
     def test_a_cross_region_id_builds_the_converse_class_with_that_id(self):
         from langchain_aws import ChatBedrockConverse
 
-        resolved = f"global.{LanguageModelId.CLAUDE_V4_6_SONNET.value}"
-        model = self._built(LanguageModelId.CLAUDE_V4_6_SONNET, resolved, stage="digest")
+        resolved = f"global.{CLAUDE_SONNET_5_5}"
+        model = self._built(ModelStage.DIGEST, resolved)
         assert isinstance(model, ChatBedrockConverse)
         assert model.model_id == resolved
 
@@ -568,26 +556,57 @@ class TestGetModel:
         # token total is attributable at all.
         from adapters.bedrock import _TokenUsageLogger
 
-        model = self._built(LanguageModelId.CLAUDE_V4_6_SONNET, "global.anthropic.claude-sonnet-4-6", stage="ranking")
+        model = self._built(ModelStage.RANKING, "global.anthropic.claude-sonnet-5-5")
         loggers = [c for c in (model.callbacks or []) if isinstance(c, _TokenUsageLogger)]
         assert [c.stage for c in loggers] == ["ranking"]
 
-    def test_every_model_id_is_registered(self):
-        # Config fields are typed with LanguageModelId, so a registry gap would only surface as a
-        # KeyError on the first call of the stage that uses it.
-        assert set(LanguageModelId) == set(LANGUAGE_MODEL_INFO)
+    def test_the_stage_resolves_to_its_configured_model(self):
+        from adapters.bedrock import BedrockCrossRegionModelHelper as H
+
+        f = _factory(models=ModelsConfig(stages={ModelStage.RANKING: CLAUDE_OPUS_5_5}))
+        with patch.object(H, "get_cross_region_model_id", return_value="resolved") as resolve:
+            with patch("boto3.client", return_value=MagicMock()):
+                f.get_model(ModelStage.RANKING)
+                f.get_model(ModelStage.DIGEST)
+        assert [c.args[1] for c in resolve.call_args_list] == [CLAUDE_OPUS_5_5, CLAUDE_SONNET_5_5]
+        assert f.model_id(ModelStage.RANKING) == CLAUDE_OPUS_5_5
+
+    def test_a_model_added_in_config_is_built_with_its_flags_and_price(self, monkeypatch, capsys):
+        new = "anthropic.claude-new"
+        models = ModelsConfig(
+            stages={ModelStage.DIGEST: new},
+            registry={
+                new: {
+                    "max_output_tokens": 32000,
+                    "supports_forced_tool_choice": False,
+                    "effort": "high",
+                    "price": {"input": 1.0, "output": 2.0, "cache_read": 0.1, "cache_write": 1.25},
+                }
+            },
+        )
+        model = self._built(ModelStage.DIGEST, f"global.{new}", models)
+        assert model.max_tokens == 32000
+        assert model.supports_tool_choice_values == ("auto",)
+        assert model.additional_model_request_fields == {"output_config": {"effort": "high"}}
+        from adapters.bedrock import _TokenUsageLogger
+
+        usage_logger = next(c for c in model.callbacks if isinstance(c, _TokenUsageLogger))
+        assert (usage_logger.stage, usage_logger.model_id, usage_logger.price) == (
+            "digest",
+            new,
+            models.info(new).price,
+        )
 
 
 def test_a_failed_cross_region_lookup_is_not_cached(monkeypatch):
     from adapters.bedrock import BedrockCrossRegionModelHelper as H
-    from shared.constants import LanguageModelId
 
     monkeypatch.setattr(H, "_resolution_cache", {})
     monkeypatch.setattr(H, "_application_profile_arn", staticmethod(lambda session, model, region, resolved: resolved))
     session = MagicMock()
     session.client.side_effect = RuntimeError("ThrottlingException")
-    model = LanguageModelId.CLAUDE_V4_6_SONNET
-    assert H.get_cross_region_model_id(session, model, "us-west-2", AWSConfig()) == model.value
+    model = CLAUDE_SONNET_4_6
+    assert H.get_cross_region_model_id(session, model, "us-west-2", AWSConfig()) == model
     assert H._resolution_cache == {}
 
 
@@ -607,7 +626,7 @@ def test_a_local_run_bills_to_its_own_application_profiles(monkeypatch, env, exp
     session = MagicMock()
     paginator = session.client.return_value.get_paginator.return_value
     paginator.paginate.side_effect = lambda **_: [{"inferenceProfileSummaries": []}]
-    model = LanguageModelId.CLAUDE_V5_5_SONNET
+    model = CLAUDE_SONNET_5_5
     with patch.object(H, "application_profile_name", side_effect=lambda m, p, s: seen.append(s) or "x"):
         H._application_profile_arn(session, model, "us-west-2", "fallback", AWSConfig())
     assert seen == [expected_stage]

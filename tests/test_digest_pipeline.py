@@ -497,3 +497,32 @@ class TestEvidenceSwitch:
                     research=research,
                 )
         assert p.generate_kwargs["research"] is (research if enabled else None)
+
+
+class TestAvailabilityFacts:
+    """An edition with pipeline.availability gets the facts on its candidates before the editor writes; the
+    daily editions (no block) never call it."""
+
+    @pytest.mark.asyncio
+    async def test_the_facts_reach_the_editor_only_when_the_edition_asks(self):
+        from shared.config import AvailabilityConfig
+
+        calls: list = []
+
+        async def add(config, models, facts, ranked_items, today):
+            calls.append(today)
+            ranked_items[0].item.text += "\n\nAVAILABILITY FACTS"
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            with patch.object(runner, "add_availability_facts", side_effect=add):
+                with _Pipeline(tmpdir) as p:
+                    await _run(p, _config(), [_item("https://a.com/1")], availability=MagicMock())
+                assert calls == []
+                with _Pipeline(tmpdir) as p:
+                    config = _config(
+                        availability=AvailabilityConfig(region="ap-northeast-2", region_name="Seoul", language="Korean")
+                    )
+                    await _run(p, config, [_item("https://a.com/2")], availability=MagicMock())
+                    handed = p.generator.generate.await_args.args[0]
+        assert calls == [DIGEST_DATE]
+        assert handed[0].item.text.endswith("AVAILABILITY FACTS")

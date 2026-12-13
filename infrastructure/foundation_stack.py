@@ -29,6 +29,7 @@ class OmniSummaryFoundationStack(Stack):
         alert_email: str = "",
         editions: tuple[str, ...] = (),
         edition_prefixes: tuple[str, ...] = (),
+        availability_editions: tuple[str, ...] = (),
         **kwargs,
     ) -> None:
         super().__init__(scope, construct_id, **kwargs)
@@ -146,6 +147,12 @@ class OmniSummaryFoundationStack(Stack):
         for role in (*pipeline_roles, self.comment_reply_role):
             role.add_to_policy(bedrock_invoke_statement)
             role.add_to_policy(bedrock_profile_statement)
+        # Read-only, and only for an edition with pipeline.availability: it reads which foundation models its
+        # region's Bedrock lists (application/availability.py).
+        for edition in availability_editions:
+            self.edition_roles[edition].add_to_policy(
+                iam.PolicyStatement(actions=["bedrock:ListFoundationModels"], resources=["*"])
+            )
         # Scope object access to the project's own prefix instead of the entire bucket, and per edition
         # below. The root prefix provably covers
         # everything the project touches: {prefix}/digest_state/* (state_store), {prefix}/<file>

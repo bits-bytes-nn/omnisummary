@@ -88,7 +88,7 @@ class TestRun:
         config = _config()
         items = [MagicMock()]
         health = HealthReport(sources=[SourceHealth(name="rss", item_count=1, status=SourceStatus.OK)])
-        digest = MagicMock()
+        digest = MagicMock(availability_health=None)
         digest.content = DigestContent(lead="리드.", items=[DigestItem(title="t", url="http://e/1", body="b")])
         ranked = [MagicMock(), MagicMock(), MagicMock()]
         result = PipelineRun(items, ranked, digest)
@@ -121,7 +121,7 @@ class TestRun:
         config = _config()
         items = [MagicMock()]
         health = HealthReport(sources=[SourceHealth(name="rss", item_count=1, status=SourceStatus.OK)])
-        digest = MagicMock()
+        digest = MagicMock(availability_health=None)
         digest.content = DigestContent(lead="l", items=[DigestItem(title="t", url="http://e/1", body="b")])
         result = PipelineRun(items, [MagicMock() for _ in range(8)], digest)  # 8 ranked candidates, 1 story
         with patch("entrypoints.digest_handler.Config.load", return_value=config):
@@ -141,7 +141,7 @@ class TestRun:
         config = _config()
         items = [MagicMock()]
         health = HealthReport(sources=[SourceHealth(name="rss", item_count=1, status=SourceStatus.OK)])
-        digest = MagicMock()
+        digest = MagicMock(availability_health=None)
         digest.content = None  # the 08-17 failure mode: content that could not be parsed
         result = PipelineRun(items, [MagicMock()], digest)
         with patch("entrypoints.digest_handler.Config.load", return_value=config):
@@ -164,7 +164,7 @@ class TestRun:
         config = _config()
         items = [MagicMock()]
         health = HealthReport(sources=[SourceHealth(name="rss", item_count=1, status=SourceStatus.OK)])
-        result = PipelineRun(items, [MagicMock()], MagicMock())
+        result = PipelineRun(items, [MagicMock()], MagicMock(availability_health=None))
         with patch("entrypoints.digest_handler.Config.load", return_value=config):
             with patch(
                 "entrypoints.digest_handler.run_collectors_with_health",

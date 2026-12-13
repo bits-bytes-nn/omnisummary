@@ -45,8 +45,9 @@ def _captured(monkeypatch, module, emit) -> list[str]:
 
 def test_the_llm_line_parses(report, monkeypatch):
     from adapters import bedrock
+    from shared.models import OPUS_5_5_PRICE
 
-    handler = bedrock._TokenUsageLogger("ranking", "anthropic.claude-opus-5-5", bedrock.OPUS_5_5_PRICE)
+    handler = bedrock._TokenUsageLogger("ranking", "anthropic.claude-opus-5-5", OPUS_5_5_PRICE)
     message = MagicMock(usage_metadata={"input_tokens": 1_000_000, "output_tokens": 100_000})
     [line] = _captured(
         monkeypatch, bedrock, lambda: handler.on_llm_end(MagicMock(generations=[[MagicMock(message=message)]]))

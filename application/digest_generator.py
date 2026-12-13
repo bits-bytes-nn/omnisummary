@@ -32,6 +32,7 @@ from domain.models import (
 from domain.renderers import footer_overhead
 from shared import THREADS_MAX_POST_CHARS, logger, parse_json_from_llm_output, retry_async
 from shared.config import PipelineConfig
+from shared.models import ModelStage
 
 _EVIDENCE_TIMEOUT_SEC = 120
 
@@ -64,12 +65,12 @@ class DigestGenerator:
     def __init__(self, config: PipelineConfig, models: LanguageModels) -> None:
         self.config = config
         self.models = models
-        self.llm = models.get_model(config.digest_model, stage="digest")
+        self.llm = models.get_model(ModelStage.DIGEST)
         # Its OWN handle: the grounding pass is a SECOND ~50k-token Sonnet call, and billed under
         # "digest" it was indistinguishable from the generation itself — defeating the only
         # spend-attribution mechanism the repo has (the bill is per MODEL, and several stages share
         # this one). Built eagerly beside the digest model so the stage label cannot drift.
-        self.grounding_llm = models.get_model(config.digest_model, stage="grounding")
+        self.grounding_llm = models.get_model(ModelStage.GROUNDING)
 
     def _truncate(self, text: str, max_tokens: int) -> str:
         return self.models.truncate_to_tokens(text, max_tokens)
@@ -99,7 +100,7 @@ class DigestGenerator:
             "Generating digest from %d candidates → target %d items (model: %s)",
             len(ranked_items),
             target_count,
-            self.config.digest_model.value,
+            self.models.model_id(ModelStage.DIGEST),
         )
 
         # The countdown gag is code-owned and lands on the lead after generation, so its length is
@@ -391,7 +392,7 @@ class DigestGenerator:
         try:
             # json_schema constrained output: free-form JSON broke on 1 of 24 eval runs (an unescaped quote).
             chain = EvidenceImplicationPrompt.get_prompt() | self.models.get_model(
-                self.config.digest_model, stage="evidence-implication"
+                ModelStage.EVIDENCE_IMPLICATION
             ).with_structured_output(EvidenceRemarks, method="json_schema")
             answer = await chain.ainvoke(
                 {

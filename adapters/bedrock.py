@@ -1,110 +1,22 @@
-"""Amazon Bedrock as the LanguageModels port: the model registry the factory acts on, cross-region
-and application inference-profile resolution, and CountTokens."""
+"""Amazon Bedrock as the LanguageModels port: per-stage model builds from `config.models` (flags from
+shared.models), cross-region and application inference-profile resolution, and CountTokens."""
 
 import hashlib
 import os
 import re
 import time
-from typing import Any, ClassVar, Literal
+from typing import Any, ClassVar
 
 import boto3
 from botocore.config import Config as BotoConfig
 from botocore.exceptions import ClientError
 from langchain_aws import ChatBedrockConverse
 from langchain_core.callbacks import BaseCallbackHandler
-from pydantic import BaseModel
 
 from adapters.metrics import emit_spend
-from shared.config import AWSConfig
-from shared.constants import LanguageModelId
+from shared.config import AWSConfig, ModelsConfig
 from shared.logger import logger
-
-# Model used for the Bedrock CountTokens API. Only some base models expose CountTokens
-# (Sonnet does; Opus 4.8 does not), but the Claude family shares a tokenizer, so counting
-# with a supported model is accurate for all of them and avoids per-model failures. GPT models expose
-# no CountTokens either; for them the count is a close estimate, which is all a truncation budget needs.
-TOKEN_COUNT_MODEL = LanguageModelId.CLAUDE_V4_6_SONNET
-
-
-class TokenPrice(BaseModel):
-    """USD per million tokens. Bedrock bills an uncached input token, a cache read and a cache write
-    at different rates, so a cost from `input_tokens` alone overstates a cached call."""
-
-    input: float
-    output: float
-    cache_read: float
-    cache_write: float
-
-    def usd(self, *, input_tokens: int, output_tokens: int, cache_read: int = 0, cache_write: int = 0) -> float:
-        # langchain-aws reports input_tokens as uncached + cache read + cache write.
-        uncached = max(input_tokens - cache_read - cache_write, 0)
-        total = (
-            uncached * self.input
-            + output_tokens * self.output
-            + cache_read * self.cache_read
-            + cache_write * self.cache_write
-        )
-        return total / 1_000_000
-
-
-# Bedrock Standard tier through a GLOBAL cross-region profile (what the resolver picks first; the
-# application profiles copy it), which is Anthropic's list price; a geographic profile costs 10% more.
-# Checked 2026-11-03. Cache writes are the 5-minute rate (1.25x input); Sonnet 5.5's cache read is $0.10
-# since Bedrock halved it on 2026-10-07 (5% of input, where Opus 5.5's is $0.20).
-OPUS_5_5_PRICE = TokenPrice(input=4.0, output=20.0, cache_read=0.20, cache_write=5.0)
-SONNET_5_5_PRICE = TokenPrice(input=2.0, output=10.0, cache_read=0.10, cache_write=2.5)
-
-
-class LanguageModelInfo(BaseModel):
-    """What the factory acts on, hand-verified against Converse (re-establishing it costs real
-    invocations, so it is written down here):
-
-    - Every registered model rejects a non-default `temperature` (ValidationException), except
-      Sonnet 4.6, which is only used for CountTokens.
-    - Opus 5.5 and Sonnet 5.5 reject tool_choice "any"/"tool"; Haiku 5.5 and the older models accept
-      it. langchain-aws infers ("auto", "any", "tool") for any id containing "claude" and () for an
-      application-inference-profile ARN, so the factory states the flag instead of inheriting either.
-    - Opus 5.5 and Haiku 5.5 default to effort "medium" where every other model defaults to "high";
-      `effort` pins it so swapping a stage's model does not silently lower its reasoning depth.
-    - Fable 5.1 is not registered: Bedrock rejects it under the account's default data-retention mode
-      ("data retention mode 'default' is not available for this model").
-    - The GPT-6.1 models run on the same Converse API through their global profiles. They accept a
-      forced tool_choice, but langchain-aws infers () for any non-Claude id, and with_structured_output
-      then got plain prose back and parsed it as None. They take effort as `reasoning.effort` (they
-      reject `output_config`) and default to a lower effort than "high". They reject a Converse
-      `cachePoint`; their prompt caching is implicit."""
-
-    provider: Literal["anthropic", "openai"] = "anthropic"
-    max_output_tokens: int
-    supports_temperature: bool = False
-    supports_forced_tool_choice: bool = True
-    effort: str | None = None
-    # None for a model no pipeline stage runs on: its calls log tokens and no dollar figure.
-    price: TokenPrice | None = None
-
-    def request_fields(self) -> dict[str, Any]:
-        """The provider-specific Converse `additionalModelRequestFields` that pin the effort."""
-        if not self.effort:
-            return {}
-        if self.provider == "openai":
-            return {"reasoning": {"effort": self.effort}}
-        return {"output_config": {"effort": self.effort}}
-
-
-# 64000, not the 128K ceiling: every pipeline call is a non-streaming ainvoke, and a higher cap would
-# only raise the HTTP-timeout risk with no caller needing that much output.
-LANGUAGE_MODEL_INFO: dict[LanguageModelId, LanguageModelInfo] = {
-    LanguageModelId.CLAUDE_V4_6_SONNET: LanguageModelInfo(max_output_tokens=64000, supports_temperature=True),
-    LanguageModelId.CLAUDE_V5_5_HAIKU: LanguageModelInfo(max_output_tokens=64000, effort="high"),
-    LanguageModelId.CLAUDE_V5_5_SONNET: LanguageModelInfo(
-        max_output_tokens=64000, supports_forced_tool_choice=False, price=SONNET_5_5_PRICE
-    ),
-    LanguageModelId.CLAUDE_V5_5_OPUS: LanguageModelInfo(
-        max_output_tokens=64000, supports_forced_tool_choice=False, effort="high", price=OPUS_5_5_PRICE
-    ),
-    LanguageModelId.GPT_V6_1_TERRA: LanguageModelInfo(provider="openai", max_output_tokens=64000, effort="high"),
-    LanguageModelId.GPT_V6_1_SOL: LanguageModelInfo(provider="openai", max_output_tokens=64000, effort="high"),
-}
+from shared.models import LanguageModelInfo, ModelStage, TokenPrice
 
 
 class _TokenUsageLogger(BaseCallbackHandler):
@@ -174,11 +86,11 @@ class BedrockCrossRegionModelHelper:
     @staticmethod
     def get_cross_region_model_id(
         boto_session: boto3.Session,
-        model_id: LanguageModelId,
+        model_id: str,
         region_name: str,
         aws: AWSConfig,
     ) -> str:
-        cache_key = (model_id.value, region_name, BedrockCrossRegionModelHelper._profile_name(model_id, aws))
+        cache_key = (model_id, region_name, BedrockCrossRegionModelHelper._profile_name(model_id, aws))
         cached = BedrockCrossRegionModelHelper._resolution_cache.get(cache_key)
         if cached is not None:
             return cached
@@ -199,15 +111,15 @@ class BedrockCrossRegionModelHelper:
         return resolved
 
     @staticmethod
-    def application_profile_name(model_id: LanguageModelId, project: str, stage: str) -> str:
+    def application_profile_name(model_id: str, project: str, stage: str) -> str:
         """Deterministic name for a project/stage's application inference profile for a model.
         Shared by the resolver (project/stage from the env CDK sets on the Lambdas) and
         scripts/put_inference_profiles.py (from the config it tags with), so neither can drift."""
-        slug = re.sub(r"[^A-Za-z0-9]+", "-", model_id.value).strip("-")
+        slug = re.sub(r"[^A-Za-z0-9]+", "-", model_id).strip("-")
         return f"{project}-{stage}-{slug}"
 
     @staticmethod
-    def _profile_name(model_id: LanguageModelId, aws: AWSConfig) -> str:
+    def _profile_name(model_id: str, aws: AWSConfig) -> str:
         """The application profile this process bills to. The Lambdas carry PROJECT_NAME/STAGE; a local
         run (research, evals, judges) bills to its own `<stage>-local` profiles, so its spend is not read
         as production's."""
@@ -218,7 +130,7 @@ class BedrockCrossRegionModelHelper:
     @staticmethod
     def _application_profile_arn(
         boto_session: boto3.Session,
-        model_id: LanguageModelId,
+        model_id: str,
         region_name: str,
         fallback: str,
         aws: AWSConfig,
@@ -247,7 +159,7 @@ class BedrockCrossRegionModelHelper:
     @staticmethod
     def _resolve(
         boto_session: boto3.Session,
-        model_id: LanguageModelId,
+        model_id: str,
         region_name: str,
     ) -> str:
         try:
@@ -266,23 +178,23 @@ class BedrockCrossRegionModelHelper:
                 return regional_model_id
             logger.debug(
                 "Cross-region models not available, using standard model: '%s'",
-                model_id.value,
+                model_id,
             )
-            return model_id.value
+            return model_id
         except Exception as e:
             logger.warning(
                 "Failed to resolve cross-region model for '%s': %s. Falling back to standard model.",
-                model_id.value,
+                model_id,
                 e,
             )
-            raise _LookupFailed(model_id.value) from e
+            raise _LookupFailed(model_id) from e
 
     @staticmethod
-    def _build_cross_region_model_id(model_id: LanguageModelId, region_name: str, is_global: bool = False) -> str:
+    def _build_cross_region_model_id(model_id: str, region_name: str, is_global: bool = False) -> str:
         if is_global:
-            return f"global.{model_id.value}"
+            return f"global.{model_id}"
         prefix = "apac" if region_name.startswith("ap-") else region_name[:2]
-        return f"{prefix}.{model_id.value}"
+        return f"{prefix}.{model_id}"
 
     @staticmethod
     def _is_cross_region_model_available(bedrock_client: Any, cross_region_id: str) -> bool:
@@ -313,10 +225,12 @@ class BedrockLanguageModelFactory:
         self,
         *,
         aws: AWSConfig,
+        models: ModelsConfig,
         boto_session: boto3.Session | None = None,
         region_name: str | None = None,
     ) -> None:
         self.aws = aws
+        self.models = models
         self.boto_session = boto_session or boto3.Session()
         self.region_name = region_name or self.boto_session.region_name
         boto_config = BotoConfig(
@@ -328,15 +242,14 @@ class BedrockLanguageModelFactory:
         self._client = self.boto_session.client("bedrock-runtime", region_name=self.region_name, config=boto_config)
         logger.debug("Initialized %s for region: '%s'", self.__class__.__name__, self.region_name)
 
-    @staticmethod
-    def get_model_info(model_id: LanguageModelId) -> LanguageModelInfo:
-        return LANGUAGE_MODEL_INFO[model_id]
+    def model_id(self, stage: ModelStage) -> str:
+        return self.models.for_stage(stage)
 
     def count_tokens(self, text: str) -> int:
         """Authoritative token count via the Bedrock CountTokens API (not a local heuristic).
 
         Only Sonnet 4.6 exposes CountTokens on bedrock-runtime (the 5.5 models answer 'doesn't support
-        counting tokens'), so every count uses TOKEN_COUNT_MODEL. Its tokenizer is not the 5.5 models':
+        counting tokens'), so every count uses the token-count stage's model (Sonnet 4.6). Its tokenizer is not the 5.5 models':
         measured 2026-11-08, Korean 600 characters 705 vs 687 actual Sonnet 5.5 input tokens, English 1,440
         characters 345 vs 588 — a budget in these counts lets English text run about 1.7x long. Falls back
         to one token per character on error.
@@ -356,7 +269,7 @@ class BedrockLanguageModelFactory:
         if cached is not None:
             return cached
         request = {
-            "modelId": TOKEN_COUNT_MODEL.value,
+            "modelId": self.model_id(ModelStage.TOKEN_COUNT),
             "input": {"converse": {"messages": [{"role": "user", "content": [{"text": text}]}]}},
         }
         try:
@@ -413,16 +326,17 @@ class BedrockLanguageModelFactory:
         logger.info("Text truncated to <=%d tokens (%d chars)", max_tokens, len(truncated))
         return truncated
 
-    def get_model(self, model_id: LanguageModelId, *, stage: str, **kwargs: Any) -> ChatBedrockConverse:
-        """Build a chat model. `stage` names the caller (ranking / digest / grounding / ...) purely so
-        token usage can be attributed in the logs — the bill is per MODEL, and several stages share
-        one model, so without it a token total cannot be traced to the call that spent it."""
-        model_info = self.get_model_info(model_id)
+    def get_model(self, stage: ModelStage, **kwargs: Any) -> ChatBedrockConverse:
+        """Build the chat model config assigns to `stage`. The stage also tags every usage log line: the
+        bill is per MODEL, and several stages share one model, so without it a token total cannot be
+        traced to the call that spent it."""
+        model_id = self.model_id(stage)
+        model_info = self.models.info(model_id)
         resolved_model_id = BedrockCrossRegionModelHelper.get_cross_region_model_id(
             self.boto_session, model_id, self.region_name or "", self.aws
         )
         model_config = self._build_model_config(
-            model_info, resolved_model_id, stage=stage, registry_id=model_id.value, **kwargs
+            model_info, resolved_model_id, stage=stage.value, registry_id=model_id, **kwargs
         )
         model = ChatBedrockConverse(**model_config)
         logger.debug("Created language model: '%s'", resolved_model_id)

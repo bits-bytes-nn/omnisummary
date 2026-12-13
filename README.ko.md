@@ -84,20 +84,19 @@ uv run python recall_cli.py trends
 
 ### 판
 
-같은 코드가 여러 판을 돌린다. 투자판(주식, 거시, 가상자산, 국내 부동산)은 07:30 KST에, AI/ML판은 19:00 KST에 돈다. 투자판을 돌리려면 `cp config/invest-template.yaml config/invest.yaml`로 설정을 만들고 `OMNISUMMARY_EDITION=invest`를 둔다(CLI는 `--edition invest`). 같은 Threads 계정에 올리지만 S3 접두사(`omnisummary/invest`)와 Lambda는 따로 쓴다.
+같은 코드가 여러 판을 돌린다. 투자판(주식, 거시, 가상자산, 국내 부동산)은 07:00 KST에, AI/ML판은 19:00 KST에, 주간 AWS AI/ML판은 금요일 13:00 KST에 돈다. 투자판을 돌리려면 `cp config/invest-template.yaml config/invest.yaml`로 설정을 만들고 `OMNISUMMARY_EDITION=invest`를 둔다(CLI는 `--edition invest`). 같은 Threads 계정에 올리지만 S3 접두사(`omnisummary/invest`)와 Lambda는 따로 쓴다. 주간 AWS판(`cp config/aws-template.yaml config/aws.yaml`, `OMNISUMMARY_EDITION=aws`)은 AWS What's New만 읽고 AWS가 붙인 태그로 AI/ML 출시를 고른 뒤, 에디터가 쓰기 전에 AWS의 리전 카탈로그, Bedrock 모델 목록, 문서로 서울 리전 제공 여부와 한국어 지원을 붙여 글만 올린다. 로컬 동기화는 필요 없다.
 
 ### 모델
 
-모든 LLM 단계는 Bedrock의 Converse API로 돌고, `shared/constants.py`의 ID(Claude, 또는 GPT `openai.gpt-6.1-sol` / `-terra`)를 받는다. 근거와 측정값은 [design.md §6](docs/design.md#모델-팩토리)에 있다.
+모든 LLM 단계는 Bedrock의 Converse API로 돈다. 단계별 모델은 설정의 `models:` 절에서 고른다. 따로 적지 않은 단계는 `models.default`, 한 단계만 바꿀 때는 `models.stages.<단계>`(단계 이름은 `shared/models.py`), 내장 목록에 없는 모델은 검증한 플래그·가격과 함께 `models.registry`에 더하고, 만화 이미지는 `models.image`다. 등록되지 않은 ID는 설정을 읽을 때 거부된다. 근거와 측정값은 [design.md §6](docs/design.md#모델-팩토리)에 있다.
 
-| 단계 | 설정 키 | 기본값 |
-|------|---------|--------|
-| 랭킹 | `pipeline.ranking_model` | Sonnet 5.5(AI판 설정은 Opus 5.5) |
-| 다이제스트, 그라운딩, 근거 시사점, 만화, 댓글 답글, 리서치 사실 확인 | `pipeline.digest_model` | Sonnet 5.5 |
-| 트렌드 | `pipeline.trend_model` | Sonnet 5.5 |
-| 검색어 다듬기 | `collectors.web_search.refine_model` | Sonnet 5.5 |
-| 딥 리서치 | `agent.model_id` | Opus 5.5 |
-| 만화 이미지 | `pipeline.image_model` | `gpt-image-2.5-sunburst` |
+| 단계 | 기본값 |
+|------|--------|
+| 랭킹(`ranking`) | Sonnet 5.5(AI판 설정은 Opus 5.5) |
+| 나머지 파이프라인 단계, 댓글 답글, 리서치 사실 확인 | Sonnet 5.5(`models.default`) |
+| 딥 리서치(`research`), 평가 판정(`eval-judge`) | Opus 5.5 |
+| CountTokens(`token-count`) | Sonnet 4.6 |
+| 만화 이미지(`models.image`) | `gpt-image-2.5-sunburst` |
 
 ### 비밀값
 
@@ -210,7 +209,7 @@ X와 YouTube 자막은 데이터센터 IP를 막으므로 다이제스트 직전
 ```bash
 # crontab, 그 컴퓨터의 시간대 기준: 19:00 KST 다이제스트 30분 전
 30 18 * * * AWS_PROFILE=<profile> /path/to/omnisummary/scripts/sync_all_to_s3.sh >> /path/to/omnisummary/logs/sync.log 2>&1
-# 투자판(07:30 KST 실행)
+# 투자판(07:00 KST 실행)
 30 6 * * * OMNISUMMARY_EDITION=invest AWS_PROFILE=<profile> /path/to/omnisummary/scripts/sync_all_to_s3.sh >> /path/to/omnisummary/logs/sync.log 2>&1
 ```
 

@@ -7,6 +7,7 @@ import math
 import pytest
 
 from adapters.bedrock import BedrockLanguageModelFactory
+from shared.config import ModelsConfig
 
 
 class FakeCountClient:
@@ -30,6 +31,7 @@ class FakeCountClient:
 def _factory(client) -> BedrockLanguageModelFactory:
     factory = object.__new__(BedrockLanguageModelFactory)
     factory._client = client
+    factory.models = ModelsConfig()
     return factory
 
 
