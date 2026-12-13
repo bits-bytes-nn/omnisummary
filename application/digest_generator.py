@@ -19,6 +19,7 @@ from domain.formatting import (
     source_tag_and_metrics,
     split_sentences,
     threads_item_overhead_chars,
+    threads_len,
     threads_meta_line,
 )
 from domain.models import (
@@ -232,7 +233,7 @@ class DigestGenerator:
         return max(
             0,
             THREADS_MAX_POST_CHARS
-            - len(intro)
+            - threads_len(intro)
             - footer_overhead(self.config.threads_footer)
             - footer_overhead(self.config.threads_root_title),
         )
@@ -386,7 +387,7 @@ class DigestGenerator:
         blocks: list[str] = []
         for i, (item, src) in enumerate(zip(content.items, sources, strict=True)):
             found = evidence.get(normalize_url(src.url), "")
-            room = self._item_prose_budget(src) - len(item.title) - len(item.body)
+            room = self._item_prose_budget(src) - threads_len(item.title) - threads_len(item.body)
             if not found or room <= 0:
                 continue
             limits[i + 1] = room
