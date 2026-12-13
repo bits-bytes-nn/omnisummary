@@ -170,7 +170,9 @@ Ports and adapters (hexagonal). Dependencies point inward only, checked in CI by
   contains neither "claude" nor "anthropic", so `"auto"` silently drops every cache point.
 - **The blind judge (`scripts/eval_harness.py judge`) must see the source the editor saw.** At 1,500 characters
   per item it marked real figures from further down as invented and flipped three verdicts (2026-11-06:
-  the prompt bundle 3-8 → 14-8). Judge both orders (swap the labels) before trusting a one-run result.
+  the prompt bundle 3-8 → 14-8). It judges with the owner-approved rubric in `scripts/eval_rubrics.yaml` (weighted
+  criteria, vetoing guards), always in both orders; a result needs sign-test p ≤ 0.1, a case-level interval excluding
+  zero and, with `--control`, an effect beyond the base's own re-render. Comics are judged on images (`render`).
 - X dies silently when the local `rsshub` container is stopped (`--restart unless-stopped` does not
   restart an explicitly stopped container; X was dark 54 days in 2026-08/10). `sync_all_to_s3.sh`
   starts it; a STALE rsshub alert means check the container and the X cookies.

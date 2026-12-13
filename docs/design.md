@@ -2381,7 +2381,8 @@ uv run mypy .                                           # 레포 전체 타입 �
 uv run lint-imports                                     # 계층 의존 방향(포트와 어댑터) 검사
 npx cdk synth -a "uv run python scripts/ci_synth.py"    # 오프라인 CDK synth(레포에 고정한 CLI, 투자판 템플릿 포함)
 uv run python scripts/cost_report.py --days 7 [--by stage]  # 배포 로그로 본 일별, Lambda별 또는 단계별 비용(읽기 전용)
-uv run python scripts/eval_harness.py judge digest <A> <B>  # 저장된 날의 두 결과를 블라인드로 판정. 사례마다 한 순서이고, 두 순서는 <B> <A>로 한 번 더 돌린다
+uv run python scripts/eval_harness.py judge digest <A> <B> [--control <C>] [--holdout d,d] [--final]  # 루브릭(scripts/eval_rubrics.yaml)으로 두 순서 모두 판정. 지킴 기준 FAIL이 먼저, 그다음 가중 점수 차(0.15 미만은 무승부). 부호 검정과 사례 단위 95% 구간, 대조군을 넘어야 WIN
+uv run python scripts/eval_harness.py render <label> <날짜...>  # 저장된 날의 만화를 그려 <날짜>.png로 남긴다(판정은 judge visual이 이미지로)
 uv run python scripts/eval_harness.py remarks <source> <label>  # <source>의 편집 원고와 근거를 고정하고 근거 시사점 단계만 다시 돈다(Tavily 없음)
 scripts/release.sh                                      # CI를 통과한 origin/main HEAD를 빌드, 검사, 배포, 배포 뒤 확인
 uv run pre-commit install                               # 1회 — 커밋 전 게이트

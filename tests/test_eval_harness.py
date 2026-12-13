@@ -1,7 +1,6 @@
 """The blind judge's label bookkeeping: every recorded A/B verdict depends on it."""
 
 import asyncio
-import hashlib
 import importlib.util
 import json
 import re
@@ -10,8 +9,6 @@ from pathlib import Path
 from unittest.mock import MagicMock
 
 import pytest
-from langchain_core.messages import AIMessage
-from langchain_core.runnables import RunnableLambda
 
 from shared.config import Config
 
@@ -27,63 +24,159 @@ def harness():
     return module
 
 
-def _judging(prefer):
-    """A judge that scores by `prefer(first, second)` and names its pick by position."""
+class _FakeJudge:
+    """Stands in for the judge model: `pick(first, second)` returns (score_1, score_2, fail_1, fail_2) from the two
+    outputs as shown, so a test can prefer an artifact, a position, or veto one."""
 
-    def answer(prompt_value):
-        text = prompt_value.to_string()
+    def __init__(self, pick, broken=frozenset()):
+        self.pick = pick
+        self.broken = broken
+        self.calls = 0
+
+    def with_structured_output(self, schema, method, include_raw):
+        assert method == "json_schema" and include_raw
+        self.schema = schema
+        return self
+
+    async def ainvoke(self, messages):
+        self.calls += 1
+        text = messages[-1].content
         first, second = (re.search(rf"<output_{n}>\n(.*?)\n</output_{n}>", text, re.S).group(1) for n in (1, 2))
-        pick = prefer(first, second)
-        return AIMessage(
-            content=json.dumps(
-                {
-                    "scores_1": {"accuracy": 5 if pick == 1 else 1},
-                    "scores_2": {"accuracy": 5 if pick == 2 else 1},
-                    "winner": pick,
-                    "reason": "r",
-                }
-            )
-        )
+        if any(b in first or b in second for b in self.broken):
+            return {"parsed": None, "parsing_error": "bad json"}
+        s1, s2, f1, f2 = self.pick(first, second)
+        fields = self.schema.model_fields
+        crit = list(fields["scores_1"].annotation.model_fields)
+        guards = list(fields["guards_1"].annotation.model_fields)
 
-    return RunnableLambda(answer)
+        def guard_set(fail):
+            return {g: {"verdict": "FAIL" if fail and g == "fidelity" else "PASS", "evidence": ""} for g in guards}
+
+        payload = {
+            "guards_1": guard_set(f1),
+            "guards_2": guard_set(f2),
+            "scores_1": dict.fromkeys(crit, s1),
+            "scores_2": dict.fromkeys(crit, s2),
+            "winner": 1 if s1 > s2 else 2 if s2 > s1 else 0,
+            "reason": "r",
+        }
+        return {"parsed": self.schema.model_validate(payload)}
 
 
-def _cases(harness, monkeypatch, tmp_path, judge, n=8):
+def _cases(harness, monkeypatch, tmp_path, judge, n=6, contexts=None):
     monkeypatch.setattr(harness, "ROOT", tmp_path)
     monkeypatch.setattr(harness, "_edition", lambda: "")
     monkeypatch.setattr(harness.Config, "load", classmethod(lambda cls, *a, **k: Config()))
     models = MagicMock()
     models.get_model.return_value = judge
     monkeypatch.setattr(harness.bootstrap, "language_models", lambda _config: models)
-    names = [f"case-{k}.json" for k in range(n)]
+    names = [f"2026-11-{10 + k}" for k in range(n)]
     for label, artifact in (("base", "GOOD"), ("arm", "bad")):
         folder = tmp_path / "digest" / label
         folder.mkdir(parents=True)
         for name in names:
-            (folder / name).write_text(json.dumps({"case": name, "context": "c", "artifact": f"{artifact} {name}"}))
+            context = (contexts or {}).get((label, name), "c")
+            (folder / f"{name}.json").write_text(
+                json.dumps({"case": name, "context": context, "artifact": f"{artifact} {name}"})
+            )
     return names
 
 
-def _verdicts(tmp_path):
-    return json.loads((tmp_path / "digest" / "judge-base-vs-arm.json").read_text())
+def _judged(harness, *args, **kwargs):
+    return asyncio.run(harness.judge_pair("digest", "base", "arm", *args, **kwargs))["summary"]
 
 
-def test_a_judge_that_prefers_one_artifact_credits_its_label_in_both_orders(harness, monkeypatch, tmp_path):
-    names = _cases(harness, monkeypatch, tmp_path, _judging(lambda a, b: 1 if a.startswith("GOOD") else 2))
-    orders = {int(hashlib.sha256(n.encode()).hexdigest(), 16) % 2 == 0 for n in names}
-    assert orders == {True, False}, "the fixture must exercise both orders"
-    asyncio.run(harness._judge("digest", "base", "arm"))
-    rows = _verdicts(tmp_path)
-    assert len(rows) == len(names)
-    assert all(r["winner"] == "base" for r in rows)
-    assert all(r["base"]["accuracy"] == 5 and r["arm"]["accuracy"] == 1 for r in rows)
+def _prefer_good(first, second):
+    return (5, 1, False, False) if first.startswith("GOOD") else (1, 5, False, False)
 
 
-def test_a_judge_that_always_prefers_the_first_position_splits_by_the_shuffle(harness, monkeypatch, tmp_path):
-    names = _cases(harness, monkeypatch, tmp_path, _judging(lambda a, b: 1))
-    asyncio.run(harness._judge("digest", "base", "arm"))
-    expected = {n: "base" if int(hashlib.sha256(n.encode()).hexdigest(), 16) % 2 == 0 else "arm" for n in names}
-    assert {r["case"]: r["winner"] for r in _verdicts(tmp_path)} == expected
+def test_every_rubric_weighs_to_one_and_the_advice_guard_is_investing_only(harness):
+    for kind in harness.TYPE_DIR:
+        for edition in ("", "invest", "aws"):
+            r = harness.rubric(kind, edition)
+            assert abs(sum(r.weights.values()) - 1) < 1e-9 and all(r.criteria.values())
+            assert ("no_advice" in r.guards) == (edition == "invest" and kind != "aws")
+    assert "availability_accuracy" in harness.rubric("aws").guards and harness.rubric("visual").images
+
+
+def test_the_weighted_score_veto_and_tie_band(harness):
+    assert harness.weighted_score({"x": 5, "y": 1}, {"x": 0.75, "y": 0.25}) == 4.0
+    assert harness.decide(0.5, fail_a=False, fail_b=False, tie_below=0.15) == "a"
+    assert harness.decide(0.1, fail_a=False, fail_b=False, tie_below=0.15) == "tie"
+    assert harness.decide(2.0, fail_a=True, fail_b=False, tie_below=0.15) == "b"
+    assert harness.decide(-2.0, fail_a=True, fail_b=True, tie_below=0.15) == "tie"
+
+
+def test_the_sign_test_and_the_bootstrap_interval(harness):
+    assert harness.sign_test(8, 0) == pytest.approx(2 / 256)
+    assert harness.sign_test(3, 3) == 1.0 and harness.sign_test(0, 0) == 1.0
+    lo, hi = harness.bootstrap_ci([0.4, 0.5, 0.6, 0.5], samples=2000)
+    assert lo <= 0.5 <= hi and harness.bootstrap_ci([0.4, 0.5, 0.6, 0.5], samples=2000) == (lo, hi)
+
+
+def test_a_result_is_called_only_past_the_control_and_the_veto(harness):
+    base = {"guard_fail_cases": {"c": 0, "b": 0}, "ci95": (0.2, 0.8), "sign_p": 0.03, "mean_diff": 0.5}
+    assert harness.conclude(base, "c", "b") == "WIN"
+    assert harness.conclude(base, "c", "b", {"mean_diff": -0.6}) == "INCONCLUSIVE"
+    assert harness.conclude({**base, "sign_p": 0.2}, "c", "b") == "INCONCLUSIVE"
+    assert harness.conclude({**base, "guard_fail_cases": {"c": 2, "b": 1}}, "c", "b") == "VETOED"
+
+
+def test_both_orders_are_judged_and_the_better_artifact_wins_wherever_it_sits(harness, monkeypatch, tmp_path):
+    judge = _FakeJudge(_prefer_good)
+    names = _cases(harness, monkeypatch, tmp_path, judge)
+    summary = _judged(harness)
+    assert judge.calls == 2 * len(names)
+    assert summary["wins"] == {"base": len(names), "arm": 0, "tie": 0} and summary["split_orders"] == 0
+    assert summary["mean_diff"] == 4.0 and summary["sign_p"] < 0.05
+    calls = json.loads((tmp_path / "digest" / "judge-digest-base-vs-arm.json").read_text())["calls"]
+    assert {(c["case"], c["order"]) for c in calls} == {(n, o) for n in names for o in ("a_first", "b_first")}
+
+
+def test_a_judge_that_prefers_a_position_splits_every_case_into_a_tie(harness, monkeypatch, tmp_path):
+    names = _cases(harness, monkeypatch, tmp_path, _FakeJudge(lambda first, second: (5, 1, False, False)))
+    summary = _judged(harness)
+    assert summary["wins"]["tie"] == len(names) and summary["split_orders"] == len(names)
+
+
+def test_a_guard_fail_loses_whatever_the_scores(harness, monkeypatch, tmp_path):
+    def veto_good(first, second):
+        good_first = first.startswith("GOOD")
+        return (5, 1, True, False) if good_first else (1, 5, False, True)
+
+    names = _cases(harness, monkeypatch, tmp_path, _FakeJudge(veto_good))
+    summary = _judged(harness)
+    assert summary["wins"]["arm"] == len(names) and summary["guard_fail_cases"]["base"] == len(names)
+
+
+def test_pairs_with_different_inputs_are_refused(harness, monkeypatch, tmp_path):
+    names = _cases(harness, monkeypatch, tmp_path, _FakeJudge(_prefer_good), contexts={("arm", "2026-11-10"): "other"})
+    summary = _judged(harness)
+    assert summary["refused_context_mismatch"] == ["2026-11-10"] and summary["cases"] == len(names) - 1
+
+
+def test_holdout_cases_stay_hidden_until_the_final_run(harness, monkeypatch, tmp_path):
+    names = _cases(harness, monkeypatch, tmp_path, _FakeJudge(_prefer_good))
+    holdout = frozenset(names[-2:])
+    summary = _judged(harness, holdout=holdout)
+    assert summary["cases"] == len(names) - 2 and sorted(summary["holdout_hidden"]) == sorted(holdout)
+    final = _judged(harness, holdout=holdout, final=True)
+    assert final["cases"] == len(names) and final["holdout"]["cases"] == 2 and final["dev"]["cases"] == len(names) - 2
+
+
+def test_an_unreadable_verdict_is_counted_and_its_case_left_undecided(harness, monkeypatch, tmp_path):
+    names = _cases(harness, monkeypatch, tmp_path, _FakeJudge(_prefer_good, broken={"2026-11-12"}))
+    summary = _judged(harness)
+    assert summary["cases"] == len(names) - 1
+    assert {k.split("/")[0] for k in summary["skipped"]} == {"2026-11-12"} and len(summary["skipped"]) == 2
+
+
+def test_a_rerun_reuses_the_calls_already_paid_for(harness, monkeypatch, tmp_path):
+    judge = _FakeJudge(_prefer_good)
+    names = _cases(harness, monkeypatch, tmp_path, judge)
+    _judged(harness)
+    _judged(harness, repeats=2)
+    assert judge.calls == 2 * len(names) * 2
 
 
 def test_a_digest_replay_takes_the_editors_path_and_shows_the_judge_the_editors_cut(harness, monkeypatch, tmp_path):
@@ -140,6 +233,11 @@ def test_a_research_run_that_printed_nothing_is_skipped_and_the_rest_are_kept(ha
     monkeypatch.setattr(harness, "ROOT", tmp_path)
     monkeypatch.setattr(harness, "_edition", lambda: "")
     monkeypatch.setattr(harness.subprocess, "run", lambda *a, **k: next(runs))
+    monkeypatch.setattr(harness, "_git", lambda *a: "")
     harness._research("arm", ["crashed topic", "good topic"])
-    cases = [json.loads(p.read_text()) for p in (tmp_path / "research" / "arm").glob("*.json")]
+    cases = [
+        json.loads(p.read_text()) for p in (tmp_path / "research" / "arm").glob("*.json") if p.name != "manifest.json"
+    ]
     assert [c["case"] for c in cases] == ["good topic"] and cases[0]["status"] == "succeeded"
+    manifest = json.loads((tmp_path / "research" / "arm" / "manifest.json").read_text())
+    assert manifest["cases"] == ["good topic"] and manifest["models"]["eval-judge"] and manifest["prompt_shas"]

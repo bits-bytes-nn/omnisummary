@@ -1,15 +1,23 @@
 #!/usr/bin/env python3
-"""Blind A/B evaluation of the digest, the daily comic plan and the research thread. Nothing is published.
+"""Blind A/B evaluation of the digest, the AWS news, the daily comic and the research report and thread. Nothing is
+published.
 
     eval_harness.py digest <label> <date> [<date> ...]   # the digest re-written from a stored day's candidate pool
-    eval_harness.py visual <label> <date> [<date> ...]   # editor plan + art-director brief per stored day
+    eval_harness.py remarks <source> <label>             # only the evidence step replayed on another arm's drafts
+    eval_harness.py visual <label> <date> [<date> ...]   # editor plan + art-director brief per stored day (no image)
+    eval_harness.py render <label> <date> [<date> ...]   # the same, rendered: <day>.png, what the comic judge reads
     eval_harness.py research <label> <topic> [...]       # research run with a Threads PREVIEW (posts nothing)
-    eval_harness.py judge <kind> <label_a> <label_b>     # Opus judges each case blind, A/B order shuffled
+    eval_harness.py judge <type> <label_a> <label_b> [--control <label>] [--repeats N] [--holdout d,d] [--final]
 
-Runs land in evals/<kind>[/<edition>]/<label>/<case>.json. Generate the baseline BEFORE changing a prompt and the
-candidate after, on the same cases; keep a few cases aside and judge them once, at the end. Cost: a
-digest or visual case is two Sonnet calls (cents); a research case is a full research run (about $1.5); a judged
-pair is one Opus call.
+`judge` types: digest, aws, visual (on the rendered images), research (the report, against the cited pages) and
+research_thread. Rubrics, weights and guards live in scripts/eval_rubrics.yaml (owner-approved). Every case is judged
+in both orders; a case's verdict is the guard vetoes, then the mean weighted difference (a tie under the rubric's
+tie_below); the result is WIN/LOSS only with sign-test p <= 0.1, a case-level 95% interval excluding zero and, with
+--control, an effect larger than the base against its own re-render. Runs land in evals/<kind>[/<edition>]/<label>/
+with a manifest.json (commit, diff, effective config, prompt hashes, models). Generate the baseline BEFORE changing a
+prompt and the candidate after, on the same cases; hold some days out (--holdout) and judge them once (--final).
+Cost: a digest or visual case is two Sonnet calls (cents), a render about $0.07, a research case about $1.5; a judged
+digest pair is about $0.25 per order, a comic pair about $0.06.
 """
 
 from __future__ import annotations
@@ -19,98 +27,292 @@ import asyncio
 import functools
 import hashlib
 import json
+import math
 import os
+import random
 import re
 import subprocess
 import sys
-from datetime import date
+from dataclasses import dataclass
+from datetime import UTC, date, datetime
 from pathlib import Path
+from typing import Any, Literal
+
+import yaml
+from pydantic import BaseModel, create_model
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-
-from langchain_core.output_parsers import StrOutputParser  # noqa: E402
-from langchain_core.prompts import ChatPromptTemplate  # noqa: E402
 
 from application.daily_visual import recent_comics  # noqa: E402
 from domain.digest_snapshot import DigestSnapshot  # noqa: E402
 from entrypoints import bootstrap  # noqa: E402
-from shared import Config, ModelStage, logger, parse_json_from_llm_output  # noqa: E402
+from shared import Config, ModelStage, logger  # noqa: E402
 from shared.config import local_editions  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[1] / "evals"
-
-RUBRICS = {
-    "digest": [
-        ("clarity", "A reader outside the field understands each story and why it matters, without the source."),
-        ("fidelity", "Nothing contradicts, overgeneralizes or goes beyond the sources; no invented facts."),
-        ("insight", "The lead and each implication say something the source does not, argued from the story."),
-        ("freshness", "The lead's angle and the implications' shape differ from the recent leads listed; no formula."),
-        ("korean", "Natural Korean a good tech editor would write: no translationese, no stray English terms."),
-    ],
-    "visual": [
-        (
-            "understanding",
-            "A reader outside the field comes away understanding what happened and why it matters, the hard part included.",
-        ),
-        ("wit", "It is genuinely funny or insightful, and the joke comes from the story itself."),
-        (
-            "freshness",
-            "It avoids the formula: not the same beats, gag shape, props or framing as the recent comics listed.",
-        ),
-        ("cast", "The real people and companies of the story carry it, recognisably and fairly."),
-        ("fidelity", "Nothing contradicts or overstates the source; no invented facts."),
-        ("drawability", "An image model can render it legibly: clear frames, short Korean text, no clutter."),
-    ],
-    "research": [
-        ("clarity", "A reader outside the field can follow it: terms glossed, background given, plain Korean."),
-        ("depth", "Detailed and specific: mechanisms, numbers that matter, concrete examples."),
-        (
-            "perspectives",
-            "It looks at the topic from several angles (technical, business, policy, community) where they apply.",
-        ),
-        ("insight", "It says something a reader could not get from the headlines; a clear take, argued."),
-        ("connections", "It ties the topic to other trends or earlier events, where that genuinely illuminates."),
-        ("sourcing", "Claims are cited and match their sources; nothing fabricated."),
-    ],
+RUBRICS_FILE = Path(__file__).with_name("eval_rubrics.yaml")
+# Where each judged output type's cases live: the AWS edition replays digests, a research case holds the report
+# and its Threads thread.
+TYPE_DIR = {
+    "digest": "digest",
+    "aws": "digest",
+    "visual": "visual",
+    "research": "research",
+    "research_thread": "research",
 }
+BOOTSTRAP_SAMPLES = 10_000
+# A result is called only when the sign test is below this and the case-level interval excludes zero.
+SIGNIFICANCE = 0.1
 
-# What an edition's owner asks of the set beyond the shared rubric. Investing (2026-11-06): the edition is
-# meant for market reads, analyst reports and expert insight, not an economics newspaper.
-EDITION_RUBRIC = {
-    # AI (2026-11-22): the owner wants more papers, research and insight, less event news.
-    ("digest", ""): [
-        (
-            "depth",
-            "Where the candidates allow it, the set leans on papers, research results and experts' reasoned "
-            "insight over event news (launches, funding, deals, policy, lawsuits).",
-        )
-    ],
-    ("digest", "invest"): [
-        (
-            "analysis",
-            "Where the candidates allow it, the set leans on named analysts', houses' and investors' reasoned "
-            "reads of the market over reports of events, decisions and statistics.",
-        )
-    ],
-}
 
-_JUDGE = ChatPromptTemplate.from_messages(
-    [
-        (
-            "system",
-            "You are a strict, impartial editor comparing two outputs made from the same input. Judge only by "
-            "the rubric. Length is not quality. Do not prefer an output for its position.",
-        ),
-        (
-            "human",
-            "<input>\n{context}\n</input>\n\n<output_1>\n{first}\n</output_1>\n\n<output_2>\n{second}\n</output_2>\n\n"
-            "<rubric>\n{rubric}\n</rubric>\n\nScore each output 1-5 on every criterion, then name the better one "
-            "overall. Answer ONLY with JSON: "
-            '{{"scores_1": {{"<criterion>": n, ...}}, "scores_2": {{...}}, "winner": 1 or 2 or 0 (tie), '
-            '"reason": "<two sentences>"}}',
-        ),
-    ]
-)
+@dataclass(frozen=True)
+class Rubric:
+    """One output type's judging rules, from eval_rubrics.yaml: weighted criteria (weights sum to 1), guards that
+    veto, and the tie band on the weighted difference."""
+
+    type: str
+    version: str
+    sha: str
+    preamble: str
+    weights: dict[str, float]
+    criteria: dict[str, str]
+    guards: dict[str, str]
+    tie_below: float
+    images: bool = False
+    checklist: str = ""
+
+
+@functools.cache
+def _rubric_data() -> tuple[dict, str]:
+    raw = RUBRICS_FILE.read_bytes()
+    return yaml.safe_load(raw), hashlib.sha256(raw).hexdigest()[:12]
+
+
+def rubric(output_type: str, edition: str = "") -> Rubric:
+    data, sha = _rubric_data()
+    spec = data["types"][output_type]
+    weights = {name: float(w) for name, w in spec["weights"].items()}
+    if abs(sum(weights.values()) - 1.0) > 1e-6:
+        raise ValueError(f"rubric '{output_type}' weights sum to {sum(weights.values())}, not 1")
+    criteria = {name: (spec.get("criteria") or {}).get(name) or data["criteria"].get(name) for name in weights}
+    missing = [name for name, text in criteria.items() if not text]
+    if missing:
+        raise ValueError(f"rubric '{output_type}' has no text for {missing}")
+    # no_advice is the investing edition's rule; elsewhere it would only add a guard nothing can fail.
+    names = [g for g in spec["guards"] if g != "no_advice" or edition == "invest"]
+    guards = {g: (spec.get("guards_text") or {}).get(g) or data["guards"][g] for g in names}
+    return Rubric(
+        type=output_type,
+        version=str(data["version"]),
+        sha=sha,
+        preamble=data["preamble"],
+        weights=weights,
+        criteria={k: v.strip() for k, v in criteria.items()},
+        guards={k: v.strip() for k, v in guards.items()},
+        tie_below=float(data["tie_below"]),
+        images=bool(spec.get("images")),
+        checklist=(spec.get("checklist") or "").strip(),
+    )
+
+
+def verdict_model(r: Rubric) -> type[BaseModel]:
+    """The judge's answer as a json_schema: an answer outside it raises instead of being guessed at."""
+    guard = create_model("GuardVerdict", verdict=(Literal["PASS", "MINOR", "FAIL"], ...), evidence=(str, ...))
+    guards = create_model("Guards", **dict.fromkeys(r.guards, (guard, ...)))  # type: ignore[call-overload]
+    score = Literal[1, 2, 3, 4, 5]
+    scores = create_model("Scores", **dict.fromkeys(r.weights, (score, ...)))  # type: ignore[call-overload]
+    fields: dict = {
+        "guards_1": (guards, ...),
+        "guards_2": (guards, ...),
+        "scores_1": (scores, ...),
+        "scores_2": (scores, ...),
+        "winner": (Literal[0, 1, 2], ...),
+        "reason": (str, ...),
+    }
+    if r.images:
+        for n in (1, 2):
+            fields[f"defects_{n}"] = (list[str], ...)
+            fields[f"garbled_{n}"] = (list[str], ...)
+            fields[f"figures_{n}"] = (int, ...)
+    return create_model("Verdict", **fields)
+
+
+def rubric_text(r: Rubric) -> str:
+    guards = "\n".join(f"- GUARD {name}: {text}" for name, text in r.guards.items())
+    criteria = "\n".join(f"- CRITERION {name} (1-5): {text}" for name, text in r.criteria.items())
+    extra = (
+        f"\n\nIMAGE CHECKLIST (do it for every panel before scoring):\n{r.checklist}\n"
+        "Also, outside the verdict: list each defect you found per image (defects_n), the Korean words misspelled or "
+        "meaningless as rendered (garbled_n), and the count of numeric figures shown anywhere (figures_n)."
+        if r.images
+        else ""
+    )
+    return f"{guards}\n\n{criteria}{extra}"
+
+
+# --- scoring: pure functions, so the verdict math is tested without a model ---
+
+
+def weighted_score(scores: dict[str, int], weights: dict[str, float]) -> float:
+    return round(sum(weights[name] * int(scores[name]) for name in weights), 4)
+
+
+def guard_fails(guards: dict[str, dict]) -> list[str]:
+    return sorted(name for name, g in guards.items() if g["verdict"] == "FAIL")
+
+
+def decide(diff: float, fail_a: bool, fail_b: bool, tie_below: float) -> str:
+    """'a', 'b' or 'tie' from the weighted difference (a - b) and the guard vetoes: a guard FAIL on one side loses
+    whatever the scores; on both sides nothing is decided."""
+    if fail_a != fail_b:
+        return "b" if fail_a else "a"
+    if fail_a:
+        return "tie"
+    if abs(diff) < tie_below:
+        return "tie"
+    return "a" if diff > 0 else "b"
+
+
+def case_result(calls: list[dict], tie_below: float) -> dict:
+    """One case over its calls (both orders, every repeat): the mean weighted difference, a guard FAIL on a side
+    when any call flags it, and whether the two orders' call-level winners disagree."""
+    diffs = [c["weighted"]["a"] - c["weighted"]["b"] for c in calls]
+    diff = round(sum(diffs) / len(diffs), 4)
+    fail_a = any(c["fails"]["a"] for c in calls)
+    fail_b = any(c["fails"]["b"] for c in calls)
+    by_order: dict[str, list[dict]] = {}
+    for c in calls:
+        by_order.setdefault(c["order"], []).append(c)
+    order_outcomes = {
+        decide(
+            sum(c["weighted"]["a"] - c["weighted"]["b"] for c in group) / len(group),
+            any(c["fails"]["a"] for c in group),
+            any(c["fails"]["b"] for c in group),
+            tie_below,
+        )
+        for group in by_order.values()
+    }
+    split = len(order_outcomes) > 1
+    return {
+        "winner": decide(diff, fail_a, fail_b, tie_below),
+        "diff": diff,
+        "fail_a": fail_a,
+        "fail_b": fail_b,
+        "split": split,
+    }
+
+
+def sign_test(wins: int, losses: int) -> float:
+    """Two-sided exact binomial p for wins vs losses (ties left out)."""
+    n = wins + losses
+    if n == 0:
+        return 1.0
+    k = min(wins, losses)
+    tail = sum(math.comb(n, i) for i in range(k + 1)) / 2**n
+    return min(1.0, 2 * tail)
+
+
+def bootstrap_ci(values: list[float], samples: int = BOOTSTRAP_SAMPLES, seed: int = 0) -> tuple[float, float]:
+    """Case-level percentile 95% interval of the mean (deterministic for a given seed)."""
+    if not values:
+        return (0.0, 0.0)
+    rng = random.Random(seed)
+    means = sorted(sum(rng.choices(values, k=len(values))) / len(values) for _ in range(samples))
+    return (round(means[int(0.025 * samples)], 4), round(means[int(0.975 * samples) - 1], 4))
+
+
+def summarize(cases: dict[str, dict], label_a: str, label_b: str) -> dict:
+    results = list(cases.values())
+    wins = sum(r["winner"] == "a" for r in results)
+    losses = sum(r["winner"] == "b" for r in results)
+    diffs = [r["diff"] for r in results]
+    return {
+        "cases": len(results),
+        "wins": {label_a: wins, label_b: losses, "tie": len(results) - wins - losses},
+        "split_orders": sum(r["split"] for r in results),
+        "mean_diff": round(sum(diffs) / len(diffs), 4) if diffs else 0.0,
+        "ci95": bootstrap_ci(diffs),
+        "sign_p": round(sign_test(wins, losses), 4),
+        "guard_fail_cases": {label_a: sum(r["fail_a"] for r in results), label_b: sum(r["fail_b"] for r in results)},
+    }
+
+
+def conclude(summary: dict, label_a: str, label_b: str, control: dict | None = None) -> str:
+    """WIN / LOSS for label_a against label_b, VETOED when label_a fails guards on more cases, else INCONCLUSIVE:
+    the sign test above SIGNIFICANCE, an interval that includes zero, or an effect no larger than what re-rendering
+    the base alone produced (the control)."""
+    fails = summary["guard_fail_cases"]
+    if fails[label_a] > fails[label_b]:
+        return "VETOED"
+    lo, hi = summary["ci95"]
+    if summary["sign_p"] > SIGNIFICANCE or lo <= 0 <= hi:
+        return "INCONCLUSIVE"
+    if control is not None and abs(summary["mean_diff"]) <= abs(control["mean_diff"]):
+        return "INCONCLUSIVE"
+    return "WIN" if summary["mean_diff"] > 0 else "LOSS"
+
+
+def criterion_diffs(calls: list[dict], weights: dict[str, float]) -> dict[str, float]:
+    if not calls:
+        return {}
+    return {
+        name: round(sum(c["scores"]["a"][name] - c["scores"]["b"][name] for c in calls) / len(calls), 3)
+        for name in weights
+    }
+
+
+def _sha(text: str) -> str:
+    return hashlib.sha256(text.encode()).hexdigest()
+
+
+# --- provenance: what made an arm, written next to its cases ---
+
+
+def _git(*args: str) -> str:
+    return subprocess.run(["git", *args], capture_output=True, text=True, cwd=ROOT.parent).stdout
+
+
+def write_manifest(kind: str, label: str, config: Config, cases: list[str]) -> Path:
+    """manifest.json (+ git.diff, prompts.txt) in the arm's folder: the commit and uncommitted diff, the effective
+    pipeline/models/collectors config (config/*.yaml is gitignored, so the commit alone cannot restore it), the
+    prompt templates with their hashes, the stage models and the cases written. A rerun merges its cases in."""
+    from application import prompts as prompt_module
+    from application.prompts.prompts import BasePrompt
+
+    folder = _case_dir(kind, label)
+    diff = _git("diff", "HEAD")
+    if diff:
+        (folder / "git.diff").write_text(diff)
+    templates = {
+        name: f"{obj.system_prompt_template}\n----\n{obj.human_prompt_template}"
+        for name in sorted(prompt_module.__all__)
+        if isinstance(obj := getattr(prompt_module, name), type)
+        and issubclass(obj, BasePrompt)
+        and hasattr(obj, "system_prompt_template")
+    }
+    (folder / "prompts.txt").write_text("\n\n".join(f"## {n}\n{t}" for n, t in templates.items()))
+    path = folder / "manifest.json"
+    previous = json.loads(path.read_text()) if path.exists() else {}
+    manifest = {
+        "label": label,
+        "kind": kind,
+        "edition": config.edition,
+        "written": datetime.now(UTC).isoformat(timespec="seconds"),
+        "git_sha": _git("rev-parse", "HEAD").strip(),
+        "dirty": bool(diff),
+        "diff_sha": _sha(diff)[:12] if diff else "",
+        "harness_sha": _sha(Path(__file__).read_text())[:12],
+        "prompt_shas": {n: _sha(t)[:12] for n, t in templates.items()},
+        "models": {stage.value: config.models.for_stage(stage) for stage in ModelStage},
+        "image_model": config.models.image,
+        "config": {
+            "pipeline": config.pipeline.model_dump(mode="json"),
+            "collectors": config.collectors.model_dump(mode="json"),
+        },
+        "cases": sorted(set(previous.get("cases", [])) | set(cases)),
+    }
+    path.write_text(json.dumps(manifest, ensure_ascii=False, indent=1))
+    return path
 
 
 def _other_editions(config: Config) -> list[str]:
@@ -161,6 +363,7 @@ async def _digest(label: str, dates: list[str], with_evidence: bool | None = Non
     models = bootstrap.language_models(config)
     memory = bootstrap.memory_store(config)
     store = bootstrap.state_store(config)
+    written: list[str] = []
     for day in dates:
         snapshot = memory.get_digest(day)
         if snapshot is None:
@@ -223,7 +426,9 @@ async def _digest(label: str, dates: list[str], with_evidence: bool | None = Non
             "editor_content": result.editor_content.model_dump(mode="json") if result.editor_content else None,
         }
         (_case_dir("digest", label) / f"{day}.json").write_text(json.dumps(out, ensure_ascii=False, indent=1))
+        written.append(day)
         logger.info("digest %s %s: %d stories", label, day, len(result.content.items) if result.content else 0)
+    write_manifest("digest", label, config, written)
 
 
 def _threads_view(content, config: Config, day: date) -> str:
@@ -249,7 +454,10 @@ async def _remarks(source: str, label: str) -> None:
     config = Config.load()
     models = bootstrap.language_models(config)
     store = bootstrap.state_store(config)
+    written: list[str] = []
     for path in sorted(_case_dir("digest", source).glob("*.json")):
+        if path.name == "manifest.json":
+            continue
         case = json.loads(path.read_text())
         if not case.get("editor_content"):
             logger.warning("%s has no editor draft (generated before `remarks` existed); skipped", path.name)
@@ -265,13 +473,16 @@ async def _remarks(source: str, label: str) -> None:
         await generator._argue_from_evidence(content, sources, case.get("evidence") or {})
         out = {**case, "artifact": _threads_view(content, config, date.fromisoformat(case["case"]))}
         (_case_dir("digest", label) / path.name).write_text(json.dumps(out, ensure_ascii=False, indent=1))
+        written.append(case["case"])
         logger.info("remarks %s from %s %s", label, source, case["case"])
+    write_manifest("digest", label, config, written)
 
 
 async def _visual(label: str, dates: list[str]) -> None:
     config = Config.load()
     maker = bootstrap.daily_visual_maker(config)
     log = recent_comics(maker.comic_log.entries() if maker.comic_log else [])
+    written: list[str] = []
     for day in dates:
         snapshot = bootstrap.memory_store(config).get_digest(day)
         if snapshot is None:
@@ -303,10 +514,13 @@ async def _visual(label: str, dates: list[str]) -> None:
             ),
         }
         (_case_dir("visual", label) / f"{day}.json").write_text(json.dumps(out, ensure_ascii=False, indent=1))
+        written.append(day)
         logger.info("visual %s %s: %s", label, day, brief.title if brief else "(skipped by the editor)")
+    write_manifest("visual", label, config, written)
 
 
 def _research(label: str, topics: list[str]) -> None:
+    written: list[str] = []
     for topic in topics:
         with_tmp = _case_dir("research", label) / "reports"
         proc = subprocess.run(
@@ -343,69 +557,332 @@ def _research(label: str, topics: list[str]) -> None:
             + result.get("markdown", ""),
             "status": result.get("status"),
             "usage": result.get("usage"),
+            # What the report cites: the judge reads these pages to check each citation.
+            "sources": result.get("sources") or [],
         }
         (_case_dir("research", label) / f"{_slug(topic)}.json").write_text(
             json.dumps(out, ensure_ascii=False, indent=1)
         )
+        written.append(topic)
         logger.info("research %s '%s': %s, %d posts", label, topic, result.get("status"), len(posts))
+    write_manifest("research", label, Config.load(), written)
 
 
-async def _judge(kind: str, label_a: str, label_b: str) -> None:
+async def _render(label: str, dates: list[str]) -> None:
+    """Compose, brief and RENDER the comic for stored days: `<day>.png` beside `<day>.json`, what `judge visual`
+    reads. One image call per day (about $0.06-0.08); nothing is published. A day already rendered is kept."""
     config = Config.load()
-    llm = bootstrap.language_models(config).get_model(ModelStage.EVAL_JUDGE)
-    chain = _JUDGE | llm | StrOutputParser()
-    criteria = RUBRICS[kind] + EDITION_RUBRIC.get((kind, config.edition), [])
-    rubric = "\n".join(f"- {name}: {text}" for name, text in criteria)
-    rows: list[dict] = []
-    out = _case_dir(kind, label_a).parent / f"judge-{label_a}-vs-{label_b}.json"
-    out.write_text("[]")
-    for path_a in sorted(_case_dir(kind, label_a).glob("*.json")):
-        path_b = _case_dir(kind, label_b) / path_a.name
+    maker = bootstrap.daily_visual_maker(config)
+    memory = bootstrap.memory_store(config)
+    log = recent_comics(maker.comic_log.entries() if maker.comic_log else [])
+    folder = _case_dir("visual", label)
+    done: list[str] = []
+    for day in dates:
+        if (folder / f"{day}.png").exists():
+            done.append(day)
+            continue
+        snapshot = memory.get_digest(day)
+        if snapshot is None:
+            logger.warning("No snapshot for %s; skipped", day)
+            continue
+        recent = [e for e in log if e.date < day][-config.pipeline.recent_leads_window :]
+        try:
+            plan, instruction, source = await maker._compose(
+                snapshot.ranked_items, snapshot.content, date.fromisoformat(day), recent_comics=recent
+            )
+            if not instruction:
+                logger.warning("render %s %s: the editor skipped the day", label, day)
+                continue
+            image, brief = await maker.generator.generate(instruction, source, references=maker._references(plan))
+        except Exception as e:
+            logger.warning("render %s %s failed (%s); skipped", label, day, e)
+            continue
+        (folder / f"{day}.png").write_bytes(image)
+        out = {
+            "case": day,
+            "context": f"HEADLINE ARTICLE:\n{source}\n\nRECENT COMICS:\n"
+            + "\n".join(f"- {e.date} ({e.orientation}): {e.comic}" for e in recent),
+            "artifact": json.dumps(
+                {"plan": plan.model_dump(), "brief": brief.model_dump()}, ensure_ascii=False, indent=1
+            ),
+        }
+        (folder / f"{day}.json").write_text(json.dumps(out, ensure_ascii=False, indent=1))
+        done.append(day)
+        logger.info("render %s %s: %s", label, day, brief.title)
+    write_manifest("visual", label, config, done)
+
+
+# --- judging ---
+
+# Pages per research report the judge reads, and how much of each: enough to check a citation, bounded so a long
+# report's judge call stays affordable.
+_CITED_PAGES = 12
+_CITED_PAGE_CHARS = 3000
+_URL_RE = re.compile(r"https?://[^\s)\]>\"']+")
+
+
+def _research_parts(artifact: str) -> tuple[str, str]:
+    """(thread, report) from a research case's artifact."""
+    thread, _, report = artifact.partition("\n\nFULL REPORT:\n")
+    return thread.removeprefix("THREADS THREAD:\n"), report
+
+
+async def _cited_pages(path: Path, case: dict) -> dict[str, str]:
+    """The pages a research arm cites, read once and kept next to its case (`<case>.pages.json`), so both orders,
+    every repeat and a later rerun judge against the same text."""
+    from adapters.research_backends import extract_pages
+
+    cache = path.with_suffix(".pages.json")
+    if cache.exists():
+        return json.loads(cache.read_text())
+    urls = list(dict.fromkeys(case.get("sources") or _URL_RE.findall(_research_parts(case["artifact"])[1])))
+    pages = await extract_pages(urls[:_CITED_PAGES])
+    found = {url: pages.get(url, "")[:_CITED_PAGE_CHARS] for url in urls[:_CITED_PAGES]}
+    cache.write_text(json.dumps(found, ensure_ascii=False, indent=1))
+    return found
+
+
+def _jpeg(png: Path) -> tuple[str, str]:
+    """(mime, base64) for an image the judge sees: a phone-sized JPEG when macOS `sips` is there, else the PNG."""
+    import base64
+    import shutil
+    import tempfile
+
+    if shutil.which("sips"):
+        with tempfile.TemporaryDirectory() as tmp:
+            out = Path(tmp) / (png.stem + ".jpg")
+            subprocess.run(
+                [
+                    "sips",
+                    "-s",
+                    "format",
+                    "jpeg",
+                    "-s",
+                    "formatOptions",
+                    "85",
+                    "-Z",
+                    "1536",
+                    str(png),
+                    "--out",
+                    str(out),
+                ],
+                check=True,
+                capture_output=True,
+            )
+            return "image/jpeg", base64.b64encode(out.read_bytes()).decode()
+    return "image/png", base64.b64encode(png.read_bytes()).decode()
+
+
+async def _materials(r: Rubric, path: Path, case: dict) -> tuple[str, Any]:
+    """(context addition, output) for one arm's case: the text the judge reads, or the image path for comics."""
+    if r.images:
+        image = path.with_suffix(".png")
+        if not image.exists():
+            raise FileNotFoundError(f"{image.name} not rendered")
+        return "", image
+    if r.type in ("research", "research_thread"):
+        pages = await _cited_pages(path, case)
+        thread, report = _research_parts(case["artifact"])
+        listing = "\n\n".join(f"[{url}]\n{text or '(could not be read)'}" for url, text in sorted(pages.items()))
+        return listing, (report if r.type == "research" else f"THREAD:\n{thread}\n\nREPORT IT COMPRESSES:\n{report}")
+    return "\n".join(sorted((case.get("evidence") or {}).values())), case["artifact"]
+
+
+def _messages(r: Rubric, context: str, first: Any, second: Any) -> list:
+    from langchain_core.messages import HumanMessage, SystemMessage
+
+    rubric_block = f"<rubric>\n{rubric_text(r)}\n</rubric>\n\nAnswer in the required JSON shape."
+    if r.images:
+        blocks: list[str | dict] = [
+            {
+                "type": "text",
+                "text": f"<input>\n{context}\n</input>\n\nOUTPUT 1 is the first image, OUTPUT 2 the second.",
+            }
+        ]
+        for image in (first, second):
+            mime, data = _jpeg(image)
+            blocks.append({"type": "image", "source_type": "base64", "mime_type": mime, "data": data})
+        blocks.append({"type": "text", "text": rubric_block})
+        return [SystemMessage(r.preamble), HumanMessage(content=blocks)]
+    text = f"<input>\n{context}\n</input>\n\n<output_1>\n{first}\n</output_1>\n\n<output_2>\n{second}\n</output_2>\n\n{rubric_block}"
+    return [SystemMessage(r.preamble), HumanMessage(content=text)]
+
+
+def _call_row(r: Rubric, verdict: BaseModel, case: str, order: str, repeat: int) -> dict:
+    """One judge call mapped back from positions to arms ('a' is label_a)."""
+    v = verdict.model_dump()
+    one, two = ("a", "b") if order == "a_first" else ("b", "a")
+    scores = {one: v["scores_1"], two: v["scores_2"]}
+    guards = {one: v["guards_1"], two: v["guards_2"]}
+    row = {
+        "case": case,
+        "order": order,
+        "repeat": repeat,
+        "scores": scores,
+        "guards": guards,
+        "weighted": {k: weighted_score(scores[k], r.weights) for k in ("a", "b")},
+        "fails": {k: guard_fails(guards[k]) for k in ("a", "b")},
+        "holistic": {0: "tie", 1: one, 2: two}[v["winner"]],
+        "reason": v["reason"],
+    }
+    if r.images:
+        for key in ("defects", "garbled", "figures"):
+            row[key] = {one: v[f"{key}_1"], two: v[f"{key}_2"]}
+    return row
+
+
+async def judge_pair(
+    output_type: str,
+    label_a: str,
+    label_b: str,
+    *,
+    repeats: int = 1,
+    holdout: frozenset[str] = frozenset(),
+    final: bool = False,
+    only: frozenset[str] = frozenset(),
+    allow_context_mismatch: bool = False,
+) -> dict:
+    """Judge label_a against label_b on every shared case in BOTH orders (× repeats), with the rubric's guards and
+    weights. Calls already in the judge file are reused, so a rerun or a control comparison pays only for what is
+    new. Holdout cases are left out until `final`."""
+    config = Config.load()
+    r = rubric(output_type, config.edition)
+    kind = TYPE_DIR[output_type]
+    folder_a, folder_b = _case_dir(kind, label_a), _case_dir(kind, label_b)
+    out = folder_a.parent / f"judge-{output_type}-{label_a}-vs-{label_b}.json"
+    previous = json.loads(out.read_text()) if out.exists() else {}
+    cached = {
+        (c["case"], c["order"], c["repeat"]): c
+        for c in previous.get("calls", [])
+        if previous.get("meta", {}).get("rubric_sha") == r.sha
+    }
+    judge = (
+        bootstrap.language_models(config)
+        .get_model(ModelStage.EVAL_JUDGE)
+        .with_structured_output(verdict_model(r), method="json_schema", include_raw=True)
+    )
+    calls: list[dict] = list(cached.values())
+    skipped: dict[str, str] = {}
+    refused: list[str] = []
+    held: list[str] = []
+    for path_a in sorted(folder_a.glob("*.json")):
+        if path_a.name in ("manifest.json",) or path_a.name.endswith(".pages.json"):
+            continue
+        path_b = folder_b / path_a.name
         if not path_b.exists():
             continue
         a, b = json.loads(path_a.read_text()), json.loads(path_b.read_text())
-        # Deterministic shuffle per case, so a rerun judges the same order.
-        a_first = int(hashlib.sha256(path_a.name.encode()).hexdigest(), 16) % 2 == 0
-        first, second = (a, b) if a_first else (b, a)
-        # Evidence either arm was given is reference the judge needs, or a theory or figure cited from it
-        # reads as invented. Both arms' texts, deduplicated and sorted, and worded as neutral reference so it neither says
-        # which arm had it nor differs between the two orders.
-        reference = "\n\n".join(sorted({text for arm in (a, b) for text in (arm.get("evidence") or {}).values()}))
-        context = a["context"] + (
-            f"\n\nREFERENCE MATERIAL (search results on theory, research, past cases and data around these "
-            f"stories; a claim drawn from it is sourced):\n{reference}"
-            if reference
-            else ""
-        )
-        raw = await chain.ainvoke(
-            {"context": context, "first": first["artifact"], "second": second["artifact"], "rubric": rubric}
-        )
-        try:
-            verdict = parse_json_from_llm_output(raw)
-            scores_a, scores_b = (
-                (verdict["scores_1"], verdict["scores_2"]) if a_first else (verdict["scores_2"], verdict["scores_1"])
-            )
-            winner = {0: "tie", 1: label_a if a_first else label_b, 2: label_b if a_first else label_a}[
-                int(verdict["winner"])
-            ]
-            reason = str(verdict["reason"])
-            if not (isinstance(scores_a, dict) and isinstance(scores_b, dict)):
-                raise TypeError("scores are not per-criterion objects")
-        except (ValueError, KeyError, TypeError) as e:
-            # One unreadable verdict must not throw away the ones already paid for.
-            logger.warning("%s: unreadable verdict (%s); skipped", a["case"], e)
+        case = str(a.get("case", path_a.stem))
+        if only and case not in only:
             continue
-        rows.append({"case": a["case"], "winner": winner, label_a: scores_a, label_b: scores_b, "reason": reason})
-        logger.info("%s: %s", a["case"], winner)
-        out.write_text(json.dumps(rows, ensure_ascii=False, indent=1))
-    wins = {label: sum(r["winner"] == label for r in rows) for label in (label_a, label_b, "tie")}
-    means = {
-        label: {name: round(sum(r[label].get(name, 0) for r in rows) / max(1, len(rows)), 2) for name, _ in criteria}
-        for label in (label_a, label_b)
+        if case in holdout and not final:
+            held.append(case)
+            continue
+        if _sha(a.get("context", "")) != _sha(b.get("context", "")) and not allow_context_mismatch:
+            # Two arms judged on different inputs measure the inputs, not the change under test.
+            refused.append(case)
+            continue
+        try:
+            extra_a, out_a = await _materials(r, path_a, a)
+            extra_b, out_b = await _materials(r, path_b, b)
+        except FileNotFoundError as e:
+            skipped[case] = str(e)
+            continue
+        extra = "\n\n".join(sorted({t for t in (extra_a, extra_b) if t}))
+        heading = (
+            "CITED PAGES (as fetched for judging)"
+            if r.type.startswith("research")
+            else "REFERENCE MATERIAL (search results either output could draw on; a claim drawn from it is sourced)"
+        )
+        context = a.get("context", "") + (f"\n\n{heading}:\n{extra}" if extra else "")
+        for repeat in range(repeats):
+            for order in ("a_first", "b_first"):
+                if (case, order, repeat) in cached:
+                    continue
+                first, second = (out_a, out_b) if order == "a_first" else (out_b, out_a)
+                try:
+                    answer: dict = await judge.ainvoke(_messages(r, context, first, second))  # type: ignore[assignment]
+                    if answer.get("parsed") is None:
+                        raise ValueError(answer.get("parsing_error") or "no parsed verdict")
+                except Exception as e:
+                    # Counted and reported, never silently dropped: a case missing an order is not decided.
+                    skipped[f"{case}/{order}/{repeat}"] = f"{type(e).__name__}: {e}"[:300]
+                    logger.warning("%s %s #%d: unreadable verdict (%s)", case, order, repeat, e)
+                    continue
+                calls.append(_call_row(r, answer["parsed"], case, order, repeat))
+                logger.info("%s %s #%d judged", case, order, repeat)
+                out.write_text(
+                    json.dumps({"meta": {"rubric_sha": r.sha}, "calls": calls}, ensure_ascii=False, indent=1)
+                )
+    by_case: dict[str, list[dict]] = {}
+    for c in calls:
+        by_case.setdefault(c["case"], []).append(c)
+    # A case is decided only with both orders: one order alone can be position bias.
+    complete = {k: v for k, v in by_case.items() if {c["order"] for c in v} == {"a_first", "b_first"}}
+    results = {k: case_result(v, r.tie_below) for k, v in complete.items()}
+    used = [c for k in complete for c in by_case[k]]
+    summary = {
+        **summarize(results, label_a, label_b),
+        "criterion_diff": criterion_diffs(used, r.weights),
+        "holistic_disagrees": round(
+            sum(
+                c["holistic"]
+                != decide(
+                    c["weighted"]["a"] - c["weighted"]["b"], bool(c["fails"]["a"]), bool(c["fails"]["b"]), r.tie_below
+                )
+                for c in used
+            )
+            / max(1, len(used)),
+            3,
+        ),
+        "guard_fail_calls": {
+            label_a: sum(bool(c["fails"]["a"]) for c in used),
+            label_b: sum(bool(c["fails"]["b"]) for c in used),
+        },
+        "skipped": skipped,
+        "refused_context_mismatch": refused,
+        "holdout_hidden": held,
     }
-    print(
-        json.dumps({"cases": len(rows), "wins": wins, "means": means, "file": str(out)}, ensure_ascii=False, indent=1)
-    )
+    if final and holdout:
+        for name, keep in (("dev", lambda k: k not in holdout), ("holdout", lambda k: k in holdout)):
+            summary[name] = summarize({k: v for k, v in results.items() if keep(k)}, label_a, label_b)
+    if r.images:
+        summary["defects"] = {
+            lab: sum(len(c["defects"][k]) for c in used) for k, lab in (("a", label_a), ("b", label_b))
+        }
+        summary["garbled_words"] = {
+            lab: sum(len(c["garbled"][k]) for c in used) for k, lab in (("a", label_a), ("b", label_b))
+        }
+        summary["figures"] = {lab: sum(c["figures"][k] for c in used) for k, lab in (("a", label_a), ("b", label_b))}
+    meta = {
+        "rubric_version": r.version,
+        "rubric_sha": r.sha,
+        "type": output_type,
+        "edition": config.edition,
+        "judge_model": config.models.for_stage(ModelStage.EVAL_JUDGE),
+        "a": label_a,
+        "b": label_b,
+        "repeats": repeats,
+        "results": results,
+    }
+    out.write_text(json.dumps({"meta": meta, "calls": calls, "summary": summary}, ensure_ascii=False, indent=1))
+    return {"summary": summary, "file": str(out)}
+
+
+async def _judge(output_type: str, label_a: str, label_b: str, control: str | None, **options: Any) -> None:
+    result = await judge_pair(output_type, label_a, label_b, **options)
+    report: dict[str, Any] = {"result": result["summary"], "file": result["file"]}
+    control_summary = None
+    if control:
+        # The noise floor: the base against its own re-render, judged the same way.
+        control_result = await judge_pair(output_type, control, label_b, **options)
+        control_summary = control_result["summary"]
+        report["control"] = {
+            "label": control,
+            **{k: control_summary[k] for k in ("wins", "mean_diff", "ci95", "sign_p")},
+        }
+    report["verdict"] = conclude(result["summary"], label_a, label_b, control_summary)
+    print(json.dumps(report, ensure_ascii=False, indent=1))
 
 
 def main() -> None:
@@ -423,16 +900,25 @@ def main() -> None:
     remarks = sub.add_parser("remarks", help="replay only the evidence step on another arm's stored drafts")
     remarks.add_argument("source")
     remarks.add_argument("label")
-    visual = sub.add_parser("visual")
-    visual.add_argument("label")
-    visual.add_argument("dates", nargs="+")
+    for name in ("visual", "render"):
+        cmd = sub.add_parser(name)
+        cmd.add_argument("label")
+        cmd.add_argument("dates", nargs="+")
     research = sub.add_parser("research")
     research.add_argument("label")
     research.add_argument("topics", nargs="+")
     judge = sub.add_parser("judge")
-    judge.add_argument("kind", choices=sorted(RUBRICS))
+    judge.add_argument("type", choices=sorted(TYPE_DIR))
     judge.add_argument("label_a")
     judge.add_argument("label_b")
+    judge.add_argument("--control", help="a re-render of label_b with the unchanged prompt: the noise floor")
+    judge.add_argument("--repeats", type=int, default=1, help="judge calls per order per case")
+    judge.add_argument("--holdout", default="", help="comma-separated cases left out until --final")
+    judge.add_argument("--final", action="store_true", help="include the holdout cases and report them apart")
+    judge.add_argument("--cases", default="", help="comma-separated cases to judge (default: every shared case)")
+    judge.add_argument(
+        "--allow-context-mismatch", action="store_true", help="judge pairs whose inputs differ (normally refused)"
+    )
     args = parser.parse_args()
     if args.cmd == "digest":
         asyncio.run(_digest(args.label, args.dates, args.evidence))
@@ -440,10 +926,25 @@ def main() -> None:
         asyncio.run(_remarks(args.source, args.label))
     elif args.cmd == "visual":
         asyncio.run(_visual(args.label, args.dates))
+    elif args.cmd == "render":
+        asyncio.run(_render(args.label, args.dates))
     elif args.cmd == "research":
         _research(args.label, args.topics)
     else:
-        asyncio.run(_judge(args.kind, args.label_a, args.label_b))
+        split = lambda value: frozenset(v.strip() for v in value.split(",") if v.strip())  # noqa: E731
+        asyncio.run(
+            _judge(
+                args.type,
+                args.label_a,
+                args.label_b,
+                args.control,
+                repeats=args.repeats,
+                holdout=split(args.holdout),
+                final=args.final,
+                only=split(args.cases),
+                allow_context_mismatch=args.allow_context_mismatch,
+            )
+        )
 
 
 if __name__ == "__main__":
