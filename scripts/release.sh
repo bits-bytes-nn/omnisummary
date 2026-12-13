@@ -28,18 +28,14 @@ docker build --platform linux/amd64 --provenance=false --build-arg GIT_REVISION=
 # The image that ships carries the operator's config, which CI never sees: the same import and config checks
 # as the CI docker job, on this image, before anything is pushed.
 check_image() {
-  docker run --rm --network none "$@" --entrypoint python "${ECR}:${SHA}" -c "$IMAGE_CHECK"
+  docker run --rm --network none "$@" --entrypoint python "${ECR}:${SHA}" -m entrypoints.image_check
 }
-IMAGE_CHECK="import entrypoints.digest_handler, entrypoints.visual_handler, entrypoints.threads_refresh_handler, entrypoints.comment_reply_handler
-from pathlib import Path
-from shared import Config
-c = Config.load()
-assert c.collectors.web_search.trend_searches, 'the image resolved to bare code defaults'
-assert Path(c.pipeline.visual_character_reference).is_file(), 'persona sheet missing'
-assert c.edition != 'invest' or (c.pipeline.threads_footer and c.pipeline.domain_rules), 'investing edition config'
-print('image OK:', c.edition or 'ai', c.aws.region, c.pipeline.digest_model.value)"
 check_image
-if [ -f config/invest.yaml ]; then check_image -e OMNISUMMARY_EDITION=invest; fi
+for edition_config in config/*.yaml; do
+  edition="$(basename "$edition_config" .yaml)"
+  case "$edition" in config | *-template) continue ;; esac
+  check_image -e OMNISUMMARY_EDITION="$edition"
+done
 docker push "${ECR}:${SHA}"
 docker push "${ECR}:latest"
 DIGEST_IMAGE_REF="$(aws ecr describe-images --profile "$PROFILE" --region "$REGION" --repository-name "$REPO" \

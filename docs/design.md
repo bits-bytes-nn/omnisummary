@@ -88,16 +88,16 @@ entrypoints  →  adapters  →  application  →  domain  →  shared
 
 | 경로 | 책임 |
 |------|------|
-| `entrypoints/` | 조립 지점 `bootstrap.py`(어댑터를 만들어 유스케이스에 넘긴다: 언어 모델, 상태 저장소, AgentCore Memory, 수집기 레지스트리, Threads, 이미지 렌더러, 리서치 포트)와 Lambda 핸들러 네 개(`digest_handler`, 다이제스트 Lambda가 비동기로 부르는 `visual_handler`, `threads_refresh_handler`, 정해진 주기로 도는 `comment_reply_handler`). 알림 문구와 재게시 명령처럼 배포 환경을 아는 코드도 여기 있다 |
+| `entrypoints/` | 조립 지점 `bootstrap.py`(어댑터를 만들어 유스케이스에 넘긴다: 언어 모델, 상태 저장소, AgentCore Memory, 수집기 레지스트리, Threads, 이미지 렌더러, 리서치 포트)와 Lambda 핸들러 네 개(`digest_handler`, 다이제스트 Lambda가 비동기로 부르는 `visual_handler`, `threads_refresh_handler`, 정해진 주기로 도는 `comment_reply_handler`). 알림 문구와 재게시 명령처럼 배포 환경을 아는 코드도 여기 있다. `invocation.py`는 이벤트 페이로드와 남은 실행 시간(`remaining_deadline`)을 읽고, `image_check.py`는 빌드한 이미지에서 핸들러 가져오기와 설정 검사를 한다(CI와 `release.sh`가 같은 것을 돌린다) |
 | `adapters/` | 포트 구현. Bedrock(`bedrock.py`: 팩토리와 모델 레지스트리), AWS 세션과 SSM 비밀값(`aws.py`), S3·로컬 상태 저장소(`state_store.py`), AgentCore Memory(`memory.py`), SNS 알림(`alerts.py`), EMF 메트릭(`metrics.py`), Threads API와 `ThreadsGateway`(`threads.py`), OpenAI 이미지(`openai_images.py`), Tavily·OpenAlex(`research_backends.py`)와 OG 이미지(`og_image.py`), 수집기(`collectors/`: `BaseCollector`, 공유 park 파일 로더, RSS·Reddit·RSSHub·YouTube·WebSearch·NaverResearch), Strands 리서치 에이전트(`research_agent.py`)와 그 도구(`research_tools.py`, 모델이 읽는 시그니처와 docstring만 있고 규칙은 `application/research.py`에 있다) |
-| `application/` | 포트 정의(`ports.py`: `LanguageModels`, `ImageRenderer`, `ThreadsPublisher`·`ThreadsComments`·`PublishError`, `StateStore`, `MemoryStore`, `ContentSource`, `ResearchSources`)와 유스케이스. 다이제스트 흐름(`digest_pipeline.py`: `run_collectors_with_health`, `run_pipeline`, `persist_digest`, `publish_inline`, `already_published`, `resolve_digest_window`), `ContentRanker`, `DigestGenerator`, `TrendTracker`, `DailyVisualMaker`와 `VisualGenerator`, `DigestPublisher`, `CommentResponder`, 리서치 실행 규칙(`research.py`: 인용 검사, 사실 확인, 전달), 원장(`history.py`), 프롬프트(`prompts/`) |
+| `application/` | 포트 정의(`ports.py`: `LanguageModels`, `ImageRenderer`, `ThreadsPublisher`·`ThreadsComments`·`PublishError`, `StateStore`, `MemoryStore`, `ContentSource`, `ResearchSources`)와 유스케이스. 다이제스트 흐름(`digest_pipeline.py`: `run_collectors_with_health`, `run_pipeline`, `persist_digest`, `publish_inline`, `already_published`, `resolve_digest_window`), `ContentRanker`, `DigestGenerator`, `TrendTracker`, `DailyVisualMaker`와 `VisualGenerator`, `DigestPublisher`, `CommentResponder`, 리서치 실행 규칙(`research.py`: 인용 검사, 사실 확인, 전달), 원장(`history.py`), 근거 시사점 검색(`evidence.py`), 프롬프트(`prompts/`: 프롬프트 클래스와, 판마다 다르지 않은 공유 문구 `rules.py`의 `KOREAN_PROSE_RULES`·`KOREAN_STYLE_RULES`·`DIGEST_LANGUAGE_RULES`·만화 화풍과 가드레일·화자 시트) |
 | `domain/` | 외부 의존이 없는 규칙. 모델(`models.py`), URL 정규화와 중복 제거(`aggregator.py`), 포맷(`formatting.py`), Threads 게시물 렌더링(`renderers.py`), 다이제스트 스냅샷(`digest_snapshot.py`의 값 객체 `DigestSnapshot`) |
-| `shared/` | 공통 커널. config(공유 `KOREAN_PROSE_RULES`와 말투까지 정한 `KOREAN_STYLE_RULES` 포함), constants, logger, CDK와 코드가 함께 쓰는 이름(`naming.py`), 순수 헬퍼(`utils.py`: 재시도, LLM JSON 파싱) |
+| `shared/` | 공통 커널. config(판마다 정하는 값), constants, logger, CDK와 코드가 함께 쓰는 이름(`naming.py`), 순수 헬퍼(`utils.py`: 재시도, LLM JSON 파싱) |
 | `main.py` | 다이제스트 로컬 CLI. 어댑터는 `bootstrap`에서 받고, 저장한 뒤 `publish_inline`으로 그 자리에서 게시한다 |
 | `research_cli.py` | 딥 리서치 로컬 CLI. JSON 한 개를 stdout에 쓰고 로그는 stderr로 보낸다 |
 | `recall_cli.py` | 다이제스트 메모리 조회 CLI(`digest [DATE]`, `trends`). 모델 호출 없는 무료 읽기 전용이고 JSON 한 개를 쓴다. 종료 코드 0/1/2이며, `failed`는 저장소를 못 읽었다는 뜻이고 `found: false`는 저장된 것이 없다는 뜻이다. 잘못된 인자도 `status: "rejected"` JSON과 종료 코드 2로 돌려준다. argparse 기본 동작은 stdout을 비운 채 stderr에 사용법을 찍으니 JSON 한 개라는 계약이 깨진다. 같은 이유로 `-h`가 없다 |
 | `infrastructure/` | CDK `foundation_stack`과 `application_stack` |
-| `scripts/` | `deploy.py`, `put_secrets.py`, `put_inference_profiles.py`, `ci_synth.py`, `sync_to_s3.py <rsshub\|youtube>`, `sync_all_to_s3.sh`(두 소스를 차례로 sync한다), `sample_digest.py <out_path> [cache_path]`(`run_pipeline(dry_run=True)`로 오늘 실행과 같은 프롬프트를 만들어 다이제스트를 파일로 쓴다. 게시하지 않는다), `sample_visual_brief.py <날짜> <out_dir> [--render] [--recent-comics FILE]`(저장된 스냅샷으로 그날 만화의 플랜과 브리프를 쓰고, `--render`면 그린다. 게시하지 않는다), `sample_comment_replies.py`(게시하지 않고 지금 달 답글 초안을 보여 준다), `render_excalidraw.mjs` |
+| `scripts/` | `release.sh`(배포, [operations](operations.md#배포)), `deploy.py`, `put_secrets.py`, `put_inference_profiles.py`, `ci_synth.py`, `sync_to_s3.py <rsshub\|youtube>`, `sync_all_to_s3.sh`(두 소스를 차례로 sync한다), `sample_digest.py <out_path> [cache_path]`(`run_pipeline(dry_run=True)`로 오늘 실행과 같은 프롬프트를 만들어 다이제스트를 파일로 쓴다. 게시하지 않는다), `sample_visual_brief.py <날짜> <out_dir> [--render] [--recent-comics FILE]`(저장된 스냅샷으로 그날 만화의 플랜과 브리프를 쓰고, `--render`면 그린다. 게시하지 않는다), `sample_comment_replies.py`(게시하지 않고 지금 달 답글 초안을 보여 준다), `cost_report.py`(배포된 로그로 일별·단계별 비용, 읽기 전용), `eval_harness.py`(저장된 날로 블라인드 양순서 판정), `render_excalidraw.mjs` |
 
 **경계는 CI가 검사한다.** `uv run lint-imports`가 pyproject의 `[tool.importlinter]` 계약 세 개를 본다. 계층은
 위 순서로만 import할 수 있고, `application`·`domain`·`shared`는 외부 시스템의 클라이언트(boto3, botocore, httpx,
@@ -243,10 +243,10 @@ DEGRADED 사유는 덮어쓰지 않고 이어 붙인다. park 파일이 없다�
 | 중복 | `published_url_ttl_days`(기본 6, 최소 2), `recent_leads_window`(기본 5) | cross-day dedup 원장 TTL, 반복 방지용 최근 lead와 최근 만화의 윈도([§5.6](#56-데일리-비주얼-daily_visualpy)). 랭커와 에디터가 보는 최근 기사 제목의 일수(`RECENT_TITLE_DAYS`=14)와 lead와 함께 보여 주는 implication의 최근 다이제스트 수(`RECENT_IMPLICATION_SNAPSHOTS`=2)는 `application/digest_pipeline.py`의 상수다. TTL이 최소 2인 것은 날짜만 있는 웹 결과가 이틀 연속 윈도에 들어가고([§4.8](#48-websearch-web_searchpy)) 두 번째 게시를 원장이 막기 때문이다 |
 | 트렌드 | `trend_retention_days`, `trend_max_evidence`, `trend_max_active_trends`, `trend_momentum_half_life_days` | 보존 기간, 증거와 active 캡, momentum 반감기 |
 | 전달 | `enable_threads_post`, `threads_topic_tag`(기본 `AI`) | Threads 게시 on/off. 코드 기본값은 off이고 배포 설정은 on이다. 데일리 비주얼 Lambda가 게시한다. 토픽 태그는 root 게시물에만 붙는다([§5.8](#58-threads-전달-adaptersthreadspy-enable_threads_post)) |
-| 댓글 답글 | `enable_comment_replies`, `comment_reply_lookback_days`(7), `comment_reply_max_per_run`(10), `comment_reply_max_per_commenter`(3) | 독자 댓글 자동 답글. 남은 시간이 초안 예산(`_DRAFT_BUDGET_SEC`=60초)과 답글 게시 예비 시간의 합보다 적으면 다음 댓글을 시작하지 않는다. 코드 기본값은 off이고 배포 설정은 on이다([§5.9](#59-댓글-답글-applicationcomment_repliespy-enable_comment_replies)) |
+| 댓글 답글 | `enable_comment_replies`, `comment_reply_lookback_days`(7), `comment_reply_max_per_run`(10), `comment_reply_max_per_commenter`(3) | 독자 댓글 자동 답글. 남은 시간이 초안 예산(`_DRAFT_BUDGET_SEC`=60초)과 답글 게시 예비 시간의 합보다 적으면 다음 댓글을 시작하지 않는다. 코드 기본값과 두 판의 배포 설정 모두 off다(운영자 결정, 12-01). Lambda와 매시 규칙은 남아 있어 켜면 바로 돈다([§5.9](#59-댓글-답글-applicationcomment_repliespy-enable_comment_replies)) |
 | 카운트다운 | `countdown_date`(기본 `2027-12-31`), `countdown_template`, `countdown_after` | 다이제스트 lead 맨 앞에 코드가 붙이는 "AGI 등장까지 N일 남았다" 인트로. 투자판은 "보편적 고소득 시대까지 N일 남았다"([§5.7](#57-카운트다운-인트로-domainformattingpy-countdown_intro) 참조) |
-| 시각화 | `image_model`(`gpt-image-2.5-sunburst`), `image_sizes`, `visual_image_quality`(`xhigh`), `visual_editor_source_max_tokens`, `visual_synopsis_source_max_tokens`, `visual_image_timeout_sec`(기본 300)과 `visual_image_max_retries`(기본 0), `visual_character_enabled`, `visual_character_sheet`, `visual_character_reference`(`assets/persona.jpg`) | 이미지 모델과 품질 등급, orientation에서 size로 가는 딕셔너리(키는 `VisualOrientation` 어휘로 고정이고 값만 튜닝한다), 입력 상한, 이미지 HTTP 호출 상한. SDK 기본값 600초씩 2회는 비주얼 Lambda의 15분 예산을 넘길 수 있어서 config로 고정했다 |
-| 프롬프트 주입 | `digest_language_rules`, `digest_voice_guidance`, `ranking_audience_description`, `digest_audience_description`, `visual_audience_description`, `visual_on_image_language`, `visual_synopsis_style_guidance`, `visual_synopsis_style_aesthetic`, `visual_guardrails`, `visual_moderation_softening_instruction` | 언어 규칙과 대상 독자, 톤, 미감, 가드레일, 모더레이션 완화 문구. 하드코딩 대신 템플릿 변수로 주입한다. `digest_language_rules`는 한국어 규칙과 번역 용어집을 튜닝하는 자리이고 언어 스위치가 아니다. 한국어 전용이 의도한 제품이다. `digest_voice_guidance`는 Gruber 톤이며, 단일 냉소 프레임으로 기본 고정하지 말고 그날 사실이 정당화할 때만 각을 세우도록 쓰여 있다 |
+| 시각화 | `image_model`(`gpt-image-2.5-sunburst`), `image_sizes`, `visual_image_quality`(`xhigh`), `visual_editor_source_max_tokens`, `visual_synopsis_source_max_tokens`, `visual_image_timeout_sec`(기본 300)과 `visual_image_max_retries`(기본 0), `visual_character_enabled`, `visual_character_reference`(`assets/persona.jpg`) | 이미지 모델과 품질 등급, orientation에서 size로 가는 딕셔너리(키는 `VisualOrientation` 어휘로 고정이고 값만 튜닝한다), 입력 상한, 이미지 HTTP 호출 상한. SDK 기본값 600초씩 2회는 비주얼 Lambda의 15분 예산을 넘길 수 있어서 config로 고정했다 |
+| 프롬프트 주입 | `digest_voice_guidance`, `digest_body_guidance`(본문이 다룰 것. 투자판만 "두세 개의 수치를 말로", [결정 기록](decisions.md#2026-12-13-투자판-독자-한-사람-184)), `ranking_scoring_rubric`, `ranking_audience_description`, `digest_audience_description`, `visual_audience_description`, `visual_on_image_language` | 판마다 다를 수 있는 대상 독자, 톤, 채점 기준. `digest_voice_guidance`는 Gruber 톤이며, 단일 냉소 프레임으로 기본 고정하지 말고 그날 사실이 정당화할 때만 각을 세우도록 쓰여 있다. 어느 판도 바꾸지 않는 공유 문구(한국어 규칙과 번역 용어집, 만화 화풍·가드레일·모더레이션 완화 문구, 화자 시트)는 설정이 아니라 `application/prompts/rules.py`의 상수다. 바꾸면 프롬프트 변경이라 블라인드 판정을 거친다 |
 
 `visual_on_image_language`는 "short, natural Korean"이다. 이미지 안의 말풍선과 라벨을 짧은 한국어로 쓴다.
 시험한 이미지 모델은 모두 한국어 문자열을 정확히 렌더했다([§5.6](#56-데일리-비주얼-daily_visualpy)). `gpt-image-2.6-sunburst`는
@@ -477,8 +477,8 @@ STALE이 되고, park 항목은 수집 윈도 밖이라 소스가 0건을 낸다
 나머지 둘이 조용히 뒤처진다.
 
 **피드 구성은 1차 출처를 먼저 둔다.** 운영 config는 연구소와 플랫폼의 자체 피드(OpenAI, Google DeepMind, Google
-Research, Hugging Face)와 1차 분석 뉴스레터(Latent Space, Import AI 등)를 두고, 21일 동안 한 건도 내지 않은 피드는
-뺀다. 웹 검색이 찾는 재가공 기사보다 연구소의 원문이 낫고, 그 원문이 후보 풀에 없으면 랭커가 고를 수도 없다.
+Research, Hugging Face)와 1차 분석 뉴스레터(Latent Space, Import AI 등)를 둔다. 조용한 피드는 빼지 않는다. 소스를
+빼는 기준은 [수집 원칙](#수집-원칙)이다(이름 붙은 문제와 운영자 승인). 웹 검색이 찾는 재가공 기사보다 연구소의 원문이 낫고, 그 원문이 후보 풀에 없으면 랭커가 고를 수도 없다.
 Tavily의 X 프로필 쿼리처럼 결과가 대부분 프로필 페이지인 검색도 두지 않는다. X는 RSSHub가 공급한다.
 
 **본문은 httpx로 받아서 feedparser에 넘긴다.** `feedparser.parse(url)`은 타임아웃 없는 urllib으로 직접
@@ -497,13 +497,17 @@ Tavily의 X 프로필 쿼리처럼 결과가 대부분 프로필 페이지인 �
 그 글은 다음 날 19:00 KST 실행의 윈도(전날 18:00 KST부터)보다 앞이고 전날 실행보다 뒤라서, 10-22~11-02 날짜만 있는 Hugging Face 글 4건과
 11-02에 더한 Anthropic 피드 글이 한 건도 수집되지 않았다.
 
-**요약만 싣는 피드는 페이지 본문으로 채운다.** `content` 요소 없이 `summary`만 있는 RSS 엔트리는 랭킹 전에
+**본문이 짧은 피드 글은 페이지 본문으로 채운다.** 피드 문구(`content`나 `summary`)가 500자 미만인 RSS 엔트리는 랭킹 전에
 Tavily extract(`adapters.research_backends.extract_pages`, 요청당 20개)로 페이지 본문을 받아 더 길 때만 바꾼다. DeepMind,
 Google Research, Hugging Face 피드는 설명이 비어 있거나 한 줄이고 OpenAI도 120~150자라서, 랭커가 제목만 보고
 점수를 매겼고, 본문 없이 출고된 글은 근거 검증이 출처에 없는 주장을 모두 지워 한 문장만 남았다([결정 기록](decisions.md#장애에서-나온-규칙)).
 AI판은 하루 중앙값 16건(0~27건)이지만, 투자판은 요약만 싣는 한국 통신·경제지 피드가 많아 평일 275~393건을 채운다(투자판 Lambda의 Tavily 크레딧 약 83%, 11-06~23). Tavily 한도에 걸린 날(11-09)에는 302건 중 0건을 채워 제목만으로 랭킹했다. 다만 `content` 없이 `summary`에 글 전체를 싣는
 피드도 있다(Simon Willison, 중앙값 1712자). 그 페이지를 받으면 깨끗한 본문이 내비게이션과 푸터가 섞인 텍스트로
-바뀌니, 요약이 500자(`THIN_SUMMARY_MAX_CHARS`) 미만일 때만 채운다. 얇은 피드의 중앙값은 19자(research.google)와
+바뀌니, 피드 문구가 500자(`THIN_SUMMARY_MAX_CHARS`) 미만일 때만 채운다. 어느 칸에서 왔는지는 보지 않는다: GeekNews는
+`content`를 약 320자에서 잘라 싣고, 그 글 12건이 원문 320자만으로 출고됐다(11-13~12-12). 다만 잘린 `content`는 뉴스레터
+피드가 유료 글의 미리보기를 싣는 모양이기도 해서, 그런 글은 추출하기 전에 랭커의 유료 확인(`access_controlled(refusals=False)`)을
+먼저 거치고 유료라고 밝힌 페이지는 추출하지 않는다. 요약만 있는 글은 확인하지 않는다(한국 언론 호스트 몇 곳에 수백 건이라 WAF를
+건드린다). 실행마다 채운 수, 잘린 `content` 수, 그중 유료로 빠진 수를 로그에 남긴다. 얇은 피드의 중앙값은 19자(research.google)와
 149자(openai.com)였다. 읽기 실패나 더 짧은 페이지는 피드 문구를 그대로 둔다. 페이지 본문은 피드 요약을 **대신하지 않고 뒤에 붙는다.**
 뉴스 페이지는 메뉴와 다른 기사 제목으로 시작해서, 앞 1,500자(`ranking_text_max_chars`)만 읽는 투자판 랭커가 남의 헤드라인으로
 점수를 매겼다. 발행사가 쓴 100~200자 리드가 맨 앞에 남는다([결정 기록](decisions.md#2026-11-03-페이지-본문은-피드-요약-뒤에-붙인다)).
@@ -754,16 +758,15 @@ web-search 항목도 포함한다. URL 호스트를 쓰며 `resolve_origin_key`�
 
 **응답은 배치 안 번호로 항목을 가리키고, 유일하게 접는다(`_rankings_to_items`).** 프롬프트는 항목마다 `=== Item N ===`
 머리만 붙이고 id 필드는 싣지 않는다. 모델은 `"item": N`으로 답한다. 응답은 Bedrock의 JSON 스키마 제약 출력(`Rankings`, `method="json_schema"`)으로 받아 번호는 항상 정수다. 자유 형식 JSON은 배치 전체가 파싱되지 않는 날이 있었고 제약 출력 풀이 블라인드 판정에서 지지 않았다([결정 기록](decisions.md#2026-10-랭킹-응답은-json-스키마-제약-출력)). 스키마는 숫자 범위를 걸 수 없어 0..1 밖의 점수는 `RankedItem` 검증이 그 항목만 버린다. 범위를 벗어난 번호는 그 항목만 건너뛴다. 0번이 하나라도 있으면 0부터 센 응답으로 보고 응답 전체를 버린다. 0부터 세면 다른 번호가 모두 한 칸씩 어긋나기 때문이고, 그 배치는 반으로 나뉘어 다시 채점된다.
-재질의는 빠진 항목만 1..k로 다시 번호를 매기므로 매핑이 계속 정확하다. 입력 항목당 `RankedItem`은 최대 하나이고
-첫 항목이 이긴다. 모델이 한 항목을 반복하고 다른 하나를 빠뜨리는 일이 실무에서 같이 오는데, 접지 않으면
-`len(ranked) == len(items)`가 되어 커버리지가 1.0으로 읽힌다. 재질의가 뜨지 않고, `items_scored`가 실제 풀보다
-커지고, 에디터가 같은 스토리를 두 번 받는다.
+입력 항목당 `RankedItem`은 최대 하나이고 첫 항목이 이긴다. 모델이 한 항목을 반복하고 다른 하나를 빠뜨리면, 접지
+않을 때 `len(ranked) == len(items)`가 되어 빠진 항목이 보이지 않고, `items_scored`가 실제 풀보다 커지고, 에디터가 같은
+스토리를 두 번 받는다.
 
-**아무것도 채점되지 않은 배치는 반으로 나눠 다시 매긴다.** 스키마 밖의 답(산문, 빈 응답)은 langchain의 파서가 `OutputParserException`으로 올리고, `_score_batch`는 이를 재시도하지 않고 빈 결과로 돌린다. 같은 배치를 그대로 다시 물으면 원인이 된 항목도 그대로라 두 번 다 실패했다(10-29 32/127, 10-30 35/139 손실). 반씩 한 번만 나눠 매기니 문제 항목이 든 절반만 잃는다. 재귀로 계속 나누면 모든 배치가 실패하는 날(모델이 산문으로 답할 때) 호출이 항목 수의 세 배로 불어 Lambda 시간을 넘기므로 한 번에 그친다. 절반이 실패한 배치는 `batches_partly_lost`로 세어 랭킹 상태를 DEGRADED로 만든다. `items_lost`는 점수를 받지 못한 모든 후보를 센다.
+**아무것도 채점되지 않은 배치는 반으로 나눠 다시 매긴다.** 스키마 밖의 답(산문, 빈 응답)은 파싱 오류와 함께 모델의 원래 응답으로 돌아오고(`include_raw=True`), `_score_batch`는 그 응답의 중단 이유(`stopReason`)와 출력 토큰 수를 경고로 남긴 뒤 재시도하지 않고 빈 결과로 돌린다. 11-19~12-01 AI판 세 배치가 원인 기록 없이 약 19건씩 잃었다. 같은 배치를 그대로 다시 물으면 원인이 된 항목도 그대로라 두 번 다 실패했다(10-29 32/127, 10-30 35/139 손실). 반씩 한 번만 나눠 매기니 문제 항목이 든 절반만 잃는다. 재귀로 계속 나누면 모든 배치가 실패하는 날(모델이 산문으로 답할 때) 호출이 항목 수의 세 배로 불어 Lambda 시간을 넘기므로 한 번에 그친다. 절반이 실패한 배치는 `batches_partly_lost`로 세어 랭킹 상태를 DEGRADED로 만든다. `items_lost`는 점수를 받지 못한 모든 후보를 센다.
 
-**빠진 항목은 한 번 다시 묻는다.** 모델이 배치의 일부 항목을 빠뜨리면 그 항목만 모아 한 번 재질의한다. 비율 임계를
-두지 않는다. 40개 중 1개가 빠지는 일이 운영 30회 중 5회 있었고, 그 1건은 재질의가 없으면 경고 한 줄과 함께
-사라진다. 재질의가 실패하거나 여전히 모자라도 첫 결과는 그대로 남는다.
+**빠진 항목은 다시 묻지 않고 센다.** 모델이 배치의 일부 항목을 빠뜨리면 경고로 남기고 `items_lost`에 센다. 자유 형식
+JSON 시절에는 40개 중 1개가 빠지는 일이 30회 중 5회 있어 한 번 재질의했지만, JSON 스키마 제약 출력 뒤로는 60회(약 600배치)
+동안 한 번도 빠지지 않아 재질의를 지웠다(11-13~12-12 로그).
 
 **배치 구성(`_make_batches`).** 항목 수(`ranking_batch_size`)만 상한으로 쓴다. `ranking_batch_size` x
 `item_text_max_tokens`(40 x 10k)는 Sonnet 5.5의 1M 창에 한참 못 미치므로 토큰 예산 상한은 걸릴 일이 없었고,
@@ -795,7 +798,9 @@ Anthropic 보고서를 밀어냈다([결정 기록](decisions.md#2026-10-품질-
 
 **선정과 다양성 (`_apply_source_slots`).** 먼저 `source_slots`로 소스별 기본 슬롯을 config 순서대로 채운다.
 나머지 풀은 점수 순으로 채우되 `max_per_origin`으로 하나의 origin 키가 차지하는 항목 수를 제한한다(①). 그래도
-모자라면 origin 캡을 풀고 채우되(②), 고정 URL(pin)과 합쳐 실릴 `top_n`개가 될 때까지만 푼다. 핀이 둘이면 캡을 풀어 채우는 몫은 `top_n - 2`개다. 버퍼까지 채우려 풀던 때는 대량 발행처가 조용한 날의 풀을 차지했다([결정 기록](decisions.md#2026-11-03-큐레이션-재검토-실리는-것은-랭킹-기준이-정한다)).
+모자라면 origin마다 **하나만 더**(`max_per_origin + 1`), ①이 받아들인 항목의 최저 점수보다 **높은** 항목만 버퍼까지 받는다(②).
+조용한 날 캡이 반쯤 빈 풀 밖에 더 높은 점수의 다른 이야기를 남겼기 때문이다([결정 기록](decisions.md#2026-12-13-조용한-날-빈-자리는-더-높은-점수에게)). 그래도 모자라면
+점수와 상관없이 origin 캡을 풀고 채우되(③), 고정 URL(pin)과 합쳐 실릴 `top_n`개가 될 때까지만 푼다. 핀이 둘이면 캡을 풀어 채우는 몫은 `top_n - 2`개다. 버퍼까지 채우려 풀던 때는 대량 발행처가 조용한 날의 풀을 차지했다([결정 기록](decisions.md#2026-11-03-큐레이션-재검토-실리는-것은-랭킹-기준이-정한다)).
 수집기(소스) 단위 상한은 없다. "rss"는 13개 매체를 묶고, 매체 단위 다양성은 `max_per_origin`이 이미 지킨다. 수집기당 2개 상한을 두었을 때 16일 중 9일, 0.72–0.80 항목이 풀 밖에 남고 0.60–0.68 항목이 들어갔다. 슬롯은 운영 config에서 소스별로 뺄 수 있다. AI판은 Reddit 슬롯이 없다(r/LocalLLaMA의 개인 모델 튜닝 글이 매일 그 자리를 차지했다). Reddit 글은 점수로 들어온다. AI판 소스를 넣고 되살린 기록과 빠진 채인 소스(openai.com 피드는 Cloudflare 확인, xai는 계정 이전으로 빈 피드)는 [결정 기록](decisions.md#2026-11-02-ai판-소스-재검토)에 있고, 빼는 기준은 [수집 원칙](#수집-원칙)이다. 유료 글이 섞인 뉴스레터는 후보 풀의 유료 확인이 유료 글을 뺀다.
 
 origin은 `resolve_origin_key`로 해석한다. YouTube는 channel_url, Reddit은 subreddit, X는 author이고, RSS와 Web은 기사
@@ -809,7 +814,8 @@ AI 풀 216석 중 27석이 같은 이야기의 사본이었고(10-23은 12석에
 하나가 웹 호스트 6곳으로 6석을 차지해 0.6을 넘은 52건 가운데 서로 다른 이야기 6개만 에디터에게 갔다. 랭킹 배치마다 같은 사건을
 깎는 방식은 배치 경계 때문에 일관되지 않아 버렸으니, 모든 배치가 끝난 뒤 기준을 넘은 후보 전체(점수순 상위 120)의 제목과 출처를
 Sonnet에 한 번 보내 같은 이야기 묶음만 받는다(`StoryGroupPrompt`). 묶음은 origin 캡처럼 자리 배정의 상한 키로만 쓴다. 한 이야기는
-한 자리이고, 조용한 날 풀이 모자라면 origin 캡보다 나중에 푼다. 풀이 이미 다 들어가는 날에는 부르지 않고, 실패하면 이전처럼 채운다.
+한 자리이고, 조용한 날 풀이 모자라면 origin 캡보다 나중에 푼다. 후보(핀 포함)가 `top_n`개 이하인 날에만 부르지 않는다. 풀 자리가 남는 조용한 날에도 부르는 것은, 그런 날 AP 기사 하나를 NPR
+지역 방송국 두 곳이 올려 6석 중 2석을 차지했기 때문이다(11-22). 실패하면 묶음 없이 채운다.
 같은 점수는 id의 해시로 정렬한다. 원래 id 순서로는 Reddit id가 URL과 해시 키보다 앞서서, 풀 경계의 동점을 Reddit이 매번 가져갔다.
 
 **`source_slots: {}`도 origin 캡을 잃지 않는다.** 슬롯이 비었을 때 `above_threshold[:limit]`로 조기 반환하면
@@ -990,7 +996,8 @@ reply 하나를 만든다. 500자 이하로 문장 경계에서 트림하며 tit
 조회수는 root 조회수의 2~5%였다. 독자 대부분이 이미지와 root만 보는데 root는 헤드라인 하나에 대한 논평이어서,
 나머지 네 스토리는 거의 읽히지 않았다. 제목은 lead 산문 아래에 붙고, 500자를
 넘으면 끝에서부터 뺀다. lead는 목록 때문에 줄이지 않는다. 기존 lead 중앙값 250자에 목록 중앙값 142자를 더해도
-60일 중 58일이 한도 안이다. 효과는 root 대비 답글 조회 비율로 본다.
+60일 중 58일이 한도 안이다. root 대비 답글 조회 비율은 바꾸기 전과 뒤가 같아서(중앙값 4.4%, 각 25일·18일) 형식을 그대로
+둔다([결정 기록](decisions.md#2026-10-15-root에-나머지-스토리-제목을-싣는다)).
 
 **소스 줄은 자기 블록이 아니라 제목 줄의 괄호 안에 온다**(`제목 (r/LocalLLaMA · 조회 775)`). 조회수는 이모지가
 아니라 `조회` 텍스트다(`YOUTUBE_VIEWS_LABEL`). Threads는 이모지를 UTF-8 바이트 수로 500자 한도에 세는데(`▶️`는
@@ -1071,14 +1078,14 @@ reply 하나를 만든다. 500자 이하로 문장 경계에서 트림하며 tit
 표지, 라벨)는 크게 몇 단어를 한 번만 쓰고 여러 사본에 반복하지 않는다. 큰 글자 한 곳은 정확히 렌더되고, 작은 글자를 많은 사본에 쓰면
 깨진다.
 
-**오너 페르소나는 필요할 때만 나온다 (`visual_character_enabled`, `visual_character_sheet`,
+**오너 페르소나는 필요할 때만 나온다 (`visual_character_enabled`, `VISUAL_CHARACTER_SHEET`,
 `visual_character_reference`).** 다이제스트 화자(특이점을 믿는 과학 덕후 기술자)를 그린 재등장 캐릭터다. 편집기는 그가 실존
 배역이 못 하는 무언가를 더할 때만 `use_character`를 켠다. 플랜이 그 값을 빠뜨리면 나오지 않는다. 기본 시점 인물로 두면 매 만화가
 화자가 관찰하고 마지막 컷에서 한마디 하는 구도가 된다. 캐릭터 시트(문장)는 instruction에 들어가고, 정면·3/4·측면과 표정 세 가지를
 담은 기준 시트 이미지(`assets/persona.jpg`)가 입력 이미지로 함께 간다. 그래서 그 날의 렌더는 `images.generate`가
 아니라 `images.edit`이고, 프롬프트 앞에 "첨부 이미지가 화자의 기준 시트이니 그대로 그려라"는 고정 문구
 (`REFERENCE_NOTE`)가 붙는다. 문장만으로는 날마다 얼굴과 옷이 달랐다([결정 기록](decisions.md#2026-10-화자-기준-시트-이미지)). 시트 파일을 못 읽으면
-경고하고 참조 없이 그린다. 화자의 외모는 세 곳에 있다. 기준 시트 이미지, 문장 시트(`visual_character_sheet`), 그리고
+경고하고 참조 없이 그린다. 화자의 외모는 세 곳에 있다. 기준 시트 이미지, 문장 시트(`VISUAL_CHARACTER_SHEET`), 그리고
 `REFERENCE_NOTE`가 이름으로 부르는 특징(얼굴, 머리, 안경, 투톤 카디건)이다. 외모를 바꾸려면 셋을 함께 고친다.
 
 **얼굴이 알려진 실존 인물만 그 모습으로 그린다.** 대중이 얼굴을 아는 인물은 이름과 알려진 모습으로 그리고, 모든
@@ -1087,7 +1094,7 @@ reply 하나를 만든다. 500자 이하로 문장 경계에서 트림하며 tit
 
 **물리적으로 그럴듯해야 한다.** 렌더된 만화가 실제로 틀린 것은 화풍이 아니라 배치였다. 칸막이 책상 줄 위
 선반에 의자째 올라앉은 로봇, 허공에 걸린 표지판, 쥐지 않은 채 손에 붙은 소품, 거리와 맞지 않는 크기다. 그래서
-`visual_synopsis_style_aesthetic`은 화풍(깔끔한 한국 웹툰체) 다음에 구체적인 규칙을 둔다. 컷마다 눈높이와 바닥면은
+`VISUAL_STYLE_AESTHETIC`은 화풍(깔끔한 한국 웹툰체) 다음에 구체적인 규칙을 둔다. 컷마다 눈높이와 바닥면은
 하나이고, 모든 인물과 물체는 표면 위에 있거나 실제로 쥐고 있으며, 크기는 거리와 맞고, 떠 있는 표지판이나 불가능한
 적층, 관통이 없고, 손가락은 다섯이다(컷당 인물 셋 이하와 동작 하나는 에디터 프롬프트의 규칙이다). 품질 등급은 `xhigh`다. high와
 고해상도보다 손과 소품, 원근이 일관됐다([결정 기록](decisions.md#2026-10-이미지-모델-품질-등급-글자)).
@@ -1109,7 +1116,7 @@ reply 하나를 만든다. 500자 이하로 문장 경계에서 트림하며 tit
 [2026-11-01 재설계 평가](decisions.md#2026-11-01-만화-재설계-형식은-기사가-정한다-scriptseval_harnesspy)에서 정해졌다. 패러디·연재·여러 장
 캐러셀은 넣지 않았고, 풍자·패러디 문장도 [2026-11-14 평가](decisions.md#2026-11-14-만화-풍자패러디-반영하지-않음)에서 근거를 얻지 못했다.
 
-**가드레일 (`visual_guardrails`, 비우면 미적용).** 아트 디렉터 instruction에 붙는, 이미지가 하지 말아야 할
+**가드레일 (`VISUAL_GUARDRAILS`).** 아트 디렉터 instruction에 붙는, 이미지가 하지 말아야 할
 일 하나다. 기업이나 국가를 인종으로 코딩된 인물로 의인화하지 않는다(2026-08-15 만화가 모델 경쟁을 연구소 국가의
 인종으로 그린 네 선수로 그렸다). 실존 인물을 알아보게 그리는 것은 허용한다. 시사만평의 표준 관행이다. 관점의 정서를
 뒤집지 말라는 문구도 있었지만, 아트 디렉터가 관점을 받지 않게 되면서 함께 뺐다.
@@ -1218,8 +1225,9 @@ URL을 Meta에 한 번 넘긴다(`_upload_image_for_hosting`).
 (`GET /{container-id}?fields=status`)를 `THREADS_CONTAINER_POLL_SEC`(3초) 간격으로, 최대 `THREADS_MEDIA_PROCESS_WAIT_SEC`(30초)
 확인해 `IN_PROGRESS`를 벗어나면 게시한다. 아직 보이지 않는 컨테이너가 답하는 400도 진행 중으로 보고, 상태를 읽지 못하면
 기다리지 않고 게시한다. code 24 / subcode 4279009("media not found")가 지목하는 id는 root가 아니라 reply 자신의 컨테이너다.
-만들자마자 게시하던 때에는 재시도가 새 컨테이너를 또 곧바로 게시해서 같은 경쟁을 반복했다([결정 기록](decisions.md#장애에서-나온-규칙)). 그래도 code 24가 오면 reply는 하나의 공유 예산
-(`THREADS_INDEXING_BUDGET_SEC`, 270초) 안에서 다시 시도하고, 다른 일시 오류는 `THREADS_REPLY_RETRY_ATTEMPTS`(3)번에서 멈춘다.
+만들자마자 게시하던 때에는 재시도가 새 컨테이너를 또 곧바로 게시해서 같은 경쟁을 반복했다([결정 기록](decisions.md#장애에서-나온-규칙)). 그래도 code 24가 오면
+다른 일시 오류처럼 `THREADS_REPLY_RETRY_ATTEMPTS`(3)번까지 다시 시도한다. 컨테이너 대기를 넣은 11-06 뒤로 reply의 code 24는 다시
+나오지 않아(61회 중 reply 재시도 1건, 500), code 24에만 주던 270초 공유 예산을 지웠다(12-13).
 
 **per-reply best-effort와 전달량 회계(`ThreadsDelivery`).** reply 게시는 건별로 try/except다. 한 reply가
 실패해도 나머지를 포기하지 않아 댓글 chain이 중간에 끊기지 않는다. 반환값은 bool이 아니라 root를 포함한
@@ -1692,7 +1700,9 @@ implication은 `recent_leads`에 더한다. 규칙이 아니라 입력이다. �
 장치는 에디터의 선택에 소스별 몫을 두지 않는다는 원칙(품질 우선 선택)의 예외이고, 운영자가 정했다([결정 기록](decisions.md#2026-11-07-투자판-원문-두-건-보장과-리서치-pdf-본문)).
 
 **채점된 전체 항목(`digest_state/scored_items/<날짜>.json`).** 스냅샷은 12개 후보 풀만 담아서, 슬롯·상한·기준 점수를 바꾼
-효과를 지난 날에 공짜로 다시 볼 수 없었다. 실행마다 채점된 모든 항목(URL, 제목, 소스, 출처 키, 점수, 이유)을 남긴다.
+효과를 지난 날에 공짜로 다시 볼 수 없었다. 실행마다 채점된 모든 항목(URL, 제목, 소스, 출처 키, 점수, 이유)과 풀 구성에 쓰인
+판정(같은 이야기 묶음 번호 `story`와 그날 묶기가 돌았는지 `grouped`, 유료 확인으로 빠졌는지 `paid`, 풀에 들었는지 `in_pool`)을 남긴다. 판정이 없던 때는 풀에서 빠진
+항목이 묶음 때문인지 유료 때문인지 가릴 수 없었다(12-13 리뷰). 랭킹에서 잃은 배치의 항목은 채점되지 않아 여기에 없다.
 
 ### `recall_trends`는 어디를 보는가
 
@@ -1713,7 +1723,7 @@ implication은 `recent_leads`에 더한다. 규칙이 아니라 입력이다. �
   `coverage`와 `degraded`, `summary()`를 갖고 `DigestResult.ranking_health`로 실려 나간다. `degraded`의 조건은
   재시도까지 실패한 배치가 있는 것 하나다. 커버리지 비율로 degrade하는 조건은 두지 않는다. 실측 커버리지가 30회
   실행에서 0.93~1.0 또는 0.0으로 이분되어, 비율이 `batches_failed`와 다른 것을 가려낼 여지가 없다. 빠진 id는
-  랭커가 재질의로 메운다([§5.2](#52-랭커-rankerpy)).
+  `items_lost`에 세어진다([§5.2](#52-랭커-rankerpy)).
 
 STALE과 DEGRADED는 실패가 아니니 `failed_sources`에 들어가지 않는다. FAILED 승격 경로와 분리되어 있다.
 
@@ -1813,9 +1823,8 @@ no-op이다.
 **Threads 부분 전달 알림.** 비주얼 Lambda는 `ThreadsDelivery`(posted/expected)를 보고 누락이 있거나, 텍스트만
 나갔거나, 게시가 실패하면 `ALERT_SNS_TOPIC_ARN`으로 SNS 알림을 올린다. 알림은 할 일까지 적는다.
 
-- 첫 글 id(`Root post`)와, 답글인데 별도 게시물로 올라간 글의 id(`Standalone posts`)를 싣는다. 2026-10-27에는 답글
-  하나가 별도 게시물로 올라갔는데도 "5/5"로 기록되고 알림이 없었다. 지금은 답글마다 `is_reply`를 되읽어
-  (`_landed_detached`) 별도 게시물이면 게시하지 않은 것으로 센다.
+- 첫 글 id(`Root post`)와, 답글인데 별도 게시물로 올라간 글의 id(`Standalone posts`)를 싣는다. 답글마다 `is_reply`를
+  되읽어(`_landed_detached`) 별도 게시물이면 게시하지 않은 것으로 센다([결정 기록](decisions.md#장애에서-나온-규칙)).
 - 아무것도 올라가지 않은 날에는 저장된 스냅샷을 그대로 다시 게시하는 명령을 실제 날짜로 적는다. 비주얼 Lambda를
   `{"digest_date": ..., "force_republish": true}`로 부르면 마커가 남아 있어도 같은 다이제스트를 다시 올린다. `main.py
   --force-republish`는 다시 수집하고 새로 쓰므로 다른 다이제스트가 나간다.
@@ -1829,18 +1838,17 @@ no-op이다.
 타임스탬프는 어느 emit 지점에서든 `datetime.now(UTC)`를 쓴다. naive 로컬 시계로 찍으면 UTC epoch ms로 해석돼
 엉뚱한 시각에 기록된다.
 
-`_post_threads`는 콘텐츠가 있었는데 아무것도 게시되지 않은 경로(스토리 0건, 게시 예외)에서도
+`DigestPublisher.publish`는 콘텐츠가 있었는데 아무것도 게시되지 않은 경로(스토리 0건, 게시 예외)에서도
 `threads_outcome`을 남기니(`expected>=1`) 알림과 메트릭이 조용히 넘어가지 않는다. 반면 이미 게시된 날의 스킵과
 채널 비활성 스킵은 실패가 아니니 outcome을 남기지 않는다. 무음이다.
 
 **남은 실행 시간으로 게시 경로를 bound한다.** 비주얼 Lambda는 자기 `context.get_remaining_time_in_millis()`를
-평범한 monotonic float 하나로 바꿔(`_remaining_deadline`이고, context 객체는 파이프라인에 넘기지 않는다)
-`run(deadline=...)`에서 `_post_threads`, `post_to_threads`로, 그리고 이미지 생성기로 흘린다.
-`deadline=None`이면(로컬 실행과 `main.py`, `research_cli.py`) 아무것도 깎지 않는다. 데드라인이 있을 때만 인덱싱 예산이
-`min(270초, 남은 시간 − 게시 예비분)`으로 줄고(예비분 `THREADS_PUBLISH_RESERVE_SEC`은
-reply 한 건의 재시도 사다리이고, 시도마다 컨테이너 대기 `THREADS_MEDIA_PROCESS_WAIT_SEC`을 더해 산출한다), 남은 시간이 충분하면 270초를 절대 깎지
-않는다. 스토리를 잃는 쪽은 인덱싱을 오래 기다리는 것이 아니라 일찍 포기하는 것이다. 이미지 쪽에서는 moderation
-재렌더(추가 `visual_image_timeout_sec` 한 판)를 시간이 없으면 포기한다.
+평범한 monotonic float 하나로 바꿔(`entrypoints/invocation.py`의 `remaining_deadline`이고, context 객체는 파이프라인에
+넘기지 않는다) `run(deadline=...)`에서 `DigestPublisher.publish`, `post_to_threads`로, 그리고 이미지 생성기로 흘린다.
+`deadline=None`이면(로컬 실행과 `main.py`, `research_cli.py`) 아무것도 깎지 않는다. 데드라인이 있으면 이미지 작업은 게시에 남길
+`THREADS_PUBLISH_BUDGET_SEC`(390초) 전에 끝나고, root 재시도는 reply 한 건의 재시도 사다리(`THREADS_PUBLISH_RESERVE_SEC`, 시도마다
+컨테이너 대기 `THREADS_MEDIA_PROCESS_WAIT_SEC`을 더해 산출한다)를 남길 때만 한다. 30일 동안 가장 긴 비주얼 실행은 900초 중
+229초였다. 이미지 쪽에서는 moderation 재렌더(추가 `visual_image_timeout_sec` 한 판)를 시간이 없으면 포기한다.
 
 ## 9. 딥 리서치 에이전트
 
@@ -2055,10 +2063,10 @@ AgentCore Browser도 쓰지 않는다. 다이제스트에 실린 실제 URL 10�
 **`extension_for(content_type)`** — 이미지 MIME을 파일 확장자로 바꾼다(기본 `png`). Threads S3 키에 쓰이며,
 content_type이 다운스트림까지 일관되게 전달되게 한다.
 
-### 9.4 공유 한국어 스타일 (`shared/config.py` `KOREAN_STYLE_RULES`)
+### 9.4 공유 한국어 스타일 (`application/prompts/rules.py` `KOREAN_STYLE_RULES`)
 
 데일리 다이제스트와 딥 리서치가 함께 쓰는 산문 규약 상수다. 번역투 회피, `~다` 평서체(존댓말 금지), 콜론
-나열과 쉼표로 두 문장을 잇는 것 금지, "A가 아니라 B" 같은 대비 공식 피하기가 들어 있다. 다이제스트의 `digest_language_rules`와 리서치
+나열과 쉼표로 두 문장을 잇는 것 금지, "A가 아니라 B" 같은 대비 공식 피하기가 들어 있다. 다이제스트의 `DIGEST_LANGUAGE_RULES`와 리서치
 에이전트의 `<language>` 블록 양쪽에 합성되어 두 기능이 register와 어조에서 갈라지지 않게 한다. 같은 작성자,
 같은 규칙이다.
 
@@ -2083,7 +2091,7 @@ content_type이 다운스트림까지 일관되게 전달되게 한다.
    루프에서 분리한다. orientation(tall, portrait, square, landscape)은 `image_sizes` 딕셔너리로 size에 매핑한다. 어휘는 한 곳에만 있다. `VisualBrief.orientation`이
    `shared/constants.py`의 `VisualOrientation`으로 타이핑된 **필수** 필드이고, `PipelineConfig`가 `image_sizes`의
    키 집합이 정확히 그 어휘인지 검증한다. 매핑에 없는 orientation이면 raise한다.
-3. **모더레이션** — 차단은 간헐적으로 나니 완화 문구(`visual_moderation_softening_instruction`)를 붙인 브리프로 한
+3. **모더레이션** — 차단은 간헐적으로 나니 완화 문구(`VISUAL_MODERATION_SOFTENING`)를 붙인 브리프로 한
    번 재생성한다. 완화 문구는 실존 인물을 지우지 않고 친근한 캐리커처와 평범한 동작으로 바꾸게 한다(실존 인물을
    일반 캐릭터로 바꾸게 하던 문구는 실존 인물이 배역인 만화에서 기사의 주인공을 지운다). 비주얼 Lambda가 넘긴 `deadline`에 한 판을 더 돌 시간이 없으면 포기한다.
 4. **마감** — 비주얼 Lambda가 넘기는 마감에서 Threads 게시 몫(인덱싱 예산과 게시 예약)을 뺀 시각이 이미지 단계의
@@ -2381,8 +2389,8 @@ black, YAML/JSON, 파일 끝·공백, private-key 탐지, `uv lock --check`를 �
 ```bash
 uv run python main.py --dry-run --sources web_search   # 부분 dry run(상태 쓰기와 게시 없음)
 uv run python main.py                                   # 전체 파이프라인 + 비주얼 + Threads(config에서 켰을 때)
-uv run python research_cli.py "<토픽>"                  # 딥 리서치, JSON을 stdout에(게시 없음)
-uv run python research_cli.py "<토픽>" --publish threads # 리포트를 Threads에도 게시
+uv run --extra research python research_cli.py "<토픽>"                  # 딥 리서치(research extra 필요), JSON을 stdout에(게시 없음)
+uv run --extra research python research_cli.py "<토픽>" --publish threads # 리포트를 Threads에도 게시
 ./scripts/sync_all_to_s3.sh                             # 로컬 → S3: X(RSSHub, 꺼져 있으면 컨테이너를 켠다) + YouTube
 uv run python scripts/sync_to_s3.py rsshub              # 소스 하나만
 uv run python -m pytest tests/ -v                       # 테스트

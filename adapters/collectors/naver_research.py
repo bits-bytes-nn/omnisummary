@@ -137,7 +137,7 @@ class NaverResearchCollector(BaseCollector):
         ):
             return None
         stock = str(row.get("itemName") or "")
-        header = [broker] if broker else []
+        header = [broker]
         if row.get("analystName"):
             header.append(f"애널리스트 {row['analystName']}")
         if stock:
@@ -156,7 +156,7 @@ class NaverResearchCollector(BaseCollector):
             source_type=SourceType.RESEARCH,
             # Strategy and economy notes share generic titles ("Weekly"); the broker keeps them apart in
             # title dedup.
-            title=f"{stock}: {title}" if stock else f"{broker}: {title}" if broker else title,
+            title=f"{stock}: {title}" if stock else f"{broker}: {title}",
             url=PAGE_URL.format(category=category, nid=nid),
             text=f"{' · '.join(header)}\n{summary}",
             author=broker,

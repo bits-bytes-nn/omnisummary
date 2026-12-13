@@ -86,6 +86,7 @@ class TestApiPath:
         assert item.item_id == "vid00000001"
         assert item.text == "full transcript"
         assert item.metadata["view_count"] == 1234
+        assert item.metadata["transcript"] is True
 
     @pytest.mark.asyncio
     async def test_long_form_uploads_first_then_all_uploads_on_404(self, monkeypatch):
@@ -158,6 +159,7 @@ class TestApiPath:
 
         assert len(items) == 1
         assert items[0].item_id == "fresh000001"  # the fresh one, not the stale top-of-playlist row
+        assert "transcript" not in items[0].metadata  # the description, not a transcript
 
     @pytest.mark.asyncio
     async def test_non_200_raises_for_health(self, monkeypatch):

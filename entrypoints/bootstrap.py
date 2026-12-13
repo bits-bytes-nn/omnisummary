@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import functools
 from collections.abc import Callable
-from datetime import datetime
+from datetime import date, datetime
 from pathlib import Path
 from typing import Any
 
@@ -33,6 +33,7 @@ from adapters.research_backends import WebResearchSources, access_controlled
 from adapters.state_store import create_state_store
 from adapters.threads import ThreadsGateway
 from application.daily_visual import DailyVisualMaker
+from application.digest_pipeline import PipelineRun, run_pipeline
 from application.ports import (
     ContentSource,
     LanguageModels,
@@ -43,6 +44,7 @@ from application.ports import (
     StateStore,
 )
 from application.research import ResearchPorts
+from domain.models import CollectedItem
 from shared import Config, logger
 
 
@@ -178,4 +180,31 @@ def research_ports(config: Config) -> ResearchPorts:
         models=language_models(config),
         state_store=functools.cache(lambda: state_store(config)),
         memory_store=functools.cache(lambda: memory_store(config)),
+    )
+
+
+async def digest_run(
+    config: Config,
+    models: BedrockLanguageModelFactory,
+    items: list[CollectedItem],
+    digest_date: date,
+    *,
+    state_store: StateStore,
+    dry_run: bool = False,
+) -> PipelineRun | None:
+    """run_pipeline with the adapters it reads beside the collected items (the edition's memory, the other
+    editions' memory, the paid check, the note reader and the evidence searches), for the digest Lambda and
+    main.py alike: the two carried the same call."""
+    return await run_pipeline(
+        config,
+        models,
+        items,
+        digest_date,
+        state_store=state_store,
+        memory_store=lambda: memory_store(config),
+        sibling_memory=lambda: sibling_memory_stores(config),
+        paid_check=paid_check(),
+        note_text=note_text(config),
+        research=research_sources(config),
+        dry_run=dry_run,
     )

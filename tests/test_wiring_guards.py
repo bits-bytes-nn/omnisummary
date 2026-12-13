@@ -71,7 +71,7 @@ async def test_run_alerts_a_digest_that_shipped_unchecked(monkeypatch):
         patch("entrypoints.digest_handler.run_collectors_with_health", new=AsyncMock(return_value=(items, health))),
         patch("entrypoints.digest_handler._maybe_alert"),
         patch(
-            "entrypoints.digest_handler.run_pipeline",
+            "entrypoints.digest_handler.bootstrap.digest_run",
             new=AsyncMock(return_value=PipelineRun(items, [MagicMock()], digest)),
         ),
         patch("entrypoints.digest_handler.persist_digest"),
@@ -245,21 +245,24 @@ def test_config_defaults():
         AWSConfig(monthly_budget_usd=-1)
 
 
-def test_both_digest_entrypoints_hand_the_pipeline_the_evidence_searches():
-    import ast
-    from pathlib import Path
+async def test_the_digest_run_hands_the_pipeline_every_adapter(monkeypatch):
+    """The digest Lambda and main.py share bootstrap.digest_run; it must hand run_pipeline the evidence
+    searches and the paid check, which a copied call dropped once."""
+    from entrypoints import bootstrap
 
-    root = Path(__file__).resolve().parents[1]
-    for path in ("entrypoints/digest_handler.py", "main.py"):
-        calls = [
-            n
-            for n in ast.walk(ast.parse((root / path).read_text()))
-            if isinstance(n, ast.Call) and getattr(n.func, "id", "") == "run_pipeline"
-        ]
-        assert calls, path
-        research = [k.value for k in calls[0].keywords if k.arg == "research"]
-        assert research and isinstance(research[0], ast.Call), path
-        assert getattr(research[0].func, "attr", "") == "research_sources", path
+    pipeline = AsyncMock(return_value=None)
+    monkeypatch.setattr(bootstrap, "run_pipeline", pipeline)
+    monkeypatch.setattr(bootstrap, "research_sources", lambda config: "evidence")
+    monkeypatch.setattr(bootstrap, "paid_check", lambda: "paid")
+    monkeypatch.setattr(bootstrap, "note_text", lambda config: "notes")
+    await bootstrap.digest_run(Config(), MagicMock(), [], date(2026, 6, 3), state_store=MagicMock(), dry_run=True)
+    kwargs = pipeline.await_args.kwargs
+    assert (kwargs["research"], kwargs["paid_check"], kwargs["note_text"], kwargs["dry_run"]) == (
+        "evidence",
+        "paid",
+        "notes",
+        True,
+    )
 
 
 def test_the_evidence_searches_are_billed_to_their_own_stage():

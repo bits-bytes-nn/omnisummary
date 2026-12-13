@@ -104,6 +104,7 @@ Return JSON with ALL items, each named by its `=== Item N ===` number.
 class DigestPrompt(BasePrompt):
     input_variables = [
         "items_text",
+        "body_guidance",
         "trends_context",
         "language_rules",
         "audience",
@@ -135,7 +136,7 @@ because the lead is a comment on stories you have already written:
     {{
       "title": "the Korean title a reader sees in the root post without the body, so plain words a stranger can follow",
       "url": "the item's URL exactly as provided",
-      "body": "Korean sentences that explain this story the way you would to a smart friend outside the field, using the room its PROSE BUDGET leaves: the context they need (who this is, what problem it is about), what happened, and why it matters. Self-contained, so the whole item reads as ONE social post.{prose_budget_rule}",
+      "body": "Korean sentences that explain this story the way you would to a smart friend outside the field{body_guidance} Self-contained, so the whole item reads as ONE social post.{prose_budget_rule}",
       "implication": "ONE short Korean sentence that takes a stance on THIS story a reader could disagree with and adds what the source itself does not say, not a general truth about the industry. It is the remark you would add next when telling that friend, in the body's plain voice, not a tagline or maxim; caveats, 'unverified' and 'self-reported' included, belong in the body. Provocation is in the angle, never in invented facts."
     }}
   ],

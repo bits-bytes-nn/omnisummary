@@ -30,9 +30,17 @@ def _config_yaml_present(put_secrets, monkeypatch):
     monkeypatch.setattr(put_secrets, "CONFIG_PATH", _SCRIPT)
 
 
+class _ParameterNotFound(ClientError):
+    """boto3's modeled exception is a ClientError subclass: with ClientError itself as the fake, every
+    error read as "not found" and the read-failure branch could never run."""
+
+    def __init__(self) -> None:
+        super().__init__({"Error": {"Code": "ParameterNotFound"}}, "GetParameter")
+
+
 def _ssm(*, get_side_effect=None, put_side_effect=None) -> MagicMock:
     client = MagicMock()
-    client.exceptions.ParameterNotFound = ClientError
+    client.exceptions.ParameterNotFound = _ParameterNotFound
     client.get_parameter.side_effect = get_side_effect
     client.put_parameter.side_effect = put_side_effect
     return client
@@ -62,12 +70,10 @@ class TestMidWayAbort:
             ):
                 with patch.object(sys, "argv", ["put_secrets.py"]):
                     rc = put_secrets.main()
-        out = capsys.readouterr().out
         assert rc == 0  # every parameter landed, so this is not a failure
         # The placeholder parameter is DELETED and re-created ENCRYPTED — never left as plaintext.
         client.delete_parameter.assert_called_once_with(Name=f"/omnisummary/dev/{names[0]}")
         assert all(c.kwargs.get("Type") == "SecureString" for c in client.put_parameter.call_args_list)
-        assert "value only" not in out
         # Every parameter was attempted: one rejection must not end the run.
         assert len({c.kwargs["Name"] for c in client.put_parameter.call_args_list}) == len(names)
 
@@ -226,3 +232,39 @@ class TestTheLiveValueIsKept:
         client.put_parameter.assert_not_called()
         client.delete_parameter.assert_not_called()
         assert "would write SecureString" in capsys.readouterr().out
+
+
+class TestEachParameter:
+    def test_an_unset_env_var_is_skipped_never_written_empty(self, put_secrets, monkeypatch, capsys):
+        # An empty value reaches SSM after the placeholder delete, which SSM rejects: the parameter is gone.
+        for env_var in SSM_SECRET_ENV_VARS.values():
+            monkeypatch.delenv(env_var, raising=False)
+        client = _ssm()
+        assert _run_main(put_secrets, client, []) == 0
+        client.get_parameter.assert_not_called()
+        client.put_parameter.assert_not_called()
+        client.delete_parameter.assert_not_called()
+        assert "not set" in capsys.readouterr().out
+
+    def test_a_parameter_that_does_not_exist_yet_is_created(self, put_secrets, monkeypatch, capsys):
+        for env_var in SSM_SECRET_ENV_VARS.values():
+            monkeypatch.setenv(env_var, "real-value")
+        client = _ssm(get_side_effect=_ParameterNotFound())
+        assert _run_main(put_secrets, client, []) == 0
+        assert len(client.put_parameter.call_args_list) == len(SSM_SECRET_ENV_VARS)
+        assert all(c.kwargs["Type"] == "SecureString" for c in client.put_parameter.call_args_list)
+        assert "was absent" in capsys.readouterr().out
+
+    def test_a_parameter_that_cannot_be_read_is_not_written(self, put_secrets, monkeypatch, capsys):
+        for env_var in SSM_SECRET_ENV_VARS.values():
+            monkeypatch.setenv(env_var, "real-value")
+        denied = ClientError({"Error": {"Code": "AccessDeniedException"}}, "GetParameter")
+        client = _ssm(get_side_effect=denied)
+        assert _run_main(put_secrets, client, []) == 1
+        client.put_parameter.assert_not_called()
+        assert "could not be read" in capsys.readouterr().out
+
+    def test_verify_reports_a_missing_parameter(self, put_secrets, capsys):
+        client = _ssm(get_side_effect=_ParameterNotFound())
+        assert put_secrets._verify(client, "omnisummary", "dev") == 1
+        assert "MISSING" in capsys.readouterr().out

@@ -94,6 +94,18 @@ class TestResolveSecret:
         with patch("adapters.aws._ssm_client", return_value=client):
             assert resolve_secret("MY_SECRET", "my-secret", strict=True) == ""
 
+    @pytest.mark.parametrize("strict", [False, True])
+    def test_the_stack_placeholder_reads_as_unset_never_as_a_token(self, monkeypatch, strict):
+        # The stack creates each parameter holding SSM_PLACEHOLDER; without this the placeholder went to
+        # Threads, OpenAI or Tavily as a real credential when put_secrets.py had not run.
+        from shared.constants import SSM_PLACEHOLDER
+
+        monkeypatch.delenv("MY_SECRET", raising=False)
+        client = MagicMock()
+        client.get_parameter.return_value = {"Parameter": {"Value": SSM_PLACEHOLDER}}
+        with patch("adapters.aws._ssm_client", return_value=client):
+            assert resolve_secret("MY_SECRET", "my-secret", strict=strict) == ""
+
 
 # Captured at import, before the conftest stubs it, so these tests exercise the real factory.
 from adapters.aws import _ssm_client as _REAL_SSM_CLIENT  # noqa: E402
@@ -405,3 +417,15 @@ class TestSecretParameterName:
             assert aws.resolve_secret("TAVILY_UNSET_FOR_TEST", "tavily-api-key") == ""
             with pytest.raises(aws.SecretUnavailableError):
                 aws.resolve_secret("TAVILY_UNSET_FOR_TEST", "tavily-api-key", strict=True)
+
+
+def test_an_unresolvable_profile_is_logged_once_per_process(monkeypatch):
+    """A warm comment-reply container logged the same line 1,760 times in 30 days."""
+    import adapters.aws as aws
+
+    monkeypatch.setattr(aws, "_UNRESOLVED_PROFILES_LOGGED", set())
+    with patch("adapters.aws.boto3.session.Session") as session, patch("adapters.aws.logger.info") as info:
+        session.return_value.available_profiles = []
+        assert aws.available_boto_profile("research") is None
+        assert aws.available_boto_profile("research") is None
+    assert info.call_count == 1

@@ -9,6 +9,9 @@ from application.trend_tracker import TRENDS_KEY, TrendTracker
 from domain.models import Trend, TrendEvidence, TrendMemory
 from shared.config import PipelineConfig
 
+# A fixed clock: date.today() is UTC, so tests built on it straddled the KST date at 09:00 KST.
+_TODAY = date(2026, 6, 11)
+
 
 class _FakeStore:
     def __init__(self, initial: dict[str, str] | None = None) -> None:
@@ -343,21 +346,21 @@ class TestGetTrendsContext:
                 id="high",
                 title="High",
                 first_seen="2026-06-01",
-                last_seen=(date.today() - timedelta(days=1)).isoformat(),
-                evidence=[TrendEvidence(date=(date.today() - timedelta(days=1)).isoformat(), summary="fresh")],
+                last_seen=(_TODAY - timedelta(days=1)).isoformat(),
+                evidence=[TrendEvidence(date=(_TODAY - timedelta(days=1)).isoformat(), summary="fresh")],
             ),
             Trend(id="gone", title="Gone", first_seen="2026-01-01", last_seen="2026-02-01"),
         ]
         store = _FakeStore({TRENDS_KEY: TrendMemory(trends=trends).model_dump_json()})
         tracker = TrendTracker(config, MagicMock(), store)
-        ctx = tracker.get_trends_context()
+        ctx = tracker.get_trends_context(today=_TODAY)
         assert "Gone" not in ctx
         assert ctx.index("High") < ctx.index("Low")
 
     def test_empty_when_no_visible_trends(self):
         store = _FakeStore({TRENDS_KEY: TrendMemory().model_dump_json()})
         tracker = TrendTracker(PipelineConfig(), MagicMock(), store)
-        assert tracker.get_trends_context() == ""
+        assert tracker.get_trends_context(today=_TODAY) == ""
 
     def test_context_carries_no_counts(self):
         # The model recited code-injected counts ("70일째", "3 days running"); the context has none.
@@ -448,7 +451,7 @@ def test_a_same_day_rerun_does_not_see_todays_first_run_as_history():
 
 def test_trend_context_without_notes_shows_titles_only():
     # Given each trend's latest note, the AI/ML leads re-told yesterday's figures as the "wider arc".
-    day = (date.today() - timedelta(days=1)).isoformat()
+    day = (_TODAY - timedelta(days=1)).isoformat()
     trend = Trend(
         id="t",
         title="Compute costs",
@@ -457,11 +460,11 @@ def test_trend_context_without_notes_shows_titles_only():
         evidence=[TrendEvidence(date=day, summary="compute rose to 58% of revenue")],
     )
     store = _FakeStore({TRENDS_KEY: TrendMemory(trends=[trend]).model_dump_json()})
-    assert TrendTracker(PipelineConfig(), MagicMock(), store).get_trends_context() == (
+    assert TrendTracker(PipelineConfig(), MagicMock(), store).get_trends_context(today=_TODAY) == (
         "- Compute costs: compute rose to 58% of revenue"
     )
     titles_only = TrendTracker(PipelineConfig(trend_context_notes=False), MagicMock(), store)
-    assert titles_only.get_trends_context() == "- Compute costs"
+    assert titles_only.get_trends_context(today=_TODAY) == "- Compute costs"
 
 
 @pytest.mark.parametrize("blob", ['{"trends": null}', "[]", '[{"title": "x"}]'])
@@ -471,5 +474,5 @@ def test_a_blob_without_a_trend_list_is_kept_aside_not_crashed_on(blob):
     store = MemoryStateStore()
     store.write(TRENDS_KEY, blob)
     tracker = TrendTracker(PipelineConfig(), MagicMock(), store)
-    assert tracker.get_trends_context() == ""
+    assert tracker.get_trends_context(today=_TODAY) == ""
     assert any(key.startswith("trends.unrecovered-") for key in store.blobs)

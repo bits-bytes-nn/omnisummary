@@ -5,6 +5,7 @@ it, so a cited theory or figure is one a search actually returned."""
 from __future__ import annotations
 
 import asyncio
+from collections import Counter
 
 from langchain_core.output_parsers import StrOutputParser
 
@@ -64,7 +65,12 @@ async def gather_evidence(
         ]
         return normalize_url(item.url), "\n\n".join(blocks)
 
+    failed_before = Counter(sources.failures)
     pairs = await asyncio.gather(*(one(i, it) for i, it in enumerate(items)))
     evidence = {url: text for url, text in pairs if text}
     logger.info("Background evidence for %d of %d stories", len(evidence), len(items))
+    # A failed search reads like one that found nothing, so the remarks quietly stay the editor's: OpenAlex
+    # answered every keyless call 429 for days with no trace beyond a per-call line.
+    if failed := Counter(sources.failures) - failed_before:
+        logger.warning("Evidence searches failed: %s", ", ".join(f"{name} x{n}" for name, n in sorted(failed.items())))
     return evidence

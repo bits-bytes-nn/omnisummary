@@ -18,6 +18,10 @@ YOUTUBE_VIEWS_LABEL = "조회"
 RSS_NAME_DELIMITERS = (" - ", " — ", ": ")
 
 
+# The longest subject Amazon SNS accepts: it must be shorter than 100 characters.
+SNS_SUBJECT_MAX_CHARS = 99
+
+
 def format_alarm(
     *,
     event: str,
@@ -52,6 +56,9 @@ def format_alarm(
     """
     ts = (timestamp or datetime.now(UTC)).strftime("%Y-%m-%d %H:%M:%S")
     subject = f"[{project}/{stage}] {event} — {status}" if stage else f"[{project}] {event} — {status}"
+    if len(subject) > SNS_SUBJECT_MAX_CHARS:
+        # SNS rejects a longer subject, and the alert would be lost with it.
+        subject = f"{subject[: SNS_SUBJECT_MAX_CHARS - 1]}…"
     if correlation_id:
         fields = {**fields, "Correlation id": correlation_id}
 

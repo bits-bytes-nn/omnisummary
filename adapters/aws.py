@@ -8,6 +8,11 @@ from shared.config import get_config
 from shared.constants import SSM_PLACEHOLDER
 from shared.logger import logger
 
+# S3 answers "no such object" as NoSuchKey on GET but as a bare 404 or NotFound on HEAD (head_object has no
+# response body to carry the code), so every spelling means the same thing: genuinely absent. One set for the
+# state store and the park-file reader, which kept their own.
+S3_MISSING_OBJECT_CODES = frozenset({"NoSuchKey", "404", "NotFound"})
+
 
 def _is_parameter_not_found(exc: BaseException) -> bool:
     """True when SSM answered that the parameter does not exist (as opposed to failing to answer)."""
@@ -85,8 +90,14 @@ def available_boto_profile(profile: str) -> str | None:
     except Exception as e:
         logger.debug("Could not enumerate AWS profiles (%s); using ambient credentials", e)
         return None
-    logger.info("AWS profile '%s' is not configured here; using ambient credentials", profile)
+    if profile not in _UNRESOLVED_PROFILES_LOGGED:
+        # Once per process: every boto session asks, and a warm comment-reply container logged it 1,760 times.
+        _UNRESOLVED_PROFILES_LOGGED.add(profile)
+        logger.info("AWS profile '%s' is not configured here; using ambient credentials", profile)
     return None
+
+
+_UNRESOLVED_PROFILES_LOGGED: set[str] = set()
 
 
 def _ssm_client():

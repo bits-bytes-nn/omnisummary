@@ -5,8 +5,7 @@ import hashlib
 import math
 from collections import defaultdict
 from collections.abc import Sequence
-
-from langchain_core.exceptions import OutputParserException
+from typing import Any
 
 from application.ports import LanguageModels, PaidPageCheck
 from application.prompts import RankingPrompt, StoryGroupPrompt
@@ -28,14 +27,22 @@ def _tiebreak(item_id: str) -> str:
     return hashlib.sha256(item_id.encode()).hexdigest()
 
 
+def _stop_reason(message: Any) -> str:
+    """Why the model stopped (Bedrock Converse `stopReason`: end_turn, max_tokens, refusal...), or "unknown"."""
+    metadata = getattr(message, "response_metadata", None) or {}
+    return str(metadata.get("stopReason") or metadata.get("stop_reason") or "unknown")
+
+
 class ContentRanker:
 
     def __init__(self, config: PipelineConfig, models: LanguageModels, paid_check: PaidPageCheck | None = None) -> None:
         self.config = config
         self.models = models
         self.paid_check = paid_check
+        # include_raw: an answer outside the schema comes back with the model's message, whose stop reason is the
+        # only clue to why a batch parsed to nothing (three AI batches in 30 days lost about 19 candidates each).
         self.llm = models.get_model(config.ranking_model, stage="ranking").with_structured_output(
-            Rankings, method="json_schema"
+            Rankings, method="json_schema", include_raw=True
         )
         # How complete the last rank() was, for the caller to report/alert on. A digest built from a
         # pool that lost a whole batch of candidates must not read as a clean success.
@@ -43,6 +50,12 @@ class ContentRanker:
         # Every item the last rank() scored, kept so a run can store them: the pool alone cannot replay a
         # change to the slots, the caps or the threshold.
         self.scored: list[RankedItem] = []
+        # What else built the last pool, kept beside the scores so a stored day can replay it: each grouped
+        # candidate's story number, whether the grouping ran at all (so a missing number is unambiguous), and
+        # the feed posts the paid check removed.
+        self.story_of: dict[str, int] = {}
+        self.grouped = False
+        self.paid_urls: set[str] = set()
         self._split_batches_lost = 0
 
     def _truncate(self, text: str, max_tokens: int) -> str:
@@ -72,13 +85,14 @@ class ContentRanker:
             return []
         limit = select_count or self.config.top_n
         self._split_batches_lost = 0
+        self.story_of, self.paid_urls, self.grouped = {}, set(), False
 
         logger.info("Ranking %d items with model '%s'", len(items), self.config.ranking_model.value)
 
         # Scores are absolute (fixed 0-1 criteria), so batches run concurrently and merge. Batches are
         # ordered by a hash of item_id: deterministic, and every batch mixes sources (sorting on the
         # raw feed GUID clustered one feed or all of X into a single batch).
-        ordered = sorted(items, key=lambda it: hashlib.sha256(it.item_id.encode()).hexdigest())
+        ordered = sorted(items, key=lambda it: _tiebreak(it.item_id))
         batches = self._make_batches(ordered)
         if len(batches) > 1:
             logger.info(
@@ -154,6 +168,7 @@ class ContentRanker:
             # and only near the top, to keep the requests per host few. Web results are checked at collection.
             head = above_threshold[: _PAID_CHECK_POOLS * limit]
             paid = await self.paid_check([r.item.url for r in head if r.item.source_type == SourceType.RSS])
+            self.paid_urls = set(paid)
             above_threshold = [r for r in above_threshold if r.item.url not in paid]
 
         source_scores: dict[str, list[float]] = {}
@@ -174,7 +189,11 @@ class ContentRanker:
         # Reserve slots for the pinned items so the source-slotting fills only the remainder,
         # then prepend the pinned items so they always lead and never get crowded out.
         remaining = max(0, limit - len(pinned))
-        stories = await self._story_groups(pinned + above_threshold) if len(above_threshold) > remaining else {}
+        # Grouped whenever there are more candidates than stories to ship: on a quiet day with seats to spare, two
+        # outlets' copies of one story (an AP story on two NPR stations) took two of six seats.
+        needs_grouping = len(pinned) + len(above_threshold) > self.config.top_n
+        stories = await self._story_groups(pinned + above_threshold) if needs_grouping else {}
+        self.story_of = stories
         selected = pinned + self._apply_source_slots(above_threshold, remaining, pinned, stories)
 
         if pinned:
@@ -214,6 +233,7 @@ class ContentRanker:
         except Exception as e:
             logger.warning("Same-story grouping failed (%s); filling the pool without it", e)
             return {}
+        self.grouped = True
         stories: dict[str, int] = {}
         for story, group in enumerate(groups):
             numbers = {n for n in group if 1 <= n <= len(shown)}
@@ -227,10 +247,8 @@ class ContentRanker:
     async def _rank_batch(
         self, items: list[CollectedItem], semaphore: asyncio.Semaphore, recent_titles: str
     ) -> list[RankedItem]:
-        """Score one batch and reconcile its COVERAGE: an LLM that quietly omits items returns a
-        perfectly valid response, so those candidates used to vanish from the day's pool without a
-        trace. Any omitted items get ONE extra re-ask covering exactly them (never more). A failed or
-        still-short re-ask leaves the original outcome untouched — it can never fail the batch."""
+        """Score one batch. Items the model omits are logged and counted as lost (`items_lost`); since the
+        json_schema output the model has not omitted any (0 in 60 runs), so they are not re-asked."""
         ranked = await self._score_batch(items, semaphore, recent_titles)
         if not ranked and len(items) > 1:
             # Nothing scored. Re-sending the same batch repeats its cause, so score each half once, not
@@ -241,41 +259,23 @@ class ContentRanker:
                 *(self._score_batch(part, semaphore, recent_titles) for part in (items[:half], items[half:])),
                 return_exceptions=True,
             )
-            scored = [r for outcome in outcomes if not isinstance(outcome, BaseException) for r in outcome]
-            if not scored:
-                raise RuntimeError(f"Ranking batch of {len(items)} items produced no parsed rankings")
-            if any(isinstance(o, BaseException) or not o for o in outcomes):
+            ranked = [r for outcome in outcomes if not isinstance(outcome, BaseException) for r in outcome]
+            if ranked and any(isinstance(o, BaseException) or not o for o in outcomes):
                 self._split_batches_lost += 1
-            return scored
-        scored_ids = {r.item.item_id for r in ranked}
-        missing = [it for it in items if it.item_id not in scored_ids]
-        if not missing:
-            return ranked
-
-        logger.warning(
-            "Ranking batch scored %d/%d items; %d omitted by the model: %s",
-            len(ranked),
-            len(items),
-            len(missing),
-            [it.item_id for it in missing],
-        )
-        logger.info("Re-asking the ranker once for %d omitted item(s)", len(missing))
-        recovered: list[RankedItem] = []
-        try:
-            recovered = await self._score_batch(missing, semaphore, recent_titles)
-        except Exception:
-            # The re-ask is a best-effort top-up: its failure must not turn a partially-scored
-            # batch into a failed one (rank() would then count it toward the all-batches-failed
-            # outage check), so keep exactly what the first pass produced.
-            logger.warning("Ranking coverage re-ask failed; keeping the partially scored batch", exc_info=True)
-
-        # The re-ask only scored the missing items, so nothing it returns is already in `ranked`.
-        logger.info("Coverage re-ask recovered %d of %d omitted item(s)", len(recovered), len(missing))
-        scored = ranked + recovered
-        if not scored:
-            # Nothing scored, even on the re-ask: raise so rank() counts a failed batch instead of a clean one.
+        if not ranked:
+            # Raised so rank() counts a failed batch instead of a clean one.
             raise RuntimeError(f"Ranking batch of {len(items)} items produced no parsed rankings")
-        return scored
+        scored_ids = {r.item.item_id for r in ranked}
+        missing = [it.item_id for it in items if it.item_id not in scored_ids]
+        if missing:
+            logger.warning(
+                "Ranking batch scored %d/%d items; %d omitted by the model: %s",
+                len(ranked),
+                len(items),
+                len(missing),
+                missing,
+            )
+        return ranked
 
     async def _score_batch(
         self, items: list[CollectedItem], semaphore: asyncio.Semaphore, recent_titles: str
@@ -287,22 +287,29 @@ class ContentRanker:
         chain = RankingPrompt.get_prompt() | self.llm
 
         async def _invoke() -> Rankings | None:
-            try:
-                result = await chain.ainvoke(
-                    {
-                        "items_text": items_text,
-                        "scoring_rubric": self.config.ranking_scoring_rubric,
-                        "audience": self.config.ranking_audience_description,
-                        "recent_titles": recent_titles,
-                        "criteria": self.config.ranking_criteria,
-                    }
-                )
-            except OutputParserException as e:
+            # include_raw answers {"raw", "parsed", "parsing_error"}, never the parsed model itself.
+            result: dict[str, Any] = await chain.ainvoke(  # type: ignore[assignment]
+                {
+                    "items_text": items_text,
+                    "scoring_rubric": self.config.ranking_scoring_rubric,
+                    "audience": self.config.ranking_audience_description,
+                    "recent_titles": recent_titles,
+                    "criteria": self.config.ranking_criteria,
+                }
+            )
+            if result.get("parsing_error") is not None or result.get("parsed") is None:
                 # An answer outside the schema (prose, empty) would come back the same on a re-send of
                 # the same batch; _rank_batch scores its halves instead.
-                logger.warning("Ranking batch of %d items returned no valid rankings: %s", len(items), e)
+                raw = result.get("raw")
+                logger.warning(
+                    "Ranking batch of %d items returned no valid rankings (stop reason %s, %s output tokens): %s",
+                    len(items),
+                    _stop_reason(raw),
+                    (getattr(raw, "usage_metadata", None) or {}).get("output_tokens", "?"),
+                    result.get("parsing_error"),
+                )
                 return None
-            return Rankings.model_validate(result)
+            return Rankings.model_validate(result["parsed"])
 
         async with semaphore:
             rankings = await retry_async(
@@ -347,11 +354,11 @@ class ContentRanker:
             if pinned_origin:
                 origin_counts[pinned_origin] += 1
 
-        def origin_at_cap(item: RankedItem) -> bool:
+        def origin_at_cap(item: RankedItem, cap: int = max_per_origin) -> bool:
             origin_key = resolve_origin_key(item.item)
             if not origin_key:
                 return False
-            return origin_counts[origin_key] >= max_per_origin
+            return origin_counts[origin_key] >= cap
 
         def story_taken(item: RankedItem) -> bool:
             story = stories.get(item.item.item_id)
@@ -385,25 +392,37 @@ class ContentRanker:
                 record(item, source_key)
                 taken += 1
 
-        def fill(*, respect_origin: bool, respect_story: bool = True, until: int = limit) -> None:
-            """Walk the remaining candidates in score order and take what the caps allow, up to `until`."""
+        def fill(
+            *,
+            origin_cap: int | None = max_per_origin,
+            respect_story: bool = True,
+            until: int = limit,
+            above: float | None = None,
+        ) -> None:
+            """Walk the remaining candidates in score order and take what the caps allow, up to `until`. A None
+            `origin_cap` lifts the origin cap; with `above`, only candidates scoring strictly higher are taken."""
             for item in above_threshold:
-                if len(selected) >= until:
+                if len(selected) >= until or (above is not None and item.score <= above):
                     break
-                if item.item.item_id in selected_ids or (respect_origin and origin_at_cap(item)):
+                if item.item.item_id in selected_ids or (origin_cap is not None and origin_at_cap(item, origin_cap)):
                     continue
                 if respect_story and story_taken(item):
                     continue
                 record(item, item.item.source_type.value)
 
         # The rest of the pool goes by score; max_per_origin keeps one publisher from taking it, and one
-        # story keeps one seat. On a quiet day the caps are relaxed only far enough for the editor to have
-        # top_n stories with the pins, never to fill the buffer, which the highest-volume origins then took.
-        # The origin cap is relaxed first, the story cap last.
+        # story keeps one seat. A seat the capped pass left empty may go to ONE more item per origin
+        # (max_per_origin + 1), and only to one scoring strictly above the lowest score that pass admitted: on
+        # quiet days the cap kept distinct, higher-scored stories out of a half-empty pool (docs/decisions.md
+        # 2026-12-13), while one origin still cannot fill the buffer (the 2026-11-03 failure). Below that, the
+        # caps are relaxed only far enough for the editor to have top_n stories with the pins; the origin cap
+        # first, the story cap last.
         enough = min(limit, max(0, self.config.top_n - len(pinned or [])))
-        fill(respect_origin=True)
-        fill(respect_origin=False, until=enough)
-        fill(respect_origin=False, respect_story=False, until=enough)
+        fill()
+        if selected:
+            fill(origin_cap=max_per_origin + 1, above=min(r.score for r in selected))
+        fill(origin_cap=None, until=enough)
+        fill(origin_cap=None, respect_story=False, until=enough)
 
         selected.sort(key=lambda r: (-r.score, _tiebreak(r.item.item_id)))
         return selected[:limit]
@@ -453,8 +472,8 @@ class ContentRanker:
     @staticmethod
     def _rankings_to_items(entries: list[RankingEntry], items: list[CollectedItem]) -> list[RankedItem]:
         """Each entry names its item by the `=== Item N ===` number the batch was shown with."""
-        # One RankedItem per input item, first entry wins: a repeat must not hide an omission from the coverage
-        # re-ask or hand the editor the same story twice.
+        # One RankedItem per input item, first entry wins: a repeat must not hide an omission from the lost count
+        # or hand the editor the same story twice.
         ranked_items: list[RankedItem] = []
         seen: set[int] = set()
         duplicates: list[int] = []

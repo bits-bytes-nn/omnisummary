@@ -9,6 +9,7 @@ from application.prompts import (
     TrendClassifyPrompt,
     VisualEditorPrompt,
 )
+from shared.config import PipelineConfig
 from shared.utils import parse_json_from_llm_output
 
 # Dummy inputs for every prompt's declared template variables, so we can actually render them.
@@ -22,6 +23,7 @@ _INPUTS = {
     },
     DigestPrompt: {
         "items_text": "x",
+        "body_guidance": PipelineConfig().digest_body_guidance,
         "trends_context": "t",
         "language_rules": "l",
         "audience": "a",
@@ -106,3 +108,33 @@ class TestRankingCostShape:
         # keys are ever reordered so reasoning precedes score, shortening it becomes a quality risk.
         rendered = _render(RankingPrompt)
         assert rendered.index('"score"') < rendered.index('"reasoning"')
+
+
+def test_the_default_body_guidance_renders_the_digest_prompt_byte_identical():
+    """digest_body_guidance became an edition knob (2026-12-13); its default must leave the AI edition's prompt
+    exactly as it was (sha256 of the render on main fec7974)."""
+    import hashlib
+
+    rendered = _render(DigestPrompt)
+    assert hashlib.sha256(rendered.encode()).hexdigest() == (
+        "a863d199880a0305666d5d09f526b7dfce629f508c06cf9c1bc5fb2ce6f660c6"
+    )
+    assert "to a smart friend outside the field, using the room its PROSE BUDGET leaves: the context" in rendered
+
+
+def test_the_investing_body_guidance_is_the_measured_arm():
+    from pathlib import Path
+
+    from shared import Config
+
+    template = Path(__file__).resolve().parent.parent / "config" / "invest-template.yaml"
+    guidance = Config.from_yaml(str(template)).pipeline.digest_body_guidance
+    assert guidance == (
+        ": the context they need (who this is, what problem it is about), what happened, carried by the two or "
+        "three figures that matter said in words they could repeat, and why it matters."
+    )
+    rendered = "\n".join(
+        m.content
+        for m in DigestPrompt.get_prompt().format_messages(**{**_INPUTS[DigestPrompt], "body_guidance": guidance})
+    )
+    assert "outside the field: the context they need" in rendered and "PROSE BUDGET leaves" not in rendered

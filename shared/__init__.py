@@ -1,7 +1,8 @@
-from .config import KOREAN_PROSE_RULES, KOREAN_STYLE_RULES, Config, get_config
+from .config import Config, get_config
 from .constants import (
     DOMAIN_TO_SOURCE,
     METRIC_NAMESPACE,
+    PLATFORM_HOSTS,
     THREADS_MAX_POST_CHARS,
     THREADS_POST_SEPARATOR,
     TRENDS_KEY,
@@ -20,6 +21,7 @@ from .utils import (
 __all__ = [
     "METRIC_NAMESPACE",
     "DOMAIN_TO_SOURCE",
+    "PLATFORM_HOSTS",
     "THREADS_MAX_POST_CHARS",
     "VISUAL_ORIENTATIONS",
     "VisualOrientation",
@@ -27,8 +29,6 @@ __all__ = [
     "LanguageModelId",
     "Config",
     "get_config",
-    "KOREAN_PROSE_RULES",
-    "KOREAN_STYLE_RULES",
     "LocalPaths",
     "SourceType",
     "TRENDS_KEY",

@@ -6,6 +6,7 @@ from langchain_core.runnables import RunnableLambda
 from pydantic import ValidationError
 
 from adapters.openai_images import OpenAIImageRenderer
+from application.prompts import VISUAL_MODERATION_SOFTENING, VISUAL_STYLE_AESTHETIC, VISUAL_STYLE_GUIDANCE
 from application.visual_generator import VisualGenerator
 from domain.models import VisualBrief
 from shared.config import PipelineConfig
@@ -56,9 +57,9 @@ def _visual_kwargs(**overrides) -> dict:
         "image_sizes": cfg.image_sizes,
         "source_max_tokens": cfg.visual_synopsis_source_max_tokens,
         "on_image_language": cfg.visual_on_image_language,
-        "moderation_softening_instruction": cfg.visual_moderation_softening_instruction,
-        "style_guidance": cfg.visual_synopsis_style_guidance,
-        "style_aesthetic": cfg.visual_synopsis_style_aesthetic,
+        "moderation_softening_instruction": VISUAL_MODERATION_SOFTENING,
+        "style_guidance": VISUAL_STYLE_GUIDANCE,
+        "style_aesthetic": VISUAL_STYLE_AESTHETIC,
         "image_timeout_sec": cfg.visual_image_timeout_sec,
     }
     kwargs.update(overrides)

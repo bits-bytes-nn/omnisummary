@@ -54,3 +54,38 @@ class TestDigestImageRef:
         deploy.main()
         assert _stacks(tmp_path) == {"omnisummary-dev-foundation", "omnisummary-dev-application"}
         assert digest in (tmp_path / "omnisummary-dev-application.template.json").read_text()
+
+
+class TestRefusals:
+    """Each refusal stops a deploy that would break the live account silently; deleting any of them used
+    to leave the suite green."""
+
+    def test_a_missing_config_yaml_refuses_rather_than_shipping_the_template(self, deploy, monkeypatch, tmp_path):
+        monkeypatch.setattr(deploy, "CONFIG_PATH", tmp_path / "config.yaml")
+        with pytest.raises(SystemExit, match="is missing"):
+            deploy.main()
+
+    def test_without_the_alert_email_the_deploy_refuses(self, deploy, monkeypatch):
+        # 10-22: a deploy without it removed the SNS subscription, and alerts reached nobody.
+        monkeypatch.delenv("ALERT_EMAIL", raising=False)
+        with pytest.raises(SystemExit, match="ALERT_EMAIL is unset"):
+            deploy.main()
+
+    def test_without_the_cdk_account_the_deploy_refuses(self, deploy, monkeypatch):
+        monkeypatch.delenv("CDK_DEFAULT_ACCOUNT", raising=False)
+        with pytest.raises(SystemExit, match="CDK_DEFAULT_ACCOUNT is unset"):
+            deploy.main()
+
+    def test_an_edition_on_another_bucket_or_prefix_refuses(self, deploy, monkeypatch, tmp_path):
+        import shutil
+
+        config_dir = tmp_path / "config"
+        config_dir.mkdir()
+        shutil.copy(_CONFIG, config_dir / "config-template.yaml")
+        invest = (_CONFIG.parent / "invest-template.yaml").read_text()
+        (config_dir / "invest-template.yaml").write_text(
+            invest.replace('s3_prefix: "invest"', 's3_prefix: "digest_state"')
+        )
+        monkeypatch.setattr(deploy, "CONFIG_PATH", config_dir / "config-template.yaml")
+        with pytest.raises(SystemExit, match="is not its own prefix"):
+            deploy.main()

@@ -32,7 +32,6 @@ class TestPostToThreads:
             image_alt="",
             topic_tag="",
             reply_to_id="",
-            wait_until=None,
         ):
             pid = f"id{len(published)}"
             published.append({"text": text, "image_url": image_url, "reply_to_id": reply_to_id, "id": pid})
@@ -130,7 +129,6 @@ class TestPostToThreads:
             image_alt="",
             topic_tag="",
             reply_to_id="",
-            wait_until=None,
         ):
             if reply_to_id:
                 calls["n"] += 1
@@ -146,12 +144,9 @@ class TestPostToThreads:
 
     @pytest.mark.asyncio
     async def test_one_failing_reply_does_not_abandon_the_rest(self, monkeypatch):
-        # A single reply that exhausts the shared indexing budget must not drop the remaining
-        # replies — otherwise the thread posts a half-finished comment chain ("댓글이 달리다 말았다").
-        # A code-24 reply now rides the shared indexing deadline, so mock the clock and set a small
-        # budget: the failing reply drains it, then the rest still post (they see the budget spent).
+        # A single reply that exhausts its retries must not drop the remaining replies — otherwise the
+        # thread posts a half-finished comment chain ("댓글이 달리다 말았다").
         monkeypatch.setattr(threads_handler, "THREADS_REPLY_RETRY_BACKOFF_SEC", 10)
-        monkeypatch.setattr(threads_handler, "THREADS_INDEXING_BUDGET_SEC", 30)
         clock = {"t": 0.0}
         monkeypatch.setattr(threads_handler.time, "monotonic", lambda: clock["t"])
 
@@ -174,7 +169,6 @@ class TestPostToThreads:
             image_alt="",
             topic_tag="",
             reply_to_id="",
-            wait_until=None,
         ):
             if reply_to_id:
                 seen.append(text)
@@ -187,18 +181,15 @@ class TestPostToThreads:
                 with patch.object(threads_handler.asyncio, "sleep", side_effect=fake_sleep):
                     ok = await post_to_threads(root_text="R", replies=["first", "second", "third"])
         assert ok.published is True
-        # first and third land; second is attempted (and retried to the budget) but never blocks the others
+        # first and third land; second is attempted (and retried to the cap) but never blocks the others
         assert "first" in seen and "third" in seen
 
     @pytest.mark.asyncio
-    async def test_media_not_found_retries_past_fixed_cap_until_budget(self, monkeypatch):
-        # Regression (2026-07-25): the up-front GET poll reported the image root addressable, but
-        # it wasn't yet a valid REPLY target, so the first replies 400'd code-24 and each burned only
-        # its 3 short attempts — dropping the Opus-5 headline + one more. A code-24 reply must ride
-        # the SHARED indexing deadline (many attempts), not the fixed 3-attempt cap.
+    async def test_media_not_found_is_retried_under_the_attempt_cap(self, monkeypatch):
+        # Code 24 (the container not visible yet) is transient: retried, under the same cap as the other
+        # transient errors since each container is waited on until FINISHED.
         monkeypatch.setattr(threads_handler, "THREADS_REPLY_RETRY_ATTEMPTS", 3)
         monkeypatch.setattr(threads_handler, "THREADS_REPLY_RETRY_BACKOFF_SEC", 10)
-        monkeypatch.setattr(threads_handler, "THREADS_INDEXING_BUDGET_SEC", 200)
         clock = {"t": 0.0}
         monkeypatch.setattr(threads_handler.time, "monotonic", lambda: clock["t"])
 
@@ -221,11 +212,10 @@ class TestPostToThreads:
             image_alt="",
             topic_tag="",
             reply_to_id="",
-            wait_until=None,
         ):
             if reply_to_id:
                 calls["n"] += 1
-                if calls["n"] <= 6:  # indexing lags well past the fixed 3-attempt cap
+                if calls["n"] <= 2:
                     raise not_found
             return "id"
 
@@ -234,15 +224,13 @@ class TestPostToThreads:
                 with patch.object(threads_handler.asyncio, "sleep", side_effect=fake_sleep):
                     ok = await post_to_threads(root_text="R", replies=["headline reply"])
         assert ok.published is True
-        assert calls["n"] == 7  # retried 6 code-24 failures (past the 3-cap) then landed
+        assert calls["n"] == 3  # two code-24 failures, then it landed on the last attempt
 
     @pytest.mark.asyncio
     async def test_transient_400_still_capped_at_fixed_attempts(self, monkeypatch):
-        # A non-code-24 transient 400 (container processing) is NOT indexing lag, so it must stay
-        # capped at the fixed attempt count — not ride the long indexing deadline.
+        # A transient 400 (container processing) that never recovers stops at the attempt cap.
         monkeypatch.setattr(threads_handler, "THREADS_REPLY_RETRY_ATTEMPTS", 3)
         monkeypatch.setattr(threads_handler, "THREADS_REPLY_RETRY_BACKOFF_SEC", 10)
-        monkeypatch.setattr(threads_handler, "THREADS_INDEXING_BUDGET_SEC", 200)
         clock = {"t": 0.0}
         monkeypatch.setattr(threads_handler.time, "monotonic", lambda: clock["t"])
 
@@ -265,7 +253,6 @@ class TestPostToThreads:
             image_alt="",
             topic_tag="",
             reply_to_id="",
-            wait_until=None,
         ):
             if reply_to_id:
                 calls["n"] += 1
@@ -277,7 +264,7 @@ class TestPostToThreads:
                 with patch.object(threads_handler.asyncio, "sleep", side_effect=fake_sleep):
                     ok = await post_to_threads(root_text="R", replies=["only reply"])
         assert ok.published is False
-        assert calls["n"] == 3  # capped at the fixed attempt count, not the indexing budget
+        assert calls["n"] == 3  # capped at the fixed attempt count
 
     @pytest.mark.asyncio
     async def test_reply_retries_on_transient_400(self, monkeypatch):
@@ -300,7 +287,6 @@ class TestPostToThreads:
             image_alt="",
             topic_tag="",
             reply_to_id="",
-            wait_until=None,
         ):
             if reply_to_id:
                 calls["n"] += 1
@@ -356,7 +342,6 @@ class TestPostToThreads:
             image_alt="",
             topic_tag="",
             reply_to_id="",
-            wait_until=None,
         ):
             if reply_to_id:
                 calls["n"] += 1
@@ -389,7 +374,6 @@ class TestPostToThreads:
             image_alt="",
             topic_tag="",
             reply_to_id="",
-            wait_until=None,
         ):
             if text == "second":
                 raise auth_err
@@ -492,27 +476,6 @@ class TestPublishPost:
         publish.assert_awaited_once()
         assert "access_token" not in client.get.await_args.kwargs["params"]
         assert client.get.await_args.kwargs["headers"] == {"Authorization": "Bearer tok"}
-
-    @pytest.mark.asyncio
-    async def test_past_its_wait_deadline_a_container_is_published_without_waiting(self):
-        # Five replies each waiting 30 s on a root that never indexed ran the visual Lambda past its timeout.
-        client = _status_client((200, {"status": "IN_PROGRESS"}))
-        with patch.object(threads_handler, "_create_container", new=AsyncMock(return_value="c1")):
-            with patch.object(threads_handler, "_publish_container", new=AsyncMock(return_value="p1")) as publish:
-                with patch.object(threads_handler.asyncio, "sleep", new=AsyncMock()) as sleep:
-                    await threads_handler._publish_post(client, "u", "tok", text="t", wait_until=time.monotonic() - 1)
-        sleep.assert_not_awaited()
-        publish.assert_awaited_once()
-
-    @pytest.mark.asyncio
-    async def test_a_digest_reply_waits_no_longer_than_the_indexing_deadline(self):
-        publish = AsyncMock(return_value="rid")
-        with patch.object(threads_handler, "_publish_post", new=publish):
-            await threads_handler._publish_reply_with_retry(
-                MagicMock(), "u", "t", "story", "root", indexing_deadline=123.0
-            )
-            await threads_handler._publish_reply_with_retry(MagicMock(), "u", "t", "comment reply", "post")
-        assert [c.kwargs["wait_until"] for c in publish.await_args_list] == [123.0, None]
 
     @pytest.mark.asyncio
     async def test_a_container_that_never_finishes_is_published_at_the_wait_cap(self):
@@ -885,40 +848,6 @@ class TestImageHosting:
         assert pub.await_args_list[0].kwargs["image_url"] == ""
 
 
-class TestIndexingBudget:
-    """The indexing wait may be bounded by the CALLER's remaining time, but never shortened while
-    the full budget still fits — too little indexing patience is what dropped stories before."""
-
-    def test_no_deadline_keeps_the_full_budget(self):
-        assert threads_handler._indexing_budget_sec(None) == float(threads_handler.THREADS_INDEXING_BUDGET_SEC)
-
-    def test_generous_deadline_keeps_the_full_budget(self):
-        deadline = time.monotonic() + threads_handler.THREADS_INDEXING_BUDGET_SEC * 3
-        assert threads_handler._indexing_budget_sec(deadline) == float(threads_handler.THREADS_INDEXING_BUDGET_SEC)
-
-    def test_tight_deadline_reserves_room_for_the_reply_chain(self):
-        deadline = time.monotonic() + threads_handler.THREADS_PUBLISH_RESERVE_SEC + 40
-        budget = threads_handler._indexing_budget_sec(deadline)
-        assert 30 < budget <= 40
-
-    def test_expired_deadline_waits_not_at_all(self):
-        assert threads_handler._indexing_budget_sec(time.monotonic() - 5) == 0.0
-
-
-async def test_past_the_indexing_deadline_a_code_24_reply_is_not_retried(monkeypatch):
-    # The root never indexed: each further retry only pushed the chain past the Lambda's time.
-    monkeypatch.setattr(threads_handler, "THREADS_REPLY_RETRY_BACKOFF_SEC", 0)
-    req = httpx.Request("POST", "https://graph.threads.net/v1.0/u/threads")
-    resp = httpx.Response(400, request=req, json={"error": {"code": 24, "error_subcode": 4279009}})
-    publish = AsyncMock(side_effect=httpx.HTTPStatusError("media not found", request=req, response=resp))
-    with patch.object(threads_handler, "_publish_post", new=publish):
-        with pytest.raises(httpx.HTTPStatusError):
-            await threads_handler._publish_reply_with_retry(
-                MagicMock(), "u", "t", "text", "root", indexing_deadline=time.monotonic() - 1
-            )
-    assert publish.await_count == 1
-
-
 class TestAReplyThatLandsDetachedIsNotCounted:
     """2026-10-27: a reply retried after code 24 published as a standalone post while Meta answered
     success, so the day logged "5/5 replies" and nothing alerted."""
@@ -1106,7 +1035,7 @@ class TestLandedDetached:
 
 @pytest.mark.asyncio
 async def test_a_publish_step_5xx_is_never_retried_even_when_it_names_code_24(monkeypatch):
-    # The reply may be live behind a 5xx; a retry inside the indexing budget would post the story twice.
+    # The reply may be live behind a 5xx; a retry would post the story twice.
     monkeypatch.setattr(threads_handler, "THREADS_REPLY_RETRY_BACKOFF_SEC", 0)
     publishes = 0
 
@@ -1121,9 +1050,7 @@ async def test_a_publish_step_5xx_is_never_retried_even_when_it_names_code_24(mo
 
     async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
         with pytest.raises(httpx.HTTPStatusError):
-            await threads_handler._publish_reply_with_retry(
-                client, "u", "tok", "story", "root", indexing_deadline=time.monotonic() + 300
-            )
+            await threads_handler._publish_reply_with_retry(client, "u", "tok", "story", "root")
     assert publishes == 1
 
 
@@ -1142,3 +1069,23 @@ def test_the_publish_reserve_covers_one_full_reply_ladder():
     t = threads_handler
     ladder = t.THREADS_REPLY_RETRY_ATTEMPTS * (t.THREADS_MEDIA_PROCESS_WAIT_SEC + t.THREADS_REPLY_RETRY_BACKOFF_SEC)
     assert t.THREADS_PUBLISH_RESERVE_SEC >= ladder
+
+
+async def test_a_reply_retry_that_cannot_finish_before_the_deadline_is_not_started(monkeypatch):
+    """Without the indexing window, the caller's deadline is what keeps five reply ladders inside the Lambda."""
+    monkeypatch.setattr(threads_handler, "THREADS_REPLY_RETRY_BACKOFF_SEC", 0)
+    req = httpx.Request("POST", "https://graph.threads.net/v1.0/u/threads")
+    resp = httpx.Response(400, request=req, json={"error": {"code": 24, "error_subcode": 4279009}})
+    publish = AsyncMock(side_effect=httpx.HTTPStatusError("media not found", request=req, response=resp))
+    with patch.object(threads_handler, "_publish_post", new=publish):
+        with pytest.raises(httpx.HTTPStatusError):
+            await threads_handler._publish_reply_with_retry(
+                MagicMock(), "u", "t", "text", "root", deadline=time.monotonic() + 5
+            )
+        assert publish.await_count == 1
+        publish.reset_mock()
+        with pytest.raises(httpx.HTTPStatusError):
+            await threads_handler._publish_reply_with_retry(
+                MagicMock(), "u", "t", "text", "root", deadline=time.monotonic() + 3600
+            )
+        assert publish.await_count == threads_handler.THREADS_REPLY_RETRY_ATTEMPTS

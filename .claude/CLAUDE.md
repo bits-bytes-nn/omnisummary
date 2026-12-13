@@ -15,7 +15,8 @@ Proactive AI/ML daily digest: collects from 6 sources (RSS, Reddit, YouTube, X/T
   → TrendTracker (structured trends.json from the written stories; skipped on --dry-run)
   → AgentCore Memory (digest snapshot) → Daily Visual Lambda (async)
        → Korean comic, form picked per story (gpt-image-2.5-sunburst) + Threads root/reply chain
-[EventBridge hourly] → [Comment-reply Lambda] → answers readers' new comments (Sonnet 5.5, or declines)
+[EventBridge hourly] → [Comment-reply Lambda] → answers readers' new comments (Sonnet 5.5, or declines);
+  OFF in both configs since 2026-12-01 (pipeline.enable_comment_replies), so it exits at once
 
 [OpenClaw skill / terminal] → research_cli.py (local)
   → Deep Research Strands Agent, Claude Opus 5.5 (web_search, community_search, search_papers,
@@ -93,9 +94,9 @@ Investing posting is ON in the local `config/invest.yaml` since 2026-11-01 (the 
 ## Project Structure
 Ports and adapters (hexagonal). Dependencies point inward only, checked in CI by `uv run lint-imports`
 (`[tool.importlinter]` in pyproject): entrypoints → adapters → application → domain → shared.
-- `entrypoints/` - `bootstrap.py` (the composition root: builds every adapter and hands it to the use cases) + the four Lambda handlers (digest, daily visual, Threads token refresh, comment replies)
+- `entrypoints/` - `bootstrap.py` (the composition root: builds every adapter and hands it to the use cases) + the four Lambda handlers (digest, daily visual, Threads token refresh, comment replies), `invocation.py` (payload and deadline helpers), `image_check.py` (the built image's import and config check, run by CI and release.sh)
 - `adapters/` - the port implementations: `bedrock.py` (LLM factory + model registry), `aws.py` (sessions, SSM secrets), `state_store.py`, `memory.py` (AgentCore digest snapshots), `alerts.py` (SNS), `metrics.py` (EMF), `threads.py` (Threads API + `ThreadsGateway`), `openai_images.py`, `research_backends.py` (Tavily + OpenAlex + `WebResearchSources`), `og_image.py`, `collectors/` (RSS, Reddit, RSSHub, YouTube, WebSearch, NaverResearch + the S3 park loader), `research_agent.py` + `research_tools.py` (Strands; the tools only carry the spec the model reads)
-- `application/` - `ports.py` + the use cases: `digest_pipeline.py` (collect/rank/write, `persist_digest`, `publish_inline`), ranker, digest_generator, trend_tracker, daily_visual + visual_generator, digest_publisher, comment_replies, `research.py` (citation guard, fact check, delivery), `history.py` (dedup ledger, rolling logs, Threads ledger, comment-reply ledger), `prompts/`
+- `application/` - `ports.py` + the use cases: `digest_pipeline.py` (collect/rank/write, `persist_digest`, `publish_inline`), ranker, digest_generator, trend_tracker, daily_visual + visual_generator, digest_publisher, comment_replies, `research.py` (citation guard, fact check, delivery), `history.py` (dedup ledger, rolling logs, Threads ledger, comment-reply ledger), `evidence.py` (evidence searches), `prompts/` (the prompt classes, and `rules.py`: the Korean rules and comic text no edition sets)
 - `domain/` - models, aggregator (URL normalization + dedup), formatting, renderers (Threads posts), digest_snapshot (`DigestSnapshot` value object)
 - `shared/` - the kernel: config, constants, logger, naming (names CDK and code share), utils (retry, LLM-JSON parsing)
 - `research_cli.py`, `recall_cli.py`, `main.py` - local CLIs; they get their adapters from `entrypoints/bootstrap.py`
@@ -158,12 +159,9 @@ Ports and adapters (hexagonal). Dependencies point inward only, checked in CI by
   frame clause 10-12 on images). One owner exception: `pipeline.evidence_remarks` is on for the investing
   edition too, where it lost 4-8 (docs/decisions.md 2026-11-21).
 - **Do NOT regex-check the editor's Korean.** A `shared/prose_lint.py` existed for one release and was
-  deleted whole. Measured over the stored corpus (14 digests, 44 prose fields) it found ONE true
-  positive while an em-dash pattern fired on 3 of 4 digests over idiomatic Korean, a figure check read
-  52.2 and 52.9 as the same number, and a lead check flagged exactly the shape `DigestPrompt` mandates.
-  The remedy was a byte-identical re-ask, so even a CORRECT firing only re-rolled the dice. Prose rules
-  belong in `KOREAN_STYLE_RULES`, which the prompt reads (it now carries one line against the "A가 아니라
-  B" contrast formula: 41/155 shipped implications used it). `_verify_grounding` is NOT a precedent: it
+  deleted whole: over the stored corpus it found ONE true positive among its firings, and its remedy, a
+  byte-identical re-ask, only re-rolled the dice (docs/decisions.md, 2026-10). Prose rules belong in
+  `KOREAN_STYLE_RULES` (`application/prompts/rules.py`), which the prompt reads. `_verify_grounding` is NOT a precedent: it
   checks containment in the source text, not grammar. Nor is `unsafe_reply_reason` in `application/comment_replies.py`:
   it is a security gate that keeps links, domains, other handles and hashtags out of auto-posted comment replies.
 - **Quality-first selection**: source slots and `max_per_origin` shape the candidate POOL; the editor
@@ -191,5 +189,5 @@ Ports and adapters (hexagonal). Dependencies point inward only, checked in CI by
   per item it marked real figures from further down as invented and flipped three verdicts (2026-11-06:
   the prompt bundle 3-8 → 14-8). Judge both orders (swap the labels) before trusting a one-run result.
 - X dies silently when the local `rsshub` container is stopped (`--restart unless-stopped` does not
-  restart an explicitly stopped container; X was dark 54 days in 2026-08/10). `sync_all_to_s3.sh` now
+  restart an explicitly stopped container; X was dark 54 days in 2026-08/10). `sync_all_to_s3.sh`
   starts it; a STALE rsshub alert means check the container and the X cookies.

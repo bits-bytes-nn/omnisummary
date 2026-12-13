@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import asyncio
 
-from adapters.research_backends import extract_pages
+from adapters.research_backends import access_controlled, extract_pages
 from domain.models import CollectedItem
 from shared import SourceType, logger
 from shared.config import RSSCollectorConfig
@@ -15,11 +15,13 @@ from .base import (
     parse_feed_entries,
 )
 
-# A summary-only entry shorter than this is a teaser, not the post. Measured on the live feeds: the
+# Feed text shorter than this is a teaser, not the post. Measured on the live feeds: the
 # thin primary-source summaries ran to a median of 19 (research.google) and 149 (openai.com) chars,
 # while Simon Willison's feed ships whole posts as the summary (median 1712), which the page text
-# would only replace with navigation and footer.
+# would only replace with navigation and footer; GeekNews cuts its <content> at about 320.
 THIN_SUMMARY_MAX_CHARS = 500
+# Metadata flag on an entry whose feed carried no <content>, only a summary.
+SUMMARY_ONLY_FLAG = "summary_only"
 
 
 class RSSCollector(BaseCollector):
@@ -53,20 +55,29 @@ class RSSCollector(BaseCollector):
             empty=result.empty,
             what="feeds",
         )
-        return await self._fill_summary_only(result.items)
+        return await self._fill_thin(result.items)
 
     @staticmethod
-    async def _fill_summary_only(items: list[CollectedItem]) -> list[CollectedItem]:
-        """Add the page text to entries whose feed ships only a summary. Several primary-source
-        feeds (DeepMind, Google Research, Hugging Face) carry an empty or one-line description, and
-        the ranker then scored a title alone: an empty "Gemini 4 Argon" post scored 0.84 and shipped
-        as a one-sentence story. The feed text alone stays when the page reads shorter or not at all."""
-        thin = [it for it in items if it.metadata.get("summary_only") and len(it.text) < THIN_SUMMARY_MAX_CHARS]
+    async def _fill_thin(items: list[CollectedItem]) -> list[CollectedItem]:
+        """Add the page text to entries whose feed text is thin. Several primary-source feeds (DeepMind,
+        Google Research, Hugging Face) carry an empty or one-line description, and the ranker then scored a
+        title alone: an empty "Gemini 4 Argon" post scored 0.84 and shipped as a one-sentence story. A feed's
+        <content> can be cut short too (GeekNews: about 320 characters), so the length decides, not which
+        feed field the text came from. The feed text alone stays when the page reads shorter or not at all.
+
+        A cut-short <content> is also how a newsletter feed carries a paid post's preview, so those pages go
+        through the ranker's paid check (`access_controlled(refusals=False)`, the same source of truth) first
+        and a page that declares itself paid is not extracted. Summary-only entries are not checked: hundreds
+        a run on a few Korean press hosts, enough to trip a publisher's WAF (docs/design.md, 수집 원칙)."""
+        thin = [it for it in items if len(it.text) < THIN_SUMMARY_MAX_CHARS]
         if not thin:
             return items
-        pages = await extract_pages(list(dict.fromkeys(it.url for it in thin)))
+        cut_short = [it.url for it in thin if not it.metadata.get(SUMMARY_ONLY_FLAG)]
+        paid = await access_controlled(cut_short, refusals=False) if cut_short else set()
+        to_fill = [it for it in thin if it.url not in paid]
+        pages = await extract_pages(list(dict.fromkeys(it.url for it in to_fill))) if to_fill else {}
         filled = added = 0
-        for item in thin:
+        for item in to_fill:
             page = pages.get(item.url, "")
             if len(page) > len(item.text):
                 added += len(page)
@@ -76,10 +87,13 @@ class RSSCollector(BaseCollector):
                 item.text = f"{item.text.strip()}\n\n{page}" if item.text.strip() else page
                 filled += 1
         logger.info(
-            "RSS: replaced the feed summary with the page text for %d of %d summary-only items (+%d chars)",
+            "RSS: added the page text to %d of %d thin feed items (+%d chars; %d with a cut-short <content>, "
+            "%d of them declared paid and left as is)",
             filled,
             len(thin),
             added,
+            len(cut_short),
+            len(paid),
         )
         return items
 
@@ -105,8 +119,8 @@ class RSSCollector(BaseCollector):
                 description=f"RSS feed '{feed_url}'",
                 metadata={"feed_url": feed_url, "feed_title": feed.feed.get("title", "")},
             )
-            summary_only = {entry.get("link", "") for entry in feed.entries if not feed_entry_content(entry)}
+            no_content = {entry.get("link", "") for entry in feed.entries if not feed_entry_content(entry)}
             for item in items:
-                if item.url in summary_only:
-                    item.metadata = {**item.metadata, "summary_only": True}
+                if item.url in no_content:
+                    item.metadata = {**item.metadata, SUMMARY_ONLY_FLAG: True}
             return items

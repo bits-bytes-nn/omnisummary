@@ -8,10 +8,10 @@ from datetime import datetime, timedelta
 
 from application.history import CommentReplyLedger
 from application.ports import LanguageModels, PublishError, StateStore, ThreadsPublisher
-from application.prompts import CommentReplyPrompt
+from application.prompts import KOREAN_PROSE_RULES, CommentReplyPrompt
 from domain.formatting import URL_RE
 from domain.models import CommentReply, ThreadsComment
-from shared import KOREAN_PROSE_RULES, Config, logger
+from shared import Config, logger
 
 
 @dataclass

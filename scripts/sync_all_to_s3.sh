@@ -10,10 +10,8 @@
 #   - For X/RSSHub: the local RSSHub Docker container named `rsshub` (started here if stopped).
 #   - AWS creds: AWS_PROFILE (config.yaml uses `research`) or S3_SYNC_ACCESS_KEY_ID/SECRET in .env.
 #
-# Cron example (18:30 KST daily, ~30 min before the 19:00 KST = 10:00 UTC digest) — `crontab -e`:
-#   30 18 * * * /Users/youngmki/Projects/omnisummary/scripts/sync_all_to_s3.sh >> /tmp/omnisummary-sync.log 2>&1
-# An edition syncs its own park files (config/<edition>.yaml) before its own run, e.g. investing at 07:30 KST:
-#   0 7 * * * OMNISUMMARY_EDITION=invest /Users/youngmki/Projects/omnisummary/scripts/sync_all_to_s3.sh >> /tmp/omnisummary-sync.log 2>&1
+# Run from cron about 30 minutes before each edition's digest, with OMNISUMMARY_EDITION=<edition> for an edition
+# other than AI/ML (it syncs its own park files); the crontab lines are in the README (logs to logs/sync.log).
 set -uo pipefail
 
 REPO_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"

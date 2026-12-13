@@ -21,6 +21,7 @@ from botocore.exceptions import BotoCoreError, ClientError
 from bs4 import BeautifulSoup
 from pydantic import BaseModel, Field, ValidationError
 
+from adapters.aws import S3_MISSING_OBJECT_CODES
 from domain.formatting import unescape_html
 from domain.models import CollectedItem, SourceStatus, generate_item_id
 from shared import SourceType, is_running_in_aws, logger, retry_async
@@ -136,8 +137,8 @@ def feed_parse_failure(description: str, bozo_exception: object) -> Exception:
 
 
 # ClientError codes that mean "the park file simply isn't there" — an expected state (first run,
-# local dev, a source that isn't synced) that must stay a quiet fall-through to live collection.
-_ABSENT_ERROR_CODES = frozenset({"NoSuchKey", "NoSuchBucket", "404"})
+# local dev, a source that isn't synced, no bucket yet) that must stay a quiet fall-through to live collection.
+_ABSENT_ERROR_CODES = S3_MISSING_OBJECT_CODES | {"NoSuchBucket"}
 
 # Keys of the park-file `meta` block a sync script writes and the collector reads back. Named here
 # (the way park_file_key pins the layout) so writer and reader cannot drift. The names are historic
@@ -168,8 +169,8 @@ class ParkedItems(BaseModel):
     detail: str = ""
     # Whatever the writing sync recorded about HOW the collection went (e.g. how many of its feeds
     # failed). A fresh, on-time park file says nothing about a sync that collected from 2 of 40
-    # accounts, so without this a half-dead source reads as perfectly healthy. Always optional:
-    # legacy files (bare list, or an envelope with no `meta`) load as an empty dict.
+    # accounts, so without this a half-dead source reads as perfectly healthy. Always optional: an
+    # envelope with no `meta` loads as an empty dict.
     meta: dict[str, Any] = Field(default_factory=dict)
 
     @property
@@ -482,7 +483,7 @@ def load_items_from_s3(filename: str, max_age_hours: int, *, timeout: int) -> Pa
     any other unexpected S3 or botocore error) both fall back to
     live collection; the difference is only how loudly they are reported, and neither ever raises.
 
-    Accepts both the newer envelope ({"generated_at", "items"}) and the legacy bare list; when a
+    Reads the sync envelope ({"generated_at", "items", "meta"}); anything else is ERROR. When a
     stamp is present and older than max_age_hours the items are still returned (stale beats empty)
     but the outcome is STALE. `timeout` bounds the S3 connect and read, in seconds.
 
@@ -540,29 +541,29 @@ def load_items_from_s3(filename: str, max_age_hours: int, *, timeout: int) -> Pa
         detail = f"could not reach S3 for park file 's3://{bucket}/{s3_key}': {e}"
         logger.warning("%s — falling back to live collection", detail)
         return ParkedItems(outcome=ParkOutcome.ERROR, detail=detail)
-    except (json.JSONDecodeError, UnicodeDecodeError, ValidationError) as e:
+    except (ValueError, ValidationError) as e:
+        # ValueError covers a malformed document (JSONDecodeError, UnicodeDecodeError) and a non-envelope.
         detail = f"park file 's3://{bucket}/{s3_key}' is unreadable: {e}"
         logger.warning("%s — falling back to live collection", detail)
         return ParkedItems(outcome=ParkOutcome.ERROR, detail=detail)
 
 
 def _unwrap_items_envelope(data: object) -> tuple[list, datetime | None, dict[str, Any]]:
-    """Return (items, generated_at, meta) from either the envelope dict or a legacy bare list.
-
-    Every part after `items` is optional: a legacy bare list, an envelope without `generated_at`,
-    and an envelope without `meta` all load — only what is present is reported."""
-    if isinstance(data, dict):
-        items = data.get("items", [])
-        stamp = data.get("generated_at")
-        generated_at: datetime | None = None
-        if isinstance(stamp, str):
-            try:
-                generated_at = datetime.fromisoformat(stamp)
-            except ValueError:
-                generated_at = None
-        meta = data.get("meta")
-        return items if isinstance(items, list) else [], generated_at, meta if isinstance(meta, dict) else {}
-    return data if isinstance(data, list) else [], None, {}
+    """Return (items, generated_at, meta) from the sync envelope (dump_items_envelope). Every sync writes
+    one, so anything else is unreadable. `generated_at` and `meta` are optional: only what is present is
+    reported."""
+    if not isinstance(data, dict):
+        raise ValueError(f"not a sync envelope (a {type(data).__name__})")
+    items = data.get("items", [])
+    stamp = data.get("generated_at")
+    generated_at: datetime | None = None
+    if isinstance(stamp, str):
+        try:
+            generated_at = datetime.fromisoformat(stamp)
+        except ValueError:
+            generated_at = None
+    meta = data.get("meta")
+    return items if isinstance(items, list) else [], generated_at, meta if isinstance(meta, dict) else {}
 
 
 def _age_hours(generated_at: datetime | None) -> float | None:

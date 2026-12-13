@@ -179,6 +179,45 @@ class TestCollect:
         assert {i.url for i in await c.collect()} == {"https://b.example/2"}
 
     @pytest.mark.asyncio
+    async def test_platform_pages_are_not_access_checked(self, monkeypatch):
+        """X, Reddit and YouTube pages are the platform's: a 403 from the Lambda's IP dropped Reddit threads."""
+        monkeypatch.setattr("adapters.collectors.web_search.resolve_secret", lambda *a, **k: "key")
+        check = AsyncMock(return_value=set())
+        monkeypatch.setattr("adapters.collectors.web_search.access_controlled", check)
+        c = _search_collector()
+        client = MagicMock()
+        client.search = AsyncMock(
+            return_value={
+                "results": [
+                    _result(0.9, url="https://www.reddit.com/r/x/comments/1", title="R"),
+                    _result(0.9, url="https://m.youtube.com/watch?v=abc", title="Y"),
+                    _result(0.9, url="https://b.example/2", title="B"),
+                ]
+            }
+        )
+        c._client_instance = client
+        items = await c.collect()
+        assert {i.title for i in items} == {"R", "Y", "B"}
+        checked = {url for call in check.await_args_list for url in call.args[0]}
+        assert checked == {"https://b.example/2"}
+
+    @pytest.mark.asyncio
+    async def test_the_query_line_says_why_results_were_dropped(self, monkeypatch, caplog):
+        monkeypatch.setattr("adapters.collectors.web_search.resolve_secret", lambda *a, **k: "key")
+        c = _search_collector()
+        undated = _result(0.9, url="https://c.example/3", title="C")
+        undated.pop("published_date", None)
+        old = _result(0.9, url="https://d.example/4", title="D")
+        old["published_date"] = "2020-01-01"
+        client = MagicMock()
+        client.search = AsyncMock(return_value={"results": [undated, old, _result(0.9, url="https://b.example/2")]})
+        c._client_instance = client
+        with caplog.at_level("INFO", logger="omnisummary"):
+            await c._search_trend("q", [], "t")
+        line = next(r.getMessage() for r in caplog.records if "query returned" in r.getMessage())
+        assert "3 result(s), 1 kept (dropped: no date 1, outside the window 1)" in line
+
+    @pytest.mark.asyncio
     async def test_excluded_domains_reach_every_search_broad_and_refined(self, monkeypatch):
         monkeypatch.setattr("adapters.collectors.web_search.resolve_secret", lambda *a, **k: "key")
         c = _search_collector(exclude_domains=["finance.biggo.com"])

@@ -5,6 +5,7 @@ from typing import TYPE_CHECKING, Any
 
 from botocore.exceptions import BotoCoreError, ClientError
 
+from adapters.aws import S3_MISSING_OBJECT_CODES
 from application.ports import StateReadError, StateStore
 from shared.logger import logger
 
@@ -35,11 +36,6 @@ class LocalStateStore(StateStore):
         logger.debug("Wrote state to '%s' (%d chars)", path, len(content))
 
 
-# S3 answers "no such object" as NoSuchKey on GET but as a bare 404 on HEAD (head_object has no
-# response body to carry the code), so both spellings mean the same thing: genuinely absent.
-_MISSING_KEY_CODES = frozenset({"NoSuchKey", "404", "NotFound"})
-
-
 class S3StateStore(StateStore):
     def __init__(self, boto_session: Any, bucket_name: str, prefix: str = "") -> None:
         self.s3 = boto_session.client("s3")
@@ -58,7 +54,7 @@ class S3StateStore(StateStore):
             return content
         except ClientError as e:
             code = e.response["Error"].get("Code", "")
-            if code in _MISSING_KEY_CODES:
+            if code in S3_MISSING_OBJECT_CODES:
                 return None
             # NOT None: "the object isn't there" and "S3 wouldn't tell me" are different answers,
             # and returning None for the second one let the next write persist an empty ledger.

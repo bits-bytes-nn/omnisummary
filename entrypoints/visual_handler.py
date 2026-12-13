@@ -70,7 +70,12 @@ def _requested_date(event: dict[str, Any], tz: ZoneInfo) -> tuple[date, bool]:
 
 
 def _maybe_alert_threads_outcome(
-    outcome: ThreadsDelivery | None, digest_date: date, *, marker_kept: bool = False, visual_failure: str = ""
+    outcome: ThreadsDelivery | None,
+    digest_date: date,
+    *,
+    marker_kept: bool = False,
+    visual_failure: str = "",
+    profile: str = "",
 ) -> None:
     """SNS notice when the Threads post did not fully land: a partial reply chain (the reader sees
     a digest whose stories stop mid-way), a total delivery failure, or a day that published without
@@ -82,7 +87,7 @@ def _maybe_alert_threads_outcome(
         fields = {
             "Digest date": digest_date.isoformat(),
             "Delivered": outcome.summary(),
-            "Detail": _shortfall_detail(outcome, digest_date, marker_kept=marker_kept),
+            "Detail": _shortfall_detail(outcome, digest_date, marker_kept=marker_kept, profile=profile),
         }
         if outcome.root_id:
             fields["Root post"] = outcome.root_id
@@ -109,19 +114,24 @@ def _maybe_alert_threads_outcome(
         )
 
 
-def _replay_command(digest_date: date, *, force: bool) -> str:
+def _replay_command(digest_date: date, *, force: bool, profile: str = "") -> str:
     """The command that re-posts the date's STORED digest through this function (the same text and
-    stories; a new comic). main.py --force-republish instead re-collects and writes a different one."""
+    stories; a new comic). main.py --force-republish instead re-collects and writes a different one.
+    It names the operator's profile (aws.profile) so it pastes as is: a `<profile>` placeholder read as a
+    shell redirect."""
     payload = {"digest_date": digest_date.isoformat(), **({"force_republish": True} if force else {})}
     function = os.environ.get("AWS_LAMBDA_FUNCTION_NAME", "<visual function>")
     region = os.environ.get("AWS_REGION", "<region>")
+    profile_flag = f"--profile {profile} " if profile else ""
     return (
-        f"aws lambda invoke --profile <profile> --region {region} --function-name {function} --invocation-type Event "
+        f"aws lambda invoke {profile_flag}--region {region} --function-name {function} --invocation-type Event "
         f"--cli-binary-format raw-in-base64-out --payload '{json.dumps(payload)}' /dev/null"
     )
 
 
-def _shortfall_detail(outcome: ThreadsDelivery, digest_date: date, *, marker_kept: bool = False) -> str:
+def _shortfall_detail(
+    outcome: ThreadsDelivery, digest_date: date, *, marker_kept: bool = False, profile: str = ""
+) -> str:
     """What the operator should know about a post set that did not fully land, and what to run."""
     if outcome.posted:
         # The operator deletes the live root before re-posting, or the day appears twice on the account.
@@ -133,12 +143,12 @@ def _shortfall_detail(outcome: ThreadsDelivery, digest_date: date, *, marker_kep
         return (
             f"{missing}. In the Threads app delete the day's root post and its replies"
             f"{', and the standalone posts listed below' if outcome.detached else ''}, then re-post the stored digest "
-            f"with: {_replay_command(digest_date, force=True)}"
+            f"with: {_replay_command(digest_date, force=True, profile=profile)}"
         )
     if outcome.uncertain:
         return (
             "the root MAY be live (its publish step failed). Check the account: if NOTHING is live, re-post the "
-            f"stored digest with: {_replay_command(digest_date, force=True)}"
+            f"stored digest with: {_replay_command(digest_date, force=True, profile=profile)}"
         )
     if outcome.expected == 1:
         # The publisher's verdict on a stored digest with no stories: replaying it posts nothing again.
@@ -150,9 +160,9 @@ def _shortfall_detail(outcome: ThreadsDelivery, digest_date: date, *, marker_kep
         # The date stays marked (an earlier ambiguous attempt, or the release failed): a plain replay skips.
         return (
             "the digest was NOT published, but the date is still marked as posted. Check the account: if NOTHING "
-            f"is live, re-post the stored digest with: {_replay_command(digest_date, force=True)}"
+            f"is live, re-post the stored digest with: {_replay_command(digest_date, force=True, profile=profile)}"
         )
-    return f"the digest was NOT published to Threads. Re-post the stored digest with: {_replay_command(digest_date, force=False)}"
+    return f"the digest was NOT published to Threads. Re-post the stored digest with: {_replay_command(digest_date, force=False, profile=profile)}"
 
 
 async def _run(event: dict[str, Any] | None = None, *, deadline: float | None = None) -> None:
@@ -180,7 +190,13 @@ async def _run(event: dict[str, Any] | None = None, *, deadline: float | None = 
     outcome = maker.threads_outcome
     ledger = maker.threads_ledger
     marker_kept = bool(outcome is not None and outcome.posted == 0 and ledger and ledger.already_posted(digest_date))
-    _maybe_alert_threads_outcome(outcome, digest_date, marker_kept=marker_kept, visual_failure=maker.visual_failure)
+    _maybe_alert_threads_outcome(
+        outcome,
+        digest_date,
+        marker_kept=marker_kept,
+        visual_failure=maker.visual_failure,
+        profile=config.aws.profile,
+    )
     if maker.threads_unprotected:
         publish_alert(
             "Threads Delivery",

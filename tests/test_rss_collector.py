@@ -240,7 +240,7 @@ class TestTitles:
         assert items[0].title == '"금리 인하" 기대'
 
 
-class TestSummaryOnlyEntries:
+class TestThinEntries:
     @pytest.mark.asyncio
     async def test_a_summary_only_entry_gets_the_page_text(self):
         c = _collector(_config())
@@ -257,7 +257,7 @@ class TestSummaryOnlyEntries:
     @pytest.mark.asyncio
     async def test_an_entry_with_full_content_is_not_fetched(self):
         entry = _entry()
-        entry["content"] = [{"value": "full body in the feed"}]
+        entry["content"] = [{"value": "full body in the feed. " * 40}]
         c = _collector(_config())
         pages = AsyncMock(return_value={})
         with (
@@ -266,7 +266,54 @@ class TestSummaryOnlyEntries:
         ):
             items = await c.collect()
         pages.assert_not_awaited()
-        assert items[0].text == "full body in the feed"
+        assert items[0].text.startswith("full body in the feed.")
+
+    @pytest.mark.asyncio
+    async def test_a_feed_content_cut_short_gets_the_page_text(self):
+        """GeekNews ships <content> cut at about 320 characters: the length decides, not the feed field."""
+        entry = _entry()
+        entry["content"] = [{"value": "a truncated body"}]
+        c = _collector(_config())
+        pages = AsyncMock(return_value={"https://example.com/p/1": "the full article text, much longer"})
+        check = AsyncMock(return_value=set())
+        with (
+            patch("adapters.collectors.base.fetch_feed", return_value=_feed([entry])),
+            patch("adapters.collectors.rss.extract_pages", new=pages),
+            patch("adapters.collectors.rss.access_controlled", new=check),
+        ):
+            items = await c.collect()
+        check.assert_awaited_once_with(["https://example.com/p/1"], refusals=False)
+        pages.assert_awaited_once_with(["https://example.com/p/1"])
+        assert items[0].text == "a truncated body\n\nthe full article text, much longer"
+
+    @pytest.mark.asyncio
+    async def test_a_cut_short_preview_of_a_paid_post_is_not_extracted(self):
+        """A newsletter feed carries a paid post as a short preview: the ranker's paid check decides first."""
+        entry = _entry()
+        entry["content"] = [{"value": "a paid preview"}]
+        c = _collector(_config())
+        pages = AsyncMock(return_value={})
+        with (
+            patch("adapters.collectors.base.fetch_feed", return_value=_feed([entry])),
+            patch("adapters.collectors.rss.extract_pages", new=pages),
+            patch("adapters.collectors.rss.access_controlled", new=AsyncMock(return_value={"https://example.com/p/1"})),
+        ):
+            items = await c.collect()
+        pages.assert_not_awaited()
+        assert items[0].text == "a paid preview"
+
+    @pytest.mark.asyncio
+    async def test_a_summary_only_entry_is_filled_without_a_page_check(self):
+        # Hundreds of summary-only Korean press entries a run: checking each page too would trip a WAF.
+        c = _collector(_config())
+        check = AsyncMock(return_value=set())
+        with (
+            patch("adapters.collectors.base.fetch_feed", return_value=_feed([_entry()])),
+            patch("adapters.collectors.rss.extract_pages", new=AsyncMock(return_value={})),
+            patch("adapters.collectors.rss.access_controlled", new=check),
+        ):
+            await c.collect()
+        check.assert_not_awaited()
 
     @pytest.mark.asyncio
     async def test_the_feed_text_stays_when_the_page_reads_shorter_or_fails(self):

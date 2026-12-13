@@ -7,7 +7,7 @@ from langchain_core.output_parsers import StrOutputParser
 
 from application.evidence import gather_evidence
 from application.ports import LanguageModels, ResearchSources
-from application.prompts import DigestPrompt, EvidenceImplicationPrompt, GroundingCheckPrompt
+from application.prompts import DIGEST_LANGUAGE_RULES, DigestPrompt, EvidenceImplicationPrompt, GroundingCheckPrompt
 from domain.aggregator import normalize_url
 from domain.formatting import (
     countdown_intro,
@@ -34,6 +34,16 @@ from shared import THREADS_MAX_POST_CHARS, logger, parse_json_from_llm_output, r
 from shared.config import PipelineConfig
 
 _EVIDENCE_TIMEOUT_SEC = 120
+
+
+def _provenance(item: CollectedItem) -> str:
+    """Who published and wrote the source: without it the grounding pass read a credit the post's own
+    source line carries (a reporter, the account behind a post) as unsupported and stripped it."""
+    tag, _ = source_tag_and_metrics(item)
+    author = (item.author or "").strip()
+    parts = [tag, author if author and author.lstrip("@").lower() not in tag.lower() else ""]
+    line = " · ".join(p for p in parts if p)
+    return f"\nSource: {line}" if line else ""
 
 
 def _evidence_block(text: str) -> str:
@@ -108,8 +118,9 @@ class DigestGenerator:
         prompt_vars = {
             "items_text": items_text,
             "trends_context": trends_context or "(No trend data available yet.)",
-            "language_rules": self.config.digest_language_rules,
+            "language_rules": DIGEST_LANGUAGE_RULES,
             "audience": self.config.digest_audience_description,
+            "body_guidance": self.config.digest_body_guidance,
             # The edition's rules ride with the voice: the investing digest must make no buy/sell call.
             "voice_guidance": "\n".join(
                 filter(None, (self.config.digest_voice_guidance, self.config.domain_rules.strip()))
@@ -388,7 +399,7 @@ class DigestGenerator:
                     "voice_guidance": "\n".join(
                         filter(None, (self.config.digest_voice_guidance, self.config.domain_rules.strip()))
                     ),
-                    "language_rules": self.config.digest_language_rules,
+                    "language_rules": DIGEST_LANGUAGE_RULES,
                     "stories": "\n\n".join(blocks),
                     # The label's own text is not quoted: given it, the model wrote it into 15 of 60 remarks.
                     "label_clause": (
@@ -457,7 +468,7 @@ class DigestGenerator:
         (item_text_max_tokens each) on the critical path."""
         try:
             sources = "\n\n".join(
-                f"[{i + 1}] {item.title}\n{self._truncate(item.text, self.config.item_text_max_tokens)}"
+                f"[{i + 1}] {item.title}{_provenance(item)}\n{self._truncate(item.text, self.config.item_text_max_tokens)}"
                 + _evidence_block((evidence or {}).get(normalize_url(item.url), ""))
                 for i, item in enumerate(sources_items)
             )

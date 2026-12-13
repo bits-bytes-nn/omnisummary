@@ -125,7 +125,7 @@ class TestRankEndToEnd:
 
     @pytest.mark.asyncio
     async def test_unparseable_llm_output_fails_the_run_instead_of_emptying_it(self):
-        # A response that never parses (even after the coverage re-ask) used to return [] with every
+        # A response that never parses used to return [] with every
         # health counter at zero, so the digest published off a shortened pool and every ranking
         # alert stayed silent. With a single batch that is a total outage, so it raises.
         items = _items([("a", SourceType.RSS)])
@@ -158,7 +158,9 @@ class TestRankEndToEnd:
         # Opus 5.5 rejects forced tool_choice, so function calling would leave the schema to "auto".
         factory = _mock_factory()
         ContentRanker(PipelineConfig(), factory)
-        factory.get_model.return_value.with_structured_output.assert_called_once_with(Rankings, method="json_schema")
+        factory.get_model.return_value.with_structured_output.assert_called_once_with(
+            Rankings, method="json_schema", include_raw=True
+        )
 
     @pytest.mark.asyncio
     async def test_pinned_item_force_included_below_min_score(self):
@@ -407,7 +409,7 @@ class TestSubThresholdItems:
 
 def _ranker_with_outputs(outputs: list[str], **overrides) -> tuple[ContentRanker, list[str]]:
     """A ranker whose stand-in LLM returns `outputs` one call at a time (the last one repeats),
-    plus the list of prompts it saw — so the coverage re-ask can be counted."""
+    plus the list of prompts it saw — so the calls can be counted."""
     config = PipelineConfig(**overrides)
     factory = _mock_factory()
     seen: list[str] = []
@@ -430,73 +432,42 @@ class TestRankingCoverage:
         assert len(seen) == 1  # a full-coverage day costs zero extra Bedrock calls
 
     @pytest.mark.asyncio
-    async def test_omitted_items_recovered_by_one_reask(self):
-        # The model silently dropped b and c; the re-ask scores b, and that is the ONLY retry —
-        # c staying unscored must not trigger a second one.
+    async def test_omitted_items_are_counted_lost_without_a_reask(self):
+        # Since the json_schema output the model has not omitted an item (0 in 60 runs): an omission is
+        # logged and counted, and costs no second call.
         items = _items([("a", SourceType.RSS), ("b", SourceType.RSS), ("c", SourceType.RSS)])
-        ranker, seen = _ranker_with_outputs(
-            [_rankings({"a": 0.9}), _rankings({"b": 0.8})],
-            top_n=5,
-            min_score=0.6,
-            source_slots={},
-            ranking_retry_backoff_sec=0,
-        )
-        result = await ranker.rank(items)
-        assert {r.item.item_id for r in result} == {"a", "b"}
-        assert len(seen) == 2  # one score pass + exactly one re-ask
-
-    @pytest.mark.asyncio
-    async def test_a_single_omission_in_a_large_batch_is_still_re_asked(self):
-        # Prod omitted 1 of 40 on five runs; a coverage-ratio gate (0.975 >= 0.9) lost each one.
-        ids = [f"i{n:02d}" for n in range(10)]
-        items = _items([(i, SourceType.RSS) for i in ids])
-        ranker, seen = _ranker_with_outputs(
-            [_rankings(dict.fromkeys(ids[:-1], 0.7)), _rankings({ids[-1]: 0.9})],
-            top_n=20,
-            min_score=0.6,
-            source_slots={},
-            max_per_origin=20,
-        )
-        result = await ranker.rank(items)
-        assert ids[-1] in {r.item.item_id for r in result}
-        assert len(seen) == 2
-        assert f"t-{ids[-1]}\\n" in seen[1] and f"t-{ids[0]}\\n" not in seen[1]
-
-    @pytest.mark.asyncio
-    async def test_failed_reask_keeps_the_partially_scored_batch(self):
-        items = _items([("a", SourceType.RSS), ("b", SourceType.RSS)])
-        config = PipelineConfig(top_n=5, min_score=0.6, source_slots={}, ranking_retry_backoff_sec=0)
-        factory = _mock_factory()
-        calls: list[int] = []
-
-        def _respond(prompt_value):
-            calls.append(1)
-            if len(calls) == 1:
-                return AIMessage(content=_rankings({"a": 0.9}))
-            raise RuntimeError("ThrottlingException")
-
-        factory.get_model.return_value = _numbered(RunnableLambda(_respond))
-        result = await ContentRanker(config, factory).rank(items)
-        # No raise, no lost items: the first pass's outcome survives untouched.
+        ranker, seen = _ranker_with_outputs([_rankings({"a": 0.9})], top_n=5, min_score=0.6, source_slots={})
+        with patch("application.ranker.logger.warning") as warn:
+            result = await ranker.rank(items)
         assert {r.item.item_id for r in result} == {"a"}
+        assert len(seen) == 1
+        assert ranker.health.items_lost == 2
+        assert any("omitted by the model" in str(call.args[0]) for call in warn.call_args_list)
 
     @pytest.mark.asyncio
     async def test_repeated_id_still_counts_as_a_shortfall(self):
-        # The model scored a twice and never scored b: 1/2 coverage, so the re-ask must still fire
-        # and b must be recovered. With duplicates counted, coverage read 1.0 and b was lost.
+        # The model scored a twice and never scored b: with duplicates counted, coverage read 1.0 and b's
+        # loss was invisible.
         items = _items([("a", SourceType.RSS), ("b", SourceType.RSS)])
         duplicated = json.dumps({"rankings": [{"item_id": "a", "score": 0.9}, {"item_id": "a", "score": 0.7}]})
-        ranker, seen = _ranker_with_outputs(
-            [duplicated, _rankings({"b": 0.8})],
-            top_n=5,
-            min_score=0.6,
-            source_slots={},
-            ranking_retry_backoff_sec=0,
-        )
+        ranker, seen = _ranker_with_outputs([duplicated], top_n=5, min_score=0.6, source_slots={})
         result = await ranker.rank(items)
-        assert sorted(r.item.item_id for r in result) == ["a", "b"]
-        assert len(seen) == 2
-        assert ranker.health.items_scored == 2
+        assert [r.item.item_id for r in result] == ["a"]
+        assert len(seen) == 1
+        assert ranker.health.items_scored == 1 and ranker.health.items_lost == 1
+
+    @pytest.mark.asyncio
+    async def test_an_unparseable_answer_logs_why_the_model_stopped(self):
+        """Three AI batches parsed to nothing in 30 days with no cause in the logs: the stop reason is it."""
+        items = _items([("a", SourceType.RSS)])
+        config = PipelineConfig(top_n=5, min_score=0.6, source_slots={}, ranking_retry_backoff_sec=0)
+        factory = _mock_factory()
+        refusal = AIMessage(content="", response_metadata={"stopReason": "refusal"})
+        factory.get_model.return_value = _numbered(RunnableLambda(lambda _p: refusal))
+        with patch("application.ranker.logger.warning") as warn:
+            with pytest.raises(RuntimeError):
+                await ContentRanker(config, factory).rank(items)
+        assert any("stop reason refusal" in (call.args[0] % call.args[1:]) for call in warn.call_args_list)
 
 
 class TestRankingPromptOrigin:
@@ -539,7 +510,7 @@ class TestRankingHealthVerdict:
 
     @pytest.mark.asyncio
     async def test_a_batch_that_parses_to_nothing_counts_as_lost(self):
-        # Both the first pass and the coverage re-ask returned unparseable JSON, so the batch used to
+        # The batch returned unparseable JSON, so it used to
         # return [] without raising: failures stayed empty, items_lost stayed 0 and every ranking
         # alert was silent while a whole batch vanished from the pool.
         items = _items([("a", SourceType.WEB), ("b", SourceType.WEB)])
@@ -578,7 +549,7 @@ class TestRankingHealthVerdict:
         factory.get_model.return_value = _numbered(RunnableLambda(lambda p: calls.append(p) or _respond(p)))
         ranker = ContentRanker(config, factory)
         result = await ranker.rank(items)
-        assert len(calls) <= 4  # the batch, its re-ask, two halves
+        assert len(calls) == 3  # the batch and its two halves
         # The half holding the bad item is lost, the other half survives; one split, never recursive.
         assert {r.item.item_id for r in result} == {"c", "d"}
         assert ranker.health.items_lost == 2 and ranker.health.degraded is True
