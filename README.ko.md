@@ -21,7 +21,6 @@ AWS · Amazon Bedrock(Claude, GPT) · Bedrock AgentCore Memory
 
 - **데일리 다이제스트(AWS, 정기 실행).** RSS와 Substack, Reddit, YouTube, X, 웹 검색에서 AI 소식을 모아 채점하고, 에디터 모델이 가장 좋은 기사 다섯 개를 고른다. 한국어 다이제스트를 쓰고 헤드라인을 한국어 만화로 그려 Threads 스레드 하나로 올린다. 첫 글에는 만화와 리드, 나머지 기사 제목이 들어가고 기사마다 답글이 하나씩 달린다.
 - **딥 리서치(로컬 CLI).** 주제를 주면 에이전트가 웹과 논문, 커뮤니티 논의를 읽고 다이제스트와 같은 말투로 출처를 단 한국어 리포트를 쓴다. 결과는 JSON 한 개로 출력하고, Threads 게시는 `--publish threads`를 줄 때만 한다.
-- **댓글 답글(선택).** 한 시간마다 최근 일주일 게시물의 독자 댓글에 답한다. 링크, 도메인, 핸들, 해시태그가 들어간 답글은 게시하지 않는다.
 
 ![다이제스트 동작 방식](docs/diagrams/concept-pipeline.png)
 
@@ -46,7 +45,6 @@ uv run python main.py --dry-run --sources web_search   # 다이제스트를 출�
 | X 게시물, YouTube 자막 | [로컬 동기화](#x와-youtube의-로컬-동기화)(둘 다 데이터센터 IP를 막는다) |
 | 데일리 만화 | `OPENAI_API_KEY` |
 | Threads 게시 | `THREADS_ACCESS_TOKEN`, `THREADS_USER_ID`, `pipeline.enable_threads_post: true` |
-| 댓글 답글 | Threads 자격 증명과 `pipeline.enable_comment_replies: true` |
 
 ## 사용법
 
@@ -93,7 +91,7 @@ uv run python recall_cli.py trends
 | 단계 | 기본값 |
 |------|--------|
 | 랭킹(`ranking`) | Sonnet 5.5(AI판 설정은 Opus 5.5) |
-| 나머지 파이프라인 단계, 댓글 답글, 리서치 사실 확인 | Sonnet 5.5(`models.default`) |
+| 나머지 파이프라인 단계, 리서치 사실 확인 | Sonnet 5.5(`models.default`) |
 | 딥 리서치(`research`), 평가 판정(`eval-judge`) | Opus 5.5 |
 | CountTokens(`token-count`) | Sonnet 4.6 |
 | 만화 이미지(`models.image`) | `gpt-image-2.5-sunburst` |
@@ -194,7 +192,6 @@ scripts/release.sh
 | Lambda: digest | 수집, 랭킹, 작성(매일, `aws.digest_cron_hour`는 UTC 기준) |
 | Lambda: visual | 만화를 그리고 Threads에 게시한다. 유일한 게시 경로 |
 | Lambda: 토큰 갱신 | 매주 Threads 토큰을 갱신한다 |
-| Lambda: 댓글 답글 | 매시간 |
 | AgentCore Memory | 날짜마다 다이제스트 스냅샷 하나 |
 | S3, SSM, SQS, SNS, CloudWatch, ECR | 상태, 비밀값, DLQ, 알림과 알람, 이미지 |
 

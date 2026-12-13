@@ -26,7 +26,7 @@
 | [랭킹과 후보 풀](#랭킹과-후보-풀) | 랭킹 기준, 랭킹 모델, 원문 보장, 풀 구성 |
 | [다이제스트 프롬프트](#다이제스트-프롬프트) | implication·body·lead 스펙, 한국어 규칙, 반복 방지 입력 |
 | [데일리 만화](#데일리-만화) | 형식, 배역, 이미지 모델, 그림 결함 |
-| [모델과 비용](#모델과-비용) | 다이제스트 모델, GPT, 댓글 답글, CountTokens |
+| [모델과 비용](#모델과-비용) | 다이제스트 모델, GPT, 댓글 답글(제거), CountTokens |
 | [장애에서 나온 규칙](#장애에서-나온-규칙) | 운영 중 사고와 그 뒤 코드에 남은 규칙 |
 
 ## 수집과 소스
@@ -725,6 +725,13 @@
   합성한 10개(스팸, 이모지, 칭찬, 인사, 영어 일반론, 봇 같은 되풀이, 질문, 경험담, 반론, 비아냥)에서는 질문, 경험담, 반론에만
   답했다.
 - 결정: Sonnet 5.5 + 제약 출력, 해요체.
+
+### 2026-12-13 댓글 자동 답글 제거 (운영자 결정)
+
+- 2026-12-01부터 꺼 두었던(`pipeline.enable_comment_replies: false`) 독자 댓글 자동 답글을 통째로 지웠다. comment-replies Lambda,
+  매시 EventBridge 규칙, `CommentReplyRole`, 그 Lambda의 Errors와 Timeout 알람, `application/comment_replies.py`(`unsafe_reply_reason`
+  포함), 답글 원장, `CommentReplyPrompt`, `comment-reply` 모델 단계, 댓글 읽기용 Threads 어댑터 코드, 설정 키, 미리보기 스크립트가
+  함께 빠졌다. 게시와 토큰 갱신은 그대로다. S3의 `digest_state/comment_replies.json`은 지우지 않고 남겨 두었다.
 
 ### 2026-11-02 랭킹 입력의 CountTokens 스로틀
 

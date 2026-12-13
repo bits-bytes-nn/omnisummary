@@ -3,17 +3,13 @@ from __future__ import annotations
 import asyncio
 import hashlib
 import time
-from collections.abc import AsyncIterator
-from contextlib import AbstractAsyncContextManager, asynccontextmanager
-from datetime import datetime
 from typing import Any
 
 import httpx
 
 from adapters.aws import resolve_secret, state_location
 from adapters.og_image import extension_for
-from application.ports import PublishError
-from domain.models import ThreadsComment, ThreadsDelivery
+from domain.models import ThreadsDelivery
 from shared import THREADS_MAX_POST_CHARS, logger
 from shared.config import Config
 from shared.constants import THREADS_TOKEN_SECRET, THREADS_USER_SECRET
@@ -206,48 +202,6 @@ async def _publish_reply_with_retry(
                 error_detail(e),
             )
             await asyncio.sleep(THREADS_REPLY_RETRY_BACKOFF_SEC)
-
-
-THREADS_CONVERSATION_FIELDS = "id,text,username,timestamp,replied_to,is_reply_owned_by_me,hide_status"
-
-
-def threads_client(token: str, request_timeout: int) -> httpx.AsyncClient:
-    """A client for the Graph API READS. The token rides in the Authorization header, never in the
-    query string, because httpx puts the request URL into its error text and the logs carry that."""
-    return httpx.AsyncClient(timeout=request_timeout, headers={"Authorization": f"Bearer {token}"})
-
-
-async def _get_all(client: httpx.AsyncClient, url: str, params: dict[str, Any]) -> list[dict[str, Any]]:
-    data: list[dict[str, Any]] = []
-    next_url: str | None = url
-    while next_url:
-        resp = await client.get(next_url, params=params)
-        resp.raise_for_status()
-        body = resp.json()
-        data.extend(body.get("data") or [])
-        # The `next` link already carries the query; under header auth it holds no token.
-        next_url = (body.get("paging") or {}).get("next")
-        params = {}
-    return data
-
-
-async def fetch_own_posts(client: httpx.AsyncClient, since: datetime) -> list[dict[str, Any]]:
-    """The account's own top-level posts published at or after `since`."""
-    posts = await _get_all(
-        client,
-        f"{THREADS_API_BASE}/me/threads",
-        {"fields": "id,text,timestamp,is_reply", "since": int(since.timestamp()), "limit": 100},
-    )
-    return [p for p in posts if not p.get("is_reply")]
-
-
-async def fetch_conversation(client: httpx.AsyncClient, media_id: str) -> list[dict[str, Any]]:
-    """Every reply under a top-level post, at any depth, the account's own included."""
-    return await _get_all(
-        client,
-        f"{THREADS_API_BASE}/{media_id}/conversation",
-        {"fields": THREADS_CONVERSATION_FIELDS, "reverse": "false", "limit": 100},
-    )
 
 
 async def _landed_detached(client: httpx.AsyncClient, token: str, media_id: str) -> bool:
@@ -446,64 +400,9 @@ def _root_may_be_live(exc: Exception) -> bool:
     return request is None or request.url.path.endswith("/threads_publish")
 
 
-# The comment-reply reads and replies; a digest post set takes longer per call (an image root).
-COMMENT_REQUEST_TIMEOUT_SEC = 30
-
-
-# Meta's moderation states a reader still sees; a HIDDEN, COVERED or BLOCKED comment is left alone.
-VISIBLE_HIDE_STATUSES = frozenset({"", "NOT_HUSHED", "UNHUSHED"})
-
-
-def to_comment(raw: dict[str, Any], *, own: bool | None = None) -> ThreadsComment:
-    """One Graph API post or reply as the comment model. `own` overrides is_reply_owned_by_me (the
-    account's top-level posts do not carry it)."""
-    try:
-        created_at = datetime.strptime(str(raw.get("timestamp", "")), "%Y-%m-%dT%H:%M:%S%z")
-    except ValueError:
-        created_at = None
-    return ThreadsComment(
-        id=str(raw["id"]),
-        text=raw.get("text") or "",
-        username=raw.get("username") or "",
-        created_at=created_at,
-        parent_id=str((raw.get("replied_to") or {}).get("id", "")),
-        own=bool(raw.get("is_reply_owned_by_me")) if own is None else own,
-        visible=raw.get("hide_status", "") in VISIBLE_HIDE_STATUSES,
-    )
-
-
-class _CommentSession:
-    def __init__(self, client: httpx.AsyncClient, user_id: str, token: str) -> None:
-        self._client = client
-        self._user_id = user_id
-        self._token = token
-
-    async def fetch_own_posts(self, since: datetime) -> list[ThreadsComment]:
-        return [to_comment(post, own=True) for post in await fetch_own_posts(self._client, since)]
-
-    async def fetch_conversation(self, media_id: str) -> list[ThreadsComment]:
-        return [to_comment(reply) for reply in await fetch_conversation(self._client, media_id)]
-
-    async def publish_reply(self, text: str, reply_to_id: str) -> str:
-        """Publish one text reply to `reply_to_id`, with the reply chain's retry on a transient error."""
-        try:
-            return await _publish_reply_with_retry(self._client, self._user_id, self._token, text, reply_to_id)
-        except httpx.HTTPStatusError as e:
-            raise PublishError(
-                e.response.status_code,
-                error_detail(e),
-                may_be_live=publish_may_be_live(e),
-                transient=is_transient_reply_error(e),
-            ) from e
-        except httpx.RequestError as e:
-            if not publish_may_be_live(e):
-                raise
-            raise PublishError(0, f"publish failed ({type(e).__name__})", may_be_live=True, transient=False) from e
-
-
 class ThreadsGateway:
-    """The account on Threads: posts a thread, hosting its image on the state bucket, and opens comment
-    sessions. Credentials are read per call, so a token the refresh Lambda rotated is picked up."""
+    """The account on Threads: posts a thread, hosting its image on the state bucket. Credentials are read per
+    call, so a token the refresh Lambda rotated is picked up."""
 
     publish_budget_sec = float(THREADS_PUBLISH_BUDGET_SEC)
     reply_publish_reserve_sec = float(THREADS_PUBLISH_RESERVE_SEC)
@@ -543,16 +442,6 @@ class ThreadsGateway:
             deadline=deadline,
         )
 
-    @asynccontextmanager
-    async def comments(self) -> AsyncIterator[_CommentSession]:
-        # Strict: an SSM read failure must fail the run, not read as "nothing to answer".
-        token = resolve_secret("THREADS_ACCESS_TOKEN", THREADS_TOKEN_SECRET, strict=True)
-        user_id = resolve_secret("THREADS_USER_ID", THREADS_USER_SECRET, strict=True)
-        if not token or not user_id:
-            raise RuntimeError("Threads access token / user id not configured; cannot answer comments")
-        async with threads_client(token, COMMENT_REQUEST_TIMEOUT_SEC) as client:
-            yield _CommentSession(client, user_id, token)
-
 
 class ThreadsPreview:
     """A ThreadsPublisher that posts NOTHING: it keeps the thread it was handed, so a research run can
@@ -578,6 +467,3 @@ class ThreadsPreview:
         self.posts = [root_text, *(r for r in replies if r.strip())]
         self.with_image = bool(image_bytes)
         return ThreadsDelivery(len(self.posts), len(self.posts), with_image=self.with_image)
-
-    def comments(self) -> AbstractAsyncContextManager[_CommentSession]:
-        raise NotImplementedError("a preview has no comments")

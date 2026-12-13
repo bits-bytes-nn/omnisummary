@@ -24,7 +24,6 @@ class ModelStage(str, Enum):
     QUERY_REFINE = "query-refine"
     VISUAL_EDITOR = "visual-editor"
     VISUAL_SYNOPSIS = "visual-synopsis"
-    COMMENT_REPLY = "comment-reply"
     RESEARCH = "research"
     RESEARCH_FACT_CHECK = "research-fact-check"
     EVAL_JUDGE = "eval-judge"

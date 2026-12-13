@@ -21,7 +21,6 @@ Runs on AWS · Amazon Bedrock (Claude, GPT) · Bedrock AgentCore Memory
 
 - **Daily digest (AWS, scheduled).** Collects AI news from RSS/Substack, Reddit, YouTube, X and web search, scores every item, and lets an editor model pick the five best stories. It writes a Korean digest, draws the headline as a Korean comic, and posts one Threads thread: the comic, the lead and the other titles in the root, then one reply per story.
 - **Deep research (local CLI).** Give it a topic and an agent reads the web, papers and community discussion, then writes a cited Korean report in the digest's voice. It prints one JSON object and posts to Threads only with `--publish threads`.
-- **Comment replies (optional).** An hourly job answers readers' comments on the last week's posts. A reply with a link, domain, handle or hashtag is never posted.
 
 ![How the digest works](docs/diagrams/concept-pipeline.png)
 
@@ -46,7 +45,6 @@ Web search is the only source that works out of the box. Turn on the rest one at
 | X posts, YouTube transcripts | The [local sync](#local-sync-for-x-and-youtube) (both block datacenter IPs) |
 | The daily comic | `OPENAI_API_KEY` |
 | Threads posting | `THREADS_ACCESS_TOKEN`, `THREADS_USER_ID`, `pipeline.enable_threads_post: true` |
-| Comment replies | The Threads credentials and `pipeline.enable_comment_replies: true` |
 
 ## Usage
 
@@ -94,7 +92,7 @@ Every LLM stage runs on Bedrock through the Converse API. The config's `models:`
 | Stage | Default |
 |-------|---------|
 | Ranking (`ranking`) | Sonnet 5.5 (the AI edition's config sets Opus 5.5) |
-| Every other pipeline stage, comment replies, research fact check | Sonnet 5.5 (`models.default`) |
+| Every other pipeline stage, research fact check | Sonnet 5.5 (`models.default`) |
 | Deep research (`research`), eval judge (`eval-judge`) | Opus 5.5 |
 | CountTokens (`token-count`) | Sonnet 4.6 |
 | Comic image (`models.image`) | `gpt-image-2.5-sunburst` |
@@ -195,7 +193,6 @@ It builds, pushes and deploys the pushed, CI-green HEAD of `main`, and refuses a
 | Lambda: digest | Collects, ranks and writes (daily, `aws.digest_cron_hour` in UTC) |
 | Lambda: visual | Draws the comic and posts to Threads; the only publish path |
 | Lambda: token refresh | Renews the Threads token weekly |
-| Lambda: comment replies | Hourly |
 | AgentCore Memory | One digest snapshot per date |
 | S3, SSM, SQS, SNS, CloudWatch, ECR | State, secrets, dead-letter queue, alerts and alarms, the image |
 

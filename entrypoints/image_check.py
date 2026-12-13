@@ -5,7 +5,6 @@ deployable one. `python -m entrypoints.image_check`; OMNISUMMARY_EDITION picks t
 import os
 from pathlib import Path
 
-import entrypoints.comment_reply_handler  # noqa: F401
 import entrypoints.digest_handler  # noqa: F401
 import entrypoints.threads_refresh_handler  # noqa: F401
 import entrypoints.visual_handler  # noqa: F401

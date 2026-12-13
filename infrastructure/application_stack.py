@@ -36,7 +36,6 @@ class OmniSummaryApplicationStack(Stack):
 
         project_name = config.aws.project_name
         stage = config.aws.stage
-        state_prefix = f"{config.aws.s3_prefix}/digest_state" if config.aws.s3_prefix else "digest_state"
 
         Tags.of(self).add("Project", project_name)
         Tags.of(self).add("Stage", stage)
@@ -101,49 +100,12 @@ class OmniSummaryApplicationStack(Stack):
             targets=[targets.LambdaFunction(threads_refresh_lambda)],
         )
 
-        # Answers readers' comments on the account's recent posts. One run handles at most
-        # pipeline.comment_reply_max_per_run comments, one model call and one post each.
-        comment_reply_lambda = lambda_.DockerImageFunction(
-            self,
-            "CommentReplyLambda",
-            function_name=f"{project_name}-{stage}-comment-replies",
-            code=lambda_.DockerImageCode.from_ecr(
-                foundation.ecr_repo,
-                tag_or_digest=digest_tag_or_digest,
-                cmd=["entrypoints.comment_reply_handler.handler"],
-            ),
-            # Up to comment_reply_max_per_run comments, each a model call plus a publish whose retry
-            # ladder alone can take 30s.
-            timeout=Duration.minutes(10),
-            memory_size=512,
-            role=foundation.comment_reply_role,
-            # One run at a time: two runs reading the same conversation would both answer a comment.
-            reserved_concurrent_executions=1,
-            # A transiently failed comment is retried by the next scheduled runs (see CommentReplyLedger).
-            retry_attempts=0,
-            log_group=self._log_group("CommentReplyLambdaLogGroup", f"{project_name}-{stage}-comment-replies"),
-            environment={
-                "PROJECT_NAME": project_name,
-                "STAGE": stage,
-                "STATE_BUCKET": foundation.state_bucket.bucket_name,
-                "S3_PREFIX": state_prefix,
-            },
-        )
-        events.Rule(
-            self,
-            "CommentReplyRule",
-            rule_name=f"{project_name}-{stage}-comment-replies",
-            schedule=events.Schedule.rate(Duration.minutes(config.aws.comment_reply_interval_minutes)),
-            targets=[targets.LambdaFunction(comment_reply_lambda)],
-        )
-
         # Alarm on ALL Lambdas. Created here so every Lambda already exists.
         self._add_alarms(
             {
                 "Digest": digest_lambda,
                 "Visual": visual_lambda,
                 "ThreadsRefresh": threads_refresh_lambda,
-                "CommentReply": comment_reply_lambda,
                 **{
                     f"{edition_config.edition.capitalize()}{kind}": fn
                     for edition_config, pair in zip(editions, edition_lambdas, strict=True)

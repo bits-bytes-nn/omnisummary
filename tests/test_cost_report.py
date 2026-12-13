@@ -127,7 +127,6 @@ def test_every_edition_with_a_local_config_is_reported(tmp_path):
     assert cost_report.functions(tmp_path) == [
         "digest",
         "visual",
-        "comment-replies",
         "aws-digest",
         "aws-visual",
         "invest-digest",

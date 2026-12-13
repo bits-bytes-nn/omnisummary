@@ -10,14 +10,13 @@ import json
 from abc import ABC, abstractmethod
 from collections import Counter
 from collections.abc import Sequence
-from contextlib import AbstractAsyncContextManager
-from datetime import date, datetime, timedelta
+from datetime import date, timedelta
 from typing import Any, Literal, NamedTuple, Protocol
 
 from langchain_core.language_models import BaseChatModel
 
 from domain.digest_snapshot import DigestSnapshot
-from domain.models import CollectedItem, ImageAsset, SourceStatus, ThreadsComment, ThreadsDelivery
+from domain.models import CollectedItem, ImageAsset, SourceStatus, ThreadsDelivery
 from shared.logger import logger
 from shared.models import ModelStage
 
@@ -175,31 +174,6 @@ class ImageRenderer(Protocol):
     def is_moderation_error(self, exc: Exception) -> bool: ...
 
 
-class PublishError(RuntimeError):
-    """Threads refused or failed a post. `may_be_live`: the failure came back from the publish step in
-    a way that can answer a post that went up, so posting the same text again may duplicate it.
-    `transient`: another attempt may succeed."""
-
-    def __init__(self, status: int, detail: str, *, may_be_live: bool, transient: bool) -> None:
-        super().__init__(f"Threads publish failed ({status}): {detail}")
-        self.status = status
-        self.detail = detail
-        self.may_be_live = may_be_live
-        self.transient = transient
-
-
-class ThreadsComments(Protocol):
-    """One authenticated session over the account's posts and the comments under them."""
-
-    async def fetch_own_posts(self, since: datetime) -> list[ThreadsComment]: ...
-
-    async def fetch_conversation(self, media_id: str) -> list[ThreadsComment]: ...
-
-    async def publish_reply(self, text: str, reply_to_id: str) -> str:
-        """The reply's id. Raises PublishError when Threads refuses or fails it."""
-        ...
-
-
 class ThreadsPublisher(Protocol):
     # Seconds a post set may still need once its image is ready (the root and the reply chain), so a caller
     # under a deadline stops the image work in time.
@@ -220,8 +194,6 @@ class ThreadsPublisher(Protocol):
         """A root post (with the image when there is one) and one flat reply per entry of `replies`.
         Never raises for a Threads failure: the verdict says what landed."""
         ...
-
-    def comments(self) -> AbstractAsyncContextManager[ThreadsComments]: ...
 
 
 class PaidPageCheck(Protocol):

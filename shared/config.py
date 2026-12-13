@@ -421,17 +421,6 @@ class PipelineConfig(_StrictModel):
     # The ONE topic tag a Threads post may carry (Meta: 1-50 chars, no "." or "&"); it puts the root
     # post into that topic's feed and tag search. Replies carry none. Empty disables it.
     threads_topic_tag: str = Field(default="AI", pattern=r"^[^.&]{0,50}$")
-    # Reply to readers' comments on the account's recent posts (the comment-reply Lambda, on its own
-    # schedule). Only comments that answer one of the account's posts are considered, and the model
-    # may decline one (spam, nothing to answer).
-    enable_comment_replies: bool = False
-    # Posts and comments older than this are left alone.
-    comment_reply_lookback_days: int = Field(default=7, ge=1)
-    # Bounds a burst (a spam wave, a first run over a backlog); the rest wait for the next run.
-    comment_reply_max_per_run: int = Field(default=10, ge=1)
-    # The account answers one commenter at most this many times under one post, so a bot that
-    # answers every reply cannot hold it in an endless exchange.
-    comment_reply_max_per_commenter: int = Field(default=3, ge=1)
     # Whether the visual Lambda draws a comic for the root post. Off: the edition posts text only, by design
     # (no render, no image cost, no TEXT-ONLY alert).
     enable_comic: bool = True
@@ -635,9 +624,6 @@ class AWSConfig(_StrictModel):
     # failed refresh is retried well inside the window: at 50 days one failure left the token to die
     # before the next attempt, and the rate counts from the rule's creation, not the token's issue.
     threads_token_refresh_days: int = Field(default=7, ge=1, le=59)
-    # How often the comment-reply Lambda looks for new comments. At least its 10-minute timeout, so
-    # runs never queue behind the single concurrency slot.
-    comment_reply_interval_minutes: int = Field(default=60, ge=10)
     # Monthly spend budget on everything tagged Project=<project_name> (0: none). The foundation stack
     # emails the alert address at 80% actual and 100% forecast, and on a daily cost anomaly worth a
     # day of this budget.
