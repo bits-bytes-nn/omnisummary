@@ -92,8 +92,8 @@ pipeline:
   implication_label: "서울 리전·한국어: "
   digest_implication_guidance: "ONE short Korean sentence stating ONLY what this item's AVAILABILITY FACTS say about the Asia Pacific (Seoul) Region (offered in-Region on demand, reachable only through a global or apac cross-Region profile, planned, not expanding, or not confirmed) and about Korean support. No opinion, no interpretation, nothing else."
   digest_lead_guidance: "ONE plain Korean sentence under {lead_budget} characters naming the week's most significant launch, items[0], as its announcement states it. No thesis, no interpretation, no opinion."
-  # The root opens with the week it covers: "AWS AI/ML 새소식 (12/12~12/18)".
-  threads_root_title: "AWS AI/ML 새소식 ({start}~{end})"
+  # The root opens with the week it covers: "☁️ AWS AI/ML 새소식 (12/12~12/18)" (the cloud marks this edition in a feed shared with the daily ones).
+  threads_root_title: "☁️ AWS AI/ML 새소식 ({start}~{end})"
   # No countdown gag: a weekly briefing opens on the week.
   countdown_date: ""
   threads_topic_tag: "AWS"
