@@ -16,7 +16,14 @@ from constructs import Construct
 
 from shared import Config
 from shared.constants import THREADS_TOKEN_SECRET, THREADS_USER_SECRET
-from shared.naming import THREADS_IMAGE_PREFIX, digest_memory_name, state_bucket_name
+from shared.naming import (
+    SCORED_TEXTS_DAYS,
+    SCORED_TEXTS_PREFIX,
+    STATE_DIR,
+    THREADS_IMAGE_PREFIX,
+    digest_memory_name,
+    state_bucket_name,
+)
 
 
 class OmniSummaryFoundationStack(Stack):
@@ -171,6 +178,10 @@ class OmniSummaryFoundationStack(Stack):
         # Staged comics are read once by Threads at publish time; nothing reads them back.
         for staged in dict.fromkeys([root, *edition_roots.values()]):
             self.state_bucket.add_lifecycle_rule(prefix=f"{staged}{THREADS_IMAGE_PREFIX}", expiration=Duration.days(7))
+            # Each run's item texts are for replaying ranking changes, not a record: a month is enough.
+            self.state_bucket.add_lifecycle_rule(
+                prefix=f"{staged}{STATE_DIR}{SCORED_TEXTS_PREFIX}", expiration=Duration.days(SCORED_TEXTS_DAYS)
+            )
         object_scopes = {
             self.lambda_role: f"{root}*",
             **{self.edition_roles[edition]: f"{edition_root}*" for edition, edition_root in edition_roots.items()},

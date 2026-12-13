@@ -35,6 +35,12 @@ class LocalStateStore(StateStore):
         path.write_text(content, encoding="utf-8")
         logger.debug("Wrote state to '%s' (%d chars)", path, len(content))
 
+    def write_bytes(self, key: str, data: bytes) -> None:
+        path = self.base_dir / key
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(data)
+        logger.debug("Wrote state to '%s' (%d bytes)", path, len(data))
+
 
 class S3StateStore(StateStore):
     def __init__(self, boto_session: Any, bucket_name: str, prefix: str = "") -> None:
@@ -70,6 +76,11 @@ class S3StateStore(StateStore):
         s3_key = self._key(key)
         self.s3.put_object(Bucket=self.bucket, Key=s3_key, Body=content.encode("utf-8"))
         logger.debug("Wrote state to 's3://%s/%s' (%d chars)", self.bucket, s3_key, len(content))
+
+    def write_bytes(self, key: str, data: bytes) -> None:
+        s3_key = self._key(key)
+        self.s3.put_object(Bucket=self.bucket, Key=s3_key, Body=data)
+        logger.debug("Wrote state to 's3://%s/%s' (%d bytes)", self.bucket, s3_key, len(data))
 
 
 def state_boto_session(config: Config | None):

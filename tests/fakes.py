@@ -15,6 +15,10 @@ from domain.models import ThreadsDelivery
 class MemoryStateStore(StateStore):
     def __init__(self) -> None:
         self.blobs: dict[str, str] = {}
+        self.binary: dict[str, bytes] = {}
+
+    def write_bytes(self, key: str, data: bytes) -> None:
+        self.binary[key] = data
 
     def read(self, key: str) -> str | None:
         return self.blobs.get(key)

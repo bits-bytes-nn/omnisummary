@@ -221,6 +221,22 @@ class TestRunPipelineHappyPath:
         assert [k["in_pool"] for k in kept] == [True, False]
 
     @pytest.mark.asyncio
+    async def test_every_aggregated_item_is_kept_with_its_text_for_ranking_replays(self):
+        import gzip
+        import json
+        from pathlib import Path
+
+        from shared.naming import SCORED_TEXTS_PREFIX
+
+        items = [_item("https://a.example/1", "A"), _item("https://b.example/2", "B")]
+        with tempfile.TemporaryDirectory() as tmpdir:
+            with _Pipeline(tmpdir, ranked=_ranked(items[:1])) as p:
+                await _run(p, _config(), items)
+                path = Path(tmpdir) / f"{SCORED_TEXTS_PREFIX}{DIGEST_DATE.isoformat()}.json.gz"
+                kept = json.loads(gzip.decompress(path.read_bytes()))
+        assert [(k["url"], k["text"]) for k in kept] == [(it.url, it.text) for it in items]
+
+    @pytest.mark.asyncio
     async def test_the_pool_is_kept_as_the_editor_read_it(self):
         items = [_item("https://a.example/1", "A")]
         with tempfile.TemporaryDirectory() as tmpdir:

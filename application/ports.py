@@ -52,6 +52,9 @@ class StateStore(ABC):
     @abstractmethod
     def write(self, key: str, content: str) -> None: ...
 
+    @abstractmethod
+    def write_bytes(self, key: str, data: bytes) -> None: ...
+
     def read_json(self, key: str, default: Any = None) -> Any:
         """Read and parse a JSON blob; return default on missing/corrupt content.
 

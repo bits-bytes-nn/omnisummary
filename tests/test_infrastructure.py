@@ -134,6 +134,13 @@ class TestFoundationStack:
             },
         )
 
+    def test_the_item_texts_kept_for_ranking_replays_expire_after_a_month(self, templates):
+        foundation, _ = templates
+        [bucket] = foundation.find_resources("AWS::S3::Bucket").values()
+        rules = bucket["Properties"]["LifecycleConfiguration"]["Rules"]
+        texts = [r for r in rules if r.get("Prefix", "").endswith("digest_state/scored_texts/")]
+        assert texts and all(r["ExpirationInDays"] == 30 for r in texts)
+
     def test_s3_bucket_encrypted_and_versioned(self, templates):
         foundation, _ = templates
         foundation.has_resource_properties(
