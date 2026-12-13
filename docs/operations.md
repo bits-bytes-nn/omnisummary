@@ -223,6 +223,22 @@ ARG로 지정한 이미지를 갱신하지 않으므로, ECR 스캔(`aws ecr des
 `docker pull public.ecr.aws/docker/library/python:3.12-slim`으로 새 digest를 받아 두 곳을 함께 바꾼다. 그 사이의 OS 보안 패치는
 빌드 때 `apt-get upgrade`가 받는다.
 
+### 스택 사이 참조
+
+애플리케이션 스택과 리서치 스택은 기반 스택(`omnisummary-dev-foundation`)의 리소스를 이름(`shared/naming.py`)과 기반 스택이
+올린 SSM 파라미터(`/<project>/<stage>/infra/role/<판>`, `role/token-refresh`, `memory-id`)로 찾는다. CloudFormation export는 쓰지 않는다.
+다른 스택이 가져다 쓰는 export는 바꾸거나 지울 수 없어서, 기반 스택을 고치는 배포가 막힌다. 파라미터 값은 배포할 때 읽히므로
+역할을 다시 만들었으면 기반 스택을 먼저 배포한다(`release.sh`는 의존 순서대로 배포한다).
+
+새 참조도 export로 만들지 않는다(`tests/test_infrastructure.py`가 `Fn::ImportValue`를 막는다). 2026-12에 export 13개를 두 번에
+나눠 뗐다. 1단계는 소비 스택을 이름과 파라미터로 바꾸면서 기반 스택이 `export_value`로 export를 유지했다. 그 뒤 export마다
+가져다 쓰는 스택이 없는지 확인하고, 2단계에서 export를 지웠다. 확인 명령은 다음과 같다(가져다 쓰는 스택이 없으면
+`list-imports`가 오류를 내고 `0`이 찍힌다).
+`for e in $(aws cloudformation list-exports --profile research --region ap-northeast-2 --query "Exports[?ExportingStackId!=null && contains(ExportingStackId, 'omnisummary-dev-foundation')].Name" --output text); do echo "$e $(aws cloudformation list-imports --export-name "$e" --profile research --region ap-northeast-2 --query 'length(Imports)' --output text 2>/dev/null || echo 0)"; done`
+
+2단계(#114) 이전 커밋으로 되돌릴 때는 `release.sh`의 cdk 단계처럼 `--all`로 배포한다. 기반 스택이 먼저 export를 다시 만들어야
+옛 소비 스택이 그것을 가져다 쓸 수 있다.
+
 ## 딥 리서치 Runtime
 
 딥 리서치는 `omnisummary-dev-research` 스택의 AgentCore Runtime에서 돈다. 호출자(OpenClaw 스킬, 터미널)는 저장소 `.env`의 다섯 값으로

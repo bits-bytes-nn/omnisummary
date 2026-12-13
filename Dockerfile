@@ -1,7 +1,11 @@
+# One file, two images sharing the base and dependency layers:
+#   --target lambda    the digest, visual and token-refresh Lambdas (the default, last stage)
+#   --target research  the deep-research agent on AgentCore Runtime (ARM64, the Runtime's architecture):
+#                      the same set plus the `research` extra, serving the HTTP contract on :8080
 # Pinned by digest, so CI (which pulls the same manifest through a mirror: GitHub's shared runners hit
-# public.ecr.aws's anonymous pull limit) and the deployed image build on the same base.
+# public.ecr.aws's anonymous pull limit) and the deployed images build on the same base.
 ARG BASE_IMAGE=public.ecr.aws/docker/library/python:3.12-slim@sha256:5e2bdb1b0d542d5039cffb8181c65930093949194a65c365dfb1b0fe13a4fa5b
-FROM ${BASE_IMAGE}
+FROM ${BASE_IMAGE} AS base
 ARG GIT_REVISION=unknown
 LABEL org.opencontainers.image.revision=${GIT_REVISION}
 
@@ -21,14 +25,32 @@ RUN pip install --no-cache-dir --upgrade pip uv==0.6.14 && \
     uv pip install --system --no-cache -r /tmp/requirements.txt && \
     rm /tmp/requirements.txt
 
-COPY shared/ ./shared/
-COPY domain/ ./domain/
-COPY application/ ./application/
-COPY adapters/ ./adapters/
-COPY entrypoints/ ./entrypoints/
-COPY config/ ./config/
-COPY assets/ ./assets/
+# The application source, copied the same way into both images.
+FROM scratch AS source
+COPY shared/ /app/shared/
+COPY domain/ /app/domain/
+COPY application/ /app/application/
+COPY adapters/ /app/adapters/
+COPY entrypoints/ /app/entrypoints/
+COPY config/ /app/config/
+COPY assets/ /app/assets/
 
+FROM base AS research
+# Only what the `research` extra adds on top of the shared set.
+RUN uv export --frozen --no-dev --no-emit-project --extra research -o /tmp/requirements.txt && \
+    uv pip install --system --no-cache -r /tmp/requirements.txt && \
+    rm /tmp/requirements.txt
+COPY --from=source /app/ /app/
+RUN uv pip install --system --no-cache --no-deps . && rm -rf build omnisummary.egg-info
+# Non-root; HOME points at the writable scratch so libraries that cache under ~ do not fail.
+RUN useradd --uid 10001 --no-create-home --shell /usr/sbin/nologin app
+USER 10001
+ENV PYTHONUNBUFFERED=1 HOME=/tmp
+EXPOSE 8080
+CMD ["python", "-m", "entrypoints.research_runtime"]
+
+FROM base AS lambda
+COPY --from=source /app/ /app/
 # --no-deps: the pinned set above is authoritative; installing the project must not pull anything
 # newer. awslambdaric is the Lambda runtime shim, not an application dependency.
 RUN uv pip install --system --no-cache --no-deps . && \

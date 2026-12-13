@@ -138,7 +138,7 @@ docker run -d --name rsshub --restart unless-stopped -p 1200:1200 \
 
 ## Deep research
 
-The deep-research agent runs on Amazon Bedrock AgentCore Runtime (the `omnisummary-dev-research` stack, an ARM64 container from `Dockerfile.research`). `research_cli.py` takes a token with the Cognito app client's client credentials, calls the Runtime over HTTPS through its JWT authorizer and prints the same JSON; `--local` runs the same run in this process on the local AWS profile (development and evals). The agent is a Strands agent with eight tools: `web_search`, `community_search` (Reddit, X, HN, Substack), `search_papers` (OpenAlex), `read_url`, `recall_trends`, `recall_digest`, `attach_image` and `deliver_report`.
+The deep-research agent runs on Amazon Bedrock AgentCore Runtime (the `omnisummary-dev-research` stack, an ARM64 container built from the Dockerfile's `research` target). `research_cli.py` takes a token with the Cognito app client's client credentials, calls the Runtime over HTTPS through its JWT authorizer and prints the same JSON; `--local` runs the same run in this process on the local AWS profile (development and evals). The agent is a Strands agent with eight tools: `web_search`, `community_search` (Reddit, X, HN, Substack), `search_papers` (OpenAlex), `read_url`, `recall_trends`, `recall_digest`, `attach_image` and `deliver_report`.
 
 Before a thread goes public, `deliver_report` checks that every cited URL came from a tool call, that a separate model finds each claim supported by its source, that the thread fits Threads' limits, and that its image comes from a cited page. A failed check sends the thread back to be rewritten.
 
@@ -169,8 +169,8 @@ unset FOUNDATION_ONLY   # never set it once the application stack exists
 # 2. Build and push the image
 ECR_URI="$(aws sts get-caller-identity --query Account --output text).dkr.ecr.<region>.amazonaws.com/omnisummary-<stage>-agent"
 aws ecr get-login-password --region <region> | docker login --username AWS --password-stdin "${ECR_URI%%/*}"
-docker build --platform linux/amd64 --provenance=false -t "${ECR_URI}:latest" . && docker push "${ECR_URI}:latest"
-docker buildx build --platform linux/arm64 --provenance=false -f Dockerfile.research -t "${ECR_URI}:research-latest" --push .
+docker build --platform linux/amd64 --provenance=false --target lambda -t "${ECR_URI}:latest" . && docker push "${ECR_URI}:latest"
+docker buildx build --platform linux/arm64 --provenance=false --target research -t "${ECR_URI}:research-latest" --push .
 
 # 3. Deploy, pinned to the image's sha256 digest
 export DIGEST_IMAGE_REF=$(aws ecr describe-images --region <region> --repository-name omnisummary-<stage>-agent \

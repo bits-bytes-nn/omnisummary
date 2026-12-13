@@ -11,6 +11,7 @@ from aws_cdk import aws_logs as logs
 from aws_cdk.aws_bedrockagentcore import CfnRuntime
 from constructs import Construct
 
+from infrastructure.foundation_refs import FoundationRefs
 from infrastructure.foundation_stack import OmniSummaryFoundationStack
 from shared import Config
 from shared.constants import RESEARCH_SECRETS
@@ -34,6 +35,9 @@ class OmniSummaryResearchStack(Stack):
         project_name, stage = config.aws.project_name, config.aws.stage
         Tags.of(self).add("Project", project_name)
         Tags.of(self).add("Stage", stage)
+        # Deploy order only; the foundation's resources come through `refs`, never through an export.
+        self.add_stack_dependency(foundation)
+        refs = FoundationRefs(self, "Foundation", config=config)
 
         # Machine-to-machine only: nobody signs up or signs in, the one app client takes a token with its secret.
         pool = cognito.UserPool(
@@ -70,7 +74,7 @@ class OmniSummaryResearchStack(Stack):
                 conditions={"StringEquals": {"aws:SourceAccount": Aws.ACCOUNT_ID}},
             ),
         )
-        foundation.ecr_repo.grant_pull(role)
+        refs.ecr_repo.grant_pull(role)
         log_group = f"arn:aws:logs:{Aws.REGION}:{Aws.ACCOUNT_ID}:log-group:/aws/bedrock-agentcore/runtimes/*"
         role.add_to_policy(
             iam.PolicyStatement(
@@ -109,7 +113,7 @@ class OmniSummaryResearchStack(Stack):
         # published thread hosts.
         prefix = config.aws.s3_prefix.strip("/")
         root = f"{prefix}/" if prefix else ""
-        bucket = foundation.state_bucket
+        bucket = refs.state_bucket
         role.add_to_policy(
             iam.PolicyStatement(actions=["s3:GetObject"], resources=[bucket.arn_for_objects(f"{root}*")])
         )
@@ -127,7 +131,7 @@ class OmniSummaryResearchStack(Stack):
         role.add_to_policy(
             iam.PolicyStatement(
                 actions=["bedrock-agentcore:ListEvents"],
-                resources=[foundation.memory.attr_memory_arn, f"{foundation.memory.attr_memory_arn}/*"],
+                resources=[refs.memory_arn, f"{refs.memory_arn}/*"],
             )
         )
 
@@ -140,7 +144,7 @@ class OmniSummaryResearchStack(Stack):
             role_arn=role.role_arn,
             agent_runtime_artifact=CfnRuntime.AgentRuntimeArtifactProperty(
                 container_configuration=CfnRuntime.ContainerConfigurationProperty(
-                    container_uri=f"{foundation.ecr_repo.repository_uri}@{research_image_ref}"
+                    container_uri=f"{refs.ecr_repo.repository_uri}@{research_image_ref}"
                 )
             ),
             network_configuration=CfnRuntime.NetworkConfigurationProperty(network_mode="PUBLIC"),
@@ -159,7 +163,7 @@ class OmniSummaryResearchStack(Stack):
                 "STAGE": stage,
                 # No S3_PREFIX: each request's edition config gives its own prefix (adapters.aws.state_location).
                 "STATE_BUCKET": bucket.bucket_name,
-                "MEMORY_ID": foundation.memory_id,
+                "MEMORY_ID": refs.memory_id,
             },
         )
         runtime.node.add_dependency(role)
