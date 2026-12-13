@@ -27,7 +27,7 @@ PINS = {
         "visual": "35106ee90a09fe0e1ac970b266f3f3f890c87101c9d9c5d30892e279193dca7a",
     },
     "aws-template.yaml": {
-        "digest": "0bdf8018218c8d8aae4876e1a7f548eae07eee3475af1a804d652b7deb817482",
+        "digest": "163bf48b848a7ee5059647f76defd505514fb664363a46a506135a2d9e43af54",
     },
 }
 EVIDENCE_PIN = "4aa88b9723b6a6797ce334b8da3c3ddb67c16f81a6fec5ff434387e421c4c184"

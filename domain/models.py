@@ -257,6 +257,14 @@ class AvailabilityMatch(BaseModel):
             "where that parent is offered; empty when it lists specific Regions or says nothing about Regions."
         ),
     )
+    # The other blanket claim: "available in all commercial AWS Regions" (or "all AWS Regions") with no list.
+    all_commercial_regions: bool = Field(
+        default=False,
+        description=(
+            "True when the announcement says the feature is available in all commercial AWS Regions (or all AWS "
+            "Regions) without listing them; false when it lists specific Regions or says nothing about Regions."
+        ),
+    )
 
 
 class AvailabilityMatches(BaseModel):
