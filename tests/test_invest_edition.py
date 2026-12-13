@@ -51,7 +51,7 @@ def test_the_investing_tools_are_bound_only_when_configured(monkeypatch):
     )
     monkeypatch.setattr(research_agent.BedrockCrossRegionModelHelper, "get_cross_region_model_id", lambda *a: "m")
     monkeypatch.setattr(research_agent, "BedrockModel", lambda **kw: object())
-    monkeypatch.setattr(research_agent.boto3, "Session", lambda **kw: MagicMock())
+    monkeypatch.setattr("adapters.aws.boto3.Session", lambda **kw: MagicMock())
     names = lambda: {getattr(t, "tool_name", "") for t in captured["tools"]}  # noqa: E731
 
     research_agent.create_research_agent(Config())

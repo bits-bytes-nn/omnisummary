@@ -461,6 +461,12 @@ class PipelineConfig(_StrictModel):
     # relative to the project root; the Dockerfile copies assets/.
     visual_character_reference: str = "assets/persona.jpg"
 
+    @property
+    def voice_with_rules(self) -> str:
+        """The narrator's voice with the edition's rules after it (the investing digest must make no buy/sell
+        call): one join for the editor and the evidence step."""
+        return "\n".join(filter(None, (self.digest_voice_guidance, self.domain_rules.strip())))
+
     @model_validator(mode="after")
     def _a_primary_quota_names_its_sources(self) -> "PipelineConfig":
         if self.primary_quota and not self.primary_source_types:

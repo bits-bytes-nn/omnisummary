@@ -16,7 +16,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
 
-from entrypoints import bootstrap, recall_run, research_run
+from entrypoints import bootstrap, recall_run, research_contract, research_run
 from shared import Config, logger
 
 PORT = 8080
@@ -42,7 +42,7 @@ def _keep_report(result: dict[str, Any], edition: str) -> None:
         return
     try:
         config = Config.load(edition or None)
-        key = f"{REPORTS_KEY}/{research_run.report_name(result.get('topic', ''), config.aws.timezone)}"
+        key = f"{REPORTS_KEY}/{research_contract.report_name(result.get('topic', ''), config.aws.timezone)}"
         bootstrap.state_store(config).write(key, result["markdown"])
         logger.info("Kept the research report at '%s'", key)
     except Exception as e:
@@ -94,7 +94,7 @@ class _Handler(BaseHTTPRequestHandler):
             if not isinstance(payload, dict):
                 raise ValueError("the request body is not a JSON object")
         except ValueError as e:
-            result, code = research_run.rejected(f"Invalid request: {e}")
+            result, code = research_contract.rejected(f"Invalid request: {e}")
             self._send(200, {"result": result, "exit_code": code})
             return
         with _lock:
@@ -104,9 +104,9 @@ class _Handler(BaseHTTPRequestHandler):
         except Exception as e:
             # research_run.run already answers its own failures; this is a crash around it.
             logger.error("Research invocation crashed: %s", e, exc_info=True)
-            failed = research_run.empty_result(str(payload.get("topic") or ""))
+            failed = research_contract.empty_result(str(payload.get("topic") or ""))
             failed["error"] = f"{type(e).__name__}: {e}"
-            self._send(200, {"result": failed, "exit_code": research_run.EXIT_FAILED})
+            self._send(200, {"result": failed, "exit_code": research_contract.EXIT_FAILED})
         finally:
             with _lock:
                 _running -= 1

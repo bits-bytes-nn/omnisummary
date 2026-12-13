@@ -78,6 +78,7 @@ def sync(request, monkeypatch, tmp_path):
     boto3 = MagicMock()
     boto3.Session.return_value.client.return_value = s3
     monkeypatch.setattr(module, "boto3", boto3)
+    monkeypatch.setattr("adapters.aws.boto3", boto3)
     monkeypatch.setitem(module._SOURCES, source, (_StubCollector, park_name))
     monkeypatch.setattr(module.Config, "load", staticmethod(lambda: _config(source=source)))
     _StubCollector.items = []

@@ -90,7 +90,7 @@ class TestMain:
 
         def _run(*argv):
             with patch.object(script.Config, "load", return_value=config):
-                with patch.object(script.boto3, "Session", return_value=session):
+                with patch("adapters.aws.boto3.Session", return_value=session):
                     with patch.object(BedrockCrossRegionModelHelper, "_resolve", return_value="global.model"):
                         with patch.object(sys, "argv", ["put_inference_profiles.py", *argv]):
                             assert script.main() == 0

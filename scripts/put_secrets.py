@@ -32,11 +32,11 @@ import os
 import sys
 from pathlib import Path
 
-import boto3
 from botocore.exceptions import ClientError
 
 sys.path.insert(0, str(Path(__file__).parent.parent))
 
+from adapters.aws import session as aws_session  # noqa: E402
 from shared import Config  # noqa: E402
 from shared.constants import SSM_PLACEHOLDER, SSM_SECRET_ENV_VARS  # noqa: E402
 
@@ -72,7 +72,7 @@ def main() -> int:
     config = Config.load()
     project, stage = config.aws.project_name, config.aws.stage
     # The config's profile, like put_inference_profiles: a shell can inherit another account's AWS_PROFILE.
-    ssm = boto3.Session(profile_name=config.aws.profile or None).client("ssm", region_name=config.aws.region)
+    ssm = aws_session(config.aws).client("ssm")
 
     if args.verify:
         return _verify(ssm, project, stage)

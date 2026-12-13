@@ -80,7 +80,7 @@ def digest_prompt_vars(
         "audience": config.digest_audience_description,
         "body_guidance": config.digest_body_guidance,
         # The edition's rules ride with the voice: the investing digest must make no buy/sell call.
-        "voice_guidance": "\n".join(filter(None, (config.digest_voice_guidance, config.domain_rules.strip()))),
+        "voice_guidance": config.voice_with_rules,
         "target_count": target_count,
         "criteria": config.ranking_criteria,
         "selection_guidance": f"\n{g}" if (g := config.selection_guidance.strip()) else "",
@@ -427,9 +427,7 @@ class DigestGenerator:
             answer = await chain.ainvoke(
                 {
                     "domain": self.config.domain,
-                    "voice_guidance": "\n".join(
-                        filter(None, (self.config.digest_voice_guidance, self.config.domain_rules.strip()))
-                    ),
+                    "voice_guidance": self.config.voice_with_rules,
                     "language_rules": DIGEST_LANGUAGE_RULES,
                     "stories": "\n\n".join(blocks),
                     # The label's own text is not quoted: given it, the model wrote it into 15 of 60 remarks.

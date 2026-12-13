@@ -14,9 +14,7 @@ from datetime import date, datetime
 from pathlib import Path
 from typing import Any
 
-import boto3
-
-from adapters.aws import available_boto_profile
+from adapters.aws import session as aws_session
 from adapters.aws_knowledge import AwsKnowledgeAvailability
 from adapters.bedrock import BedrockLanguageModelFactory
 from adapters.collectors import (
@@ -54,9 +52,7 @@ from shared import Config, logger
 def language_models(config: Config) -> BedrockLanguageModelFactory:
     """Bedrock in config.aws.bedrock_region, on the configured profile where it resolves (a developer
     laptop) and on ambient credentials everywhere else (the Lambdas)."""
-    session = boto3.Session(
-        profile_name=available_boto_profile(config.aws.profile), region_name=config.aws.bedrock_region
-    )
+    session = aws_session(config.aws, config.aws.bedrock_region)
     return BedrockLanguageModelFactory(
         aws=config.aws, models=config.models, boto_session=session, region_name=config.aws.bedrock_region
     )

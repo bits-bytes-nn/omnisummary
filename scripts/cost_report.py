@@ -21,7 +21,7 @@ from zoneinfo import ZoneInfo
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from adapters.aws import available_boto_profile
+from adapters.aws import session as aws_session
 from shared import Config
 from shared.config import local_editions
 
@@ -95,10 +95,8 @@ def main() -> None:
     parser.add_argument("--by", choices=("stage", "function"), default="function")
     args = parser.parse_args()
 
-    import boto3
-
     config = Config.load()
-    session = boto3.Session(profile_name=available_boto_profile(config.aws.profile), region_name=config.aws.region)
+    session = aws_session(config.aws)
     logs = session.client("logs")
     prefix = f"/aws/lambda/{config.aws.project_name}-{config.aws.stage}-"
     tz = ZoneInfo(config.aws.timezone)

@@ -121,7 +121,7 @@ class TestAwsKnowledgeAdapter:
         ]
         session = MagicMock()
         session.client.return_value = client
-        with patch.object(aws_knowledge.boto3, "Session", return_value=session):
+        with patch("adapters.aws.boto3.Session", return_value=session):
             models = AwsKnowledgeAvailability(CONFIG, AWSConfig())._bedrock_models()
         assert models["openai.gpt-6.2-astra"] == BedrockModel(
             "GPT-6.2 Astra",

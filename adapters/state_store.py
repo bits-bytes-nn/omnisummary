@@ -92,11 +92,11 @@ def state_boto_session(config: Config | None):
     trends.json read and write failed on ProfileNotFound."""
     import boto3
 
-    from adapters.aws import available_boto_profile
+    from adapters.aws import session as aws_session
 
     if config is None:
         return boto3.Session()
-    return boto3.Session(profile_name=available_boto_profile(config.aws.profile), region_name=config.aws.region or None)
+    return aws_session(config.aws)
 
 
 def create_state_store(config: Config | None = None) -> StateStore:

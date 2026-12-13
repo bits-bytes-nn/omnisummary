@@ -29,6 +29,7 @@ load_dotenv()
 # would just re-upload it).
 os.environ.pop("STATE_BUCKET", None)
 
+from adapters.aws import session as aws_session
 from adapters.collectors.base import PARK_META_PREVIOUS_SYNC_AT, dump_items_envelope, park_file_key
 from adapters.collectors.rsshub import RSSHubCollector
 from adapters.collectors.youtube import TRANSCRIPT_FLAG, YouTubeCollector
@@ -146,7 +147,7 @@ async def main(source: str) -> None:
             region_name=config.aws.region,
         )
     else:
-        session = boto3.Session(profile_name=config.aws.profile or None, region_name=config.aws.region)
+        session = aws_session(config.aws)
     s3 = session.client("s3")
     # Park HOW the sync went next to the items: a fresh file full of items from 3 of 40 inputs is
     # otherwise indistinguishable from a healthy one.
