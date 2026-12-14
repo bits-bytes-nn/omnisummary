@@ -48,6 +48,10 @@ TRENDS_KEY: str = "trends.json"
 # State-store key for the last source-health state the digest Lambda alerted on (domain.alerting).
 ALERT_STATE_KEY: str = "alert_state.json"
 
+# State-store key for the AI/ML digest Lambda's run-health check: its alert state and the day it began watching each
+# record (application/run_health.py). Apart from alert_state.json, whose source report would forget these names.
+RUN_HEALTH_STATE_KEY: str = "run_health_state.json"
+
 # SSM parameter name (under /{PROJECT_NAME}/{STAGE}/) -> the environment variable holding its
 # value locally. The CDK stack creates each parameter holding SSM_PLACEHOLDER so no secret ever
 # enters a CloudFormation template; scripts/put_secrets.py writes the real values as SecureStrings.

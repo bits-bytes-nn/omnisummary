@@ -19,12 +19,22 @@ from application.digest_pipeline import (
     run_collectors_with_health,
 )
 from application.ports import StateStore
-from domain.alerting import AlertState, decide, unhealthy
+from application.run_health import (
+    TOKEN_REFRESH_CHECK,
+    Expectation,
+    RunHealthState,
+    digest_check,
+    judge,
+    last_digest_run,
+    last_token_refresh,
+)
+from domain.alerting import AlertDecision, AlertState, decide, unhealthy
 from domain.models import DigestResult, HealthReport, RankingHealth
 from entrypoints import bootstrap
 from entrypoints.invocation import invoke_payload
 from shared import Config, get_correlation_id, is_running_in_aws, logger, set_correlation_id
-from shared.constants import ALERT_STATE_KEY, DIGEST_ITEMS_METRIC
+from shared.config import local_editions
+from shared.constants import ALERT_STATE_KEY, DIGEST_ITEMS_METRIC, RUN_HEALTH_STATE_KEY
 
 
 def _emit_digest_items_metric(count: int) -> None:
@@ -59,6 +69,12 @@ def _maybe_alert(
         if decision.ongoing:
             logger.info("Source health unchanged (ongoing: %s); no email", ", ".join(decision.ongoing))
         return
+    if _publish_change("Source Health", decision, list(unhealthy_now), health.summary()):
+        _save_alert_state(state_store, decision.state)
+
+
+def _publish_change(kind: str, decision: AlertDecision, unhealthy_now: list[str], report: str) -> bool:
+    """Email a change-only decision (domain.alerting) as `kind`, or its weekly reminder; True when it went out."""
     fields = {}
     if decision.changed:
         fields["New or changed"] = ", ".join(
@@ -70,17 +86,15 @@ def _maybe_alert(
         fields["Still unhealthy"] = ", ".join(
             f"{name} since {decision.state.sources[name].since.isoformat()}" for name in decision.ongoing
         )
-    fields["Report"] = health.summary()
-    # The sources ride in the subject, so a new failure never hides under a known one's subject, and a recovery
-    # email that is still ALERT names the sources that keep it so.
-    named = decision.changed or (decision.recovered + decision.ongoing) or decision.ongoing or list(unhealthy_now)
-    kind = "Source Health reminder" if decision.reminder else "Source Health"
-    if publish_alert(
-        f"{kind} ({', '.join(named)})",
+    fields["Report"] = report
+    # The names ride in the subject, so a new failure never hides under a known one's subject, and a recovery
+    # email that is still ALERT names the ones that keep it so.
+    named = decision.changed or (decision.recovered + decision.ongoing) or decision.ongoing or unhealthy_now
+    return publish_alert(
+        f"{kind}{' reminder' if decision.reminder else ''} ({', '.join(named)})",
         "ALERT" if decision.changed or decision.reminder or unhealthy_now else "OK",
         fields,
-    ):
-        _save_alert_state(state_store, decision.state)
+    )
 
 
 def _known_sources(config: Config, health: HealthReport) -> set[str] | None:
@@ -191,6 +205,15 @@ async def _run(event: dict[str, Any] | None = None) -> None:
 
     digest_date, reference_time = resolve_digest_window(config, _requested_date(event or {}, config.aws.timezone))
     state_store = bootstrap.state_store(config)
+    try:
+        await _digest(config, digest_date, reference_time, state_store)
+    finally:
+        # After the run, failed or not: a digest that raises every day must not silence the other runs' check.
+        if not config.edition:
+            _watch_runs(config, state_store, datetime.now(ZoneInfo(config.aws.timezone)).date())
+
+
+async def _digest(config: Config, digest_date: date, reference_time: datetime, state_store: StateStore) -> None:
     if already_published(config, digest_date, state_store):
         # The EmptyDigest alarm reads a missing metric as a failed day.
         _emit_digest_items_metric(_stored_story_count(config, digest_date))
@@ -238,6 +261,66 @@ async def _run(event: dict[str, Any] | None = None) -> None:
         _trigger_visual(digest_date)
 
     logger.info("Digest pipeline completed for %s", digest_date)
+
+
+def _watch_runs(config: Config, state_store: StateStore, today: date) -> None:
+    """The run-health check (application.run_health), run by the AI/ML digest Lambda only, after its run: the
+    token refresh's heartbeat is at most aws.threads_token_refresh_days + 2 days old, and every edition in the
+    image has a digest snapshot at most its days_between_runs + 1 days old. Emailed as "Run Health" on a change
+    only, under the same rule as Source Health, with its own state (RUN_HEALTH_STATE_KEY). A check that cannot
+    be read is left out of the report (so its state carries over) and logged; nothing here may fail the run."""
+    try:
+        previous = _run_health_state(state_store)
+        editions = ["", *local_editions()]
+        expectations: list[Expectation] = []
+        known = {TOKEN_REFRESH_CHECK, *(digest_check(edition) for edition in editions)}
+        try:
+            refreshed = last_token_refresh(state_store, config.aws.timezone)
+            expectations.append(
+                Expectation(TOKEN_REFRESH_CHECK, refreshed, config.aws.threads_token_refresh_days + 2, "token refresh")
+            )
+        except Exception:
+            logger.warning("Run health: could not read the token refresh heartbeat", exc_info=True)
+        for edition in editions:
+            try:
+                edition_config = Config.load(edition) if edition else config
+                max_age = edition_config.aws.days_between_runs + 1
+                memory = bootstrap.memory_store(config, edition=edition)
+                expectations.append(
+                    Expectation(digest_check(edition), last_digest_run(memory, today, max_age), max_age, "digest run")
+                )
+            except Exception:
+                logger.warning("Run health: could not check the '%s' edition's runs", edition or "ai", exc_info=True)
+        report, watching = judge(expectations, previous, today, known)
+        logger.info("Run health report:\n%s", _run_health_text(report))
+        decision = decide(previous.alerts, report, today, known=known)
+        if decision.email and not _publish_change(
+            "Run Health", decision, list(unhealthy(report, None)), _run_health_text(report)
+        ):
+            # Not sent: keep the alert state so the change is sent next run; the watch dates still stand.
+            decision = decision.model_copy(update={"state": previous.alerts})
+        state_store.write(
+            RUN_HEALTH_STATE_KEY, RunHealthState(alerts=decision.state, watching=watching).model_dump_json()
+        )
+    except Exception:
+        logger.error("Run health check failed", exc_info=True)
+
+
+def _run_health_text(report: HealthReport) -> str:
+    return "\n".join(
+        f"[{s.status.value.upper()}] {s.name}" + (f": {s.detail}" if s.detail else "") for s in report.sources
+    )
+
+
+def _run_health_state(state_store: StateStore) -> RunHealthState:
+    """The saved state; a store that cannot be read raises (the check is skipped, the state kept), and only a
+    state that no longer parses starts fresh: overwriting it after a failed read would restart every grace."""
+    raw = state_store.read(RUN_HEALTH_STATE_KEY)
+    try:
+        return RunHealthState.model_validate_json(raw) if raw else RunHealthState()
+    except ValueError:
+        logger.warning("The run-health state does not parse; starting fresh", exc_info=True)
+        return RunHealthState()
 
 
 def _stored_story_count(config: Config, digest_date: date) -> int:

@@ -1,14 +1,17 @@
 from __future__ import annotations
 
 import logging
+from datetime import UTC, datetime
 from typing import Any
 
 import boto3
 import httpx
 
 from adapters.aws import resolve_secret, secret_parameter_name
+from adapters.state_store import create_state_store
 from shared import logger, set_correlation_id
 from shared.constants import THREADS_TOKEN_SECRET
+from shared.naming import THREADS_REFRESH_HEARTBEAT
 
 # httpx logs each request URL at INFO, and this one carries the token in its query string: pinned so a
 # Lambda log level raised to INFO cannot write the token to CloudWatch.
@@ -78,4 +81,17 @@ def handler(event: dict[str, Any], context: Any) -> dict[str, Any]:
     except Exception as e:
         logger.error("Failed to write refreshed Threads token to SSM: %s", e)
         raise
+    _record_refresh()
     return {"statusCode": 200, "body": "refreshed"}
+
+
+def _record_refresh() -> None:
+    """Leave the heartbeat the AI/ML digest Lambda's run-health check reads (application.run_health): a rule that
+    stopped firing fails no invoke, so only a missing refresh can tell. The state store comes from the function's
+    env (STATE_BUCKET, S3_PREFIX), with no config to load. A failed write raises: the token is renewed, but the
+    Errors alarm says now what the run-health check would otherwise report days later as a refresh that stopped."""
+    try:
+        create_state_store().write_json(THREADS_REFRESH_HEARTBEAT, {"refreshed_at": datetime.now(UTC).isoformat()})
+    except Exception as e:
+        logger.error("Threads token refreshed, but its heartbeat could not be written: %s", e)
+        raise RuntimeError("Threads token refreshed and stored, but its heartbeat could not be written") from e

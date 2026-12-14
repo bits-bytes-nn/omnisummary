@@ -92,7 +92,7 @@ entrypoints  →  adapters  →  application  →  domain  →  shared
 |------|------|
 | `entrypoints/` | 조립 지점 `bootstrap.py`(어댑터를 만들어 유스케이스에 넘긴다: 언어 모델, 상태 저장소, AgentCore Memory, 수집기 레지스트리, Threads, 이미지 렌더러, 리서치 포트)와 Lambda 핸들러 세 개(`digest_handler`, 다이제스트 Lambda가 비동기로 부르는 `visual_handler`, `threads_refresh_handler`). 알림 문구와 재게시 명령처럼 배포 환경을 아는 코드도 여기 있다. `invocation.py`는 이벤트 페이로드와 남은 실행 시간(`remaining_deadline`)을 읽고, `image_check.py`는 빌드한 이미지에서 핸들러 import와 설정 검사를 한다(CI와 `release.sh`가 같은 것을 돌린다). 리서치 쪽은 CLI 계약(`research_contract.py`: 인자, 결과 모양, 종료 코드), 실행(`research_run.py`), Runtime 컨테이너 서버(`research_runtime.py`), 되읽기(`recall_run.py`)다 |
 | `adapters/` | 포트 구현. Bedrock(`bedrock.py`: 단계별 모델을 만드는 팩토리, 모델 플래그는 `shared/models.py`), AWS 세션과 SSM 비밀값(`aws.py`), S3·로컬 상태 저장소(`state_store.py`), AgentCore Memory(`memory.py`), SNS 알림(`alerts.py`), EMF 메트릭(`metrics.py`), Threads API와 `ThreadsGateway`(`threads.py`), OpenAI 이미지(`openai_images.py`), Tavily·OpenAlex(`research_backends.py`)와 OG 이미지(`og_image.py`), AWS Knowledge MCP와 Bedrock 목록으로 리전 제공 현황을 읽는 `aws_knowledge.py`, 리서치 Runtime 클라이언트(`agentcore_runtime.py`), 수집기(`collectors/`: `BaseCollector`, 공유 park 파일 로더, RSS·Reddit·RSSHub·YouTube·WebSearch·NaverResearch·AWSWhatsNew), Strands 리서치 에이전트(`research_agent.py`)와 그 도구(`research_tools.py`, 모델이 읽는 시그니처와 docstring만 있고 규칙은 `application/research.py`에 있다) |
-| `application/` | 포트 정의(`ports.py`: `LanguageModels`, `ImageRenderer`, `ThreadsPublisher`, `StateStore`, `MemoryStore`, `ContentSource`, `ResearchSources`, `AvailabilityFacts`)와 유스케이스. 다이제스트 흐름(`digest_pipeline.py`: `run_collectors_with_health`, `run_pipeline`, `persist_digest`, `publish_inline`, `already_published`, `resolve_digest_window`), `ContentRanker`, `DigestGenerator`, `TrendTracker`, `DailyVisualMaker`와 `VisualGenerator`, `DigestPublisher`, 리서치 실행 규칙(`research.py`: 인용 검사, 사실 확인, 전달), 원장(`history.py`), 근거 시사점 검색(`evidence.py`), 리전·언어 제공 사실(`availability.py`), 프롬프트(`prompts/`: 프롬프트 클래스와, 판마다 다르지 않은 공유 문구 `rules.py`의 `KOREAN_STYLE_RULES`·`DIGEST_LANGUAGE_RULES`·만화 화풍과 가드레일·화자 시트) |
+| `application/` | 포트 정의(`ports.py`: `LanguageModels`, `ImageRenderer`, `ThreadsPublisher`, `StateStore`, `MemoryStore`, `ContentSource`, `ResearchSources`, `AvailabilityFacts`)와 유스케이스. 다이제스트 흐름(`digest_pipeline.py`: `run_collectors_with_health`, `run_pipeline`, `persist_digest`, `publish_inline`, `already_published`, `resolve_digest_window`), `ContentRanker`, `DigestGenerator`, `TrendTracker`, `DailyVisualMaker`와 `VisualGenerator`, `DigestPublisher`, 리서치 실행 규칙(`research.py`: 인용 검사, 사실 확인, 전달), 원장(`history.py`), 근거 시사점 검색(`evidence.py`), 리전·언어 제공 사실(`availability.py`), 예약 실행 감시(`run_health.py`), 프롬프트(`prompts/`: 프롬프트 클래스와, 판마다 다르지 않은 공유 문구 `rules.py`의 `KOREAN_STYLE_RULES`·`DIGEST_LANGUAGE_RULES`·만화 화풍과 가드레일·화자 시트) |
 | `domain/` | 외부 의존이 없는 규칙. 모델(`models.py`), URL 정규화와 중복 제거(`aggregator.py`), 포맷(`formatting.py`), Threads 게시물 렌더링(`renderers.py`), 알림을 보낼지 정하는 상태 전이(`alerting.py`), 다이제스트 스냅샷(`digest_snapshot.py`의 값 객체 `DigestSnapshot`) |
 | `shared/` | 공통 커널. config(판마다 정하는 값), constants, 모델 단계와 내장 모델 플래그·가격(`models.py`), logger, CDK와 코드가 함께 쓰는 이름(`naming.py`), 순수 헬퍼(`utils.py`: 재시도, LLM JSON 파싱) |
 | `main.py` | 다이제스트 로컬 CLI. 어댑터는 `bootstrap`에서 받고, 저장한 뒤 `publish_inline`으로 그 자리에서 게시한다 |
@@ -344,7 +344,7 @@ reddit은 서브레딧 전체를 요청 한 번으로 받으니([§4.5](#45-redd
 | `timezone` | 다이제스트 날짜의 기준 TZ(기본 `Asia/Seoul`) |
 | `digest_cron_hour` / `digest_cron_minute` | EventBridge 크론(UTC 기준) |
 | `digest_cron_weekday` | 크론의 요일(UTC 기준). `*`(기본)는 매일, `FRI`는 주 1회다. `*`나 요일 하나(이름 또는 번호)만 받고, 목록·범위와 `?`, `L`, `#`은 config 로드에서 거부한다. 매일 도는 판의 규칙 이름은 `-daily-digest`이고 요일을 정한 판은 `-digest-fri`처럼 요일이 붙는다. 여기서 나오는 실행 간격(`days_between_runs`, 매일 1, 주간 7)이 수집 창의 최소 길이(`24 × 간격 + 24 - 실행 시각`), URL 장부 보존 기간(간격보다 길어야 한다), 빈 다이제스트 알람의 평가 기간을 정한다 |
-| `threads_token_refresh_days` | Threads 장기 토큰(60일 만료, 발급 하루 뒤부터 갱신 가능)의 갱신 주기(기본 7일, 59 이하). 주기가 길면 한 번 실패했을 때 다음 시도 전에 토큰이 만료된다 |
+| `threads_token_refresh_days` | Threads 장기 토큰(60일 만료, 발급 하루 뒤부터 갱신 가능)의 갱신 주기(기본 7일, 59 이하). 주기가 길면 한 번 실패했을 때 다음 시도 전에 토큰이 만료된다. 마지막 갱신이 이 주기 + 2일보다 오래되면 Run Health 알림이 간다([§8](#알림)) |
 | `state_bucket_name`, `s3_prefix` | 상태 버킷(비우면 계정과 리전마다 겹치지 않는 `<project>-<stage>-state-<account>-<region>`, `shared/naming.py`의 `state_bucket_name`. 첫 배포 뒤에는 바꾸지 않는다. 로컬 X/YouTube 동기화는 이름을 직접 읽으므로 그때는 명시한다)과 키 접두사. 다른 판의 설정은 AI판과 같은 `state_bucket_name`을 써야 한다(`deploy.py`가 확인한다) |
 | `s3_sync_user` | 로컬 동기화용 IAM 사용자. 설정하면 스택이 `<s3_prefix>/*`에 대한 PutObject만 준다. 스택은 사용자를 만들지 않으므로 이미 있는 사용자여야 한다 |
 | `monthly_budget_usd` | `Project` 태그 기준 월 예산(실제 80%, 예측 100%에서 알림)과 비용 이상 탐지(하루치 예산 이상의 이상이면 알림). 0이거나 `ALERT_EMAIL`이 없으면 만들지 않는다. Billing에서 `Project` 비용 할당 태그를 활성화해야 예산이 $0이 아닌 실제 지출을 본다 |
@@ -1235,7 +1235,10 @@ D-day 당일과 이후에는 `countdown_after`로 카운트업한다. 코드 기
 
 **토큰 갱신.** `entrypoints/threads_refresh_handler.py`와 EventBridge 스케줄(`threads_token_refresh_days`)이 60일 만료 장기 토큰을 갱신해 SSM에 재기록한다
 ([§11](#application_stack)). 토큰은 갱신 요청의 쿼리 문자열에 실리고 httpx는 오류 문구에 요청 URL을 넣으므로, 실패는 상태 코드와 응답 앞부분만 로그에 남기고 URL 없는
-예외를 `from None`으로 다시 던진다. 그대로 `str(e)`를 남기면 첫 갱신 실패에서 장기 토큰이 CloudWatch에 적힌다.
+예외를 `from None`으로 다시 던진다. 그대로 `str(e)`를 남기면 첫 갱신 실패에서 장기 토큰이 CloudWatch에 적힌다. SSM에 쓴 뒤에는 AI판 상태 접두사에
+하트비트(`<s3_prefix>/digest_state/threads_token_refreshed.json`, `{"refreshed_at": <UTC ISO>}`)를 남긴다. 스케줄 규칙이 꺼지면 실패하는 실행이 없어 오류 알람이
+울리지 않으니, 갱신이 멈춘 것은 이 파일이 낡는 것으로만 보인다([§8](#알림)의 Run Health). 하트비트 쓰기가 실패하면 토큰은 갱신됐어도 raise해서 Errors 알람이 바로
+원인을 알린다.
 
 독자 댓글 자동 답글은 두지 않는다([결정 기록](decisions.md#2026-12-13-댓글-자동-답글-제거-운영자-결정)).
 
@@ -1611,6 +1614,22 @@ STALE과 DEGRADED는 실패가 아니니 `failed_sources`에 들어가지 않는
 - 메일은 New or changed, Recovered, Still unhealthy를 나눠 담고 subject에 해당 소스 이름을 넣는다. EMPTY는 지목한 소스만 포함해 reddit이나 X의 조용한 날이 매일
   페이징하지 않는다. 알림을 받았을 때 할 일은 [운영 문서](operations.md#source-health)에 있다.
 
+**예약 실행 감시(`_watch_runs`, AI판 다이제스트 Lambda, `application/run_health.py`).** 실행이 시작조차 되지 않으면(스케줄 규칙이 꺼졌거나 EventBridge가 건너뜀)
+실패한 호출이 없으니 오류 알람이 울리지 않는다. 그런 실행 둘을 매일 도는 AI판 다이제스트 Lambda가 실행 뒤에(실패한 실행 뒤에도) 확인한다.
+
+- Threads 토큰 갱신: 하트비트(`threads_token_refreshed.json`)가 `aws.threads_token_refresh_days` + 2일(기본 9일) 이내다. 규칙이 꺼진 채 두면 60일째 토큰이 조용히 죽는다.
+- 판마다 다이제스트 실행: 이미지에 있는 판(AI판과 `local_editions()`)마다 가장 최근 스냅샷(AgentCore Memory, 그 판의 세션)이 그 판의 `days_between_runs` + 1일(매일 2일,
+  주간 8일) 이내다. 0건 다이제스트도 스냅샷은 남으니 '실행됨'으로 센다. 0건은 EmptyDigest 알람의 몫이다. 금요일 주간 실행이 빠지면 일요일 19:00 확인에서 알린다.
+- 기록이 없으면 감시가 그 이름을 처음 본 날에 기록이 생긴 것으로 친다. 첫 배포와 나중에 추가한 판이 방금 실행된 것과 같은 유예를 받고, 끝내 기록이 생기지 않으면 유예가
+  끝난 날 알린다. 처음 본 날은 상태 파일의 `watching`에 남는다.
+- 메일은 Source Health와 같은 규칙(`domain/alerting.py`의 `decide`, 바뀔 때만, 진행 중이면 주 1회)으로 `Run Health`라는 이름으로 간다. 상태는
+  `<prefix>/digest_state/run_health_state.json`에 따로 둔다. `alert_state.json`에 두면 소스 보고가 모르는 이름이라 날마다 지워졌다가 새것으로 다시 알린다.
+- 읽지 못한 확인(S3·Memory 오류, 판 설정 로드 실패)은 그날 보고에서 빼고 로그만 남긴다. 그러면 그 이름의 이전 상태가 그대로 이어져 거짓 회복 메일이 가지 않는다. 상태 파일
+  자체를 읽지 못하면 그날 감시를 통째로 건너뛴다(덮어쓰면 모든 유예가 다시 시작된다). 감시의 어떤 실패도 다이제스트 실행을 실패시키지 않는다.
+- CloudWatch 알람으로 두지 않은 이유는 기간 × 평가 횟수가 7일로 막혀 주간 간격이 그 경계에 걸리기 때문이다
+  ([결정 기록](decisions.md#2026-12-15-돌지-않은-예약-실행은-매일-도는-코드가-확인한다)). AI판 자기 실행이 빠진 날은 감시도 돌지 않지만, 매일 판의 EmptyDigest 알람이
+  데이터 없음을 위반으로 세어 잡는다.
+
 **랭킹 헬스 알림(`_maybe_alert_ranking`, 파이프라인 이후).** 수집기 알림은 파이프라인 이전 호출을 그대로 두고, 랭킹 판정은 별도로 게시한다. 파이프라인 예외가 수집기 알림을
 삼켜서는 안 된다. 랭킹이 DEGRADED여도 커버리지가 `pipeline.ranking_alert_min_coverage`(기본 0.8) 이상이면 로그만 남기고, 그 아래일 때만 알린다. 그 위의 실패는 대개
 모델 응답이 스키마 밖이었던 경우라 운영자가 할 일이 없다([운영 문서](operations.md#ranking-health)).
@@ -1973,7 +1992,7 @@ ECR 리포(`{project}-{stage}-agent`, Lambda 이미지와 리서치 Runtime 이�
 - 역할은 판마다 하나(AI판 다이제스트와 비주얼 Lambda의 `LambdaRole`, 다른 판의 `<판>LambdaRole`)와 토큰 갱신 Lambda의 `TokenRefreshRole`이다. 판마다 자기 비주얼 함수만
   호출한다. 다른 판은 AI판 접두사 아래의 자기 접두사에 살기 때문에 `LambdaRole`에는 다른 판 상태 접두사에 대한 S3 `Deny`가 걸리고, 다른 판 역할은 자기 접두사만 받는다.
 - `ssm:GetParameter`는 `/{project}/{stage}/*`로 스코프한다. 토큰 갱신 역할은 Threads 토큰과 사용자 id 두 파라미터만 읽고, `ssm:PutParameter`는 Threads 토큰 파라미터
-  하나로 그 역할에만 준다.
+  하나로 그 역할에만 준다. 토큰 갱신 역할의 S3 권한은 하트비트 키 하나(`<s3_prefix>/digest_state/threads_token_refreshed.json`)의 `s3:PutObject`뿐이다.
 - `bedrock:InvokeModel`과 `bedrock:CountTokens`는 foundation-model과 inference-profile, application-inference-profile ARN으로 스코프한다. Lambda는 스트리밍하지 않으니
   스트리밍 호출 액션은 주지 않는다(리서치 Runtime 역할만 받는다). 마지막 ARN 타입은 별도 리소스 타입이며 필수다. 모델 리졸버가 비용 귀속용 application inference profile을
   선호하니, 빠뜨리면 프로필이 존재하는 순간 모든 Bedrock 호출이 AccessDenied가 되어 그날 다이제스트 전체가 죽는다. `bedrock:GetInferenceProfile`과
@@ -1994,7 +2013,7 @@ ECR 리포(`{project}-{stage}-agent`, Lambda 이미지와 리서치 Runtime 이�
 
 판마다 다이제스트 Lambda(DockerImage, 15분, 1024MB)와 데일리 비주얼 Lambda(DockerImage, 비동기, 15분, 512MB, 동시 실행 1), Threads 토큰 갱신 Lambda(DockerImage, 1분) 하나,
 판마다 EventBridge 다이제스트 크론(설정의 시, 분, 요일), EventBridge Threads 토큰 갱신 스케줄(`threads_token_refresh_days`, 60일 만료 안쪽에서 토큰을 갱신해 SSM에 재기록한다),
-시크릿용 SSM 파라미터, 그리고 SNS로 향하는 CloudWatch 알람([§12](#12-관측성))을 만든다. Lambda가 모두 같은 이미지를 쓰고 핸들러만 다르다.
+시크릿용 SSM 파라미터, 그리고 SNS로 향하는 CloudWatch 알람([§12](#12-관측성))을 만든다. Lambda가 모두 같은 이미지를 쓰고 핸들러만 다르다. 토큰 갱신 Lambda는 하트비트를 쓰려고 AI판의 `STATE_BUCKET`과 `S3_PREFIX`를 받는다([§5.8](#58-threads-전달-adaptersthreadspy-enable_threads_post)).
 
 **재시도와 DLQ.** 다이제스트와 비주얼 Lambda는 `retry_attempts=0`에 SQS DLQ(`foundation.async_dlq`로 `on_failure`)를 붙인다. Threads 갱신 Lambda도 `retry_attempts=0`이고
 DLQ는 없다. 명시값이 없으면 비동기 재시도 2회가 기본이다. 파이프라인이 멱등이 아니고 Threads는 idempotency key가 없어서 재시도가 이중 게시를 일으키니, 자동 재시도 대신 실패
@@ -2053,8 +2072,8 @@ Timeout, 판마다 EmptyDigest, DLQ 하나.
   간격(`aws.days_between_runs`, 매일 1, 주간 7)이다. CloudWatch는 1시간 이상 기간에서 `evaluation_periods × period ≤ 604800s`(7일)로 제한한다.
   - 매일 판: 데이터 없음도 위반으로 센다(missing-data=BREACHING). 0건 게시와 돌지 않은 날을 모두 잡는다.
   - 주간 판: 데이터 없음을 위반으로 세지 않고(NOT_BREACHING), 7일 중 0건인 날이 하나라도 있으면 울린다(`datapoints_to_alarm=1`). 실행 없는 엿새와 첫 실행 전이 실패가 아니기
-    때문이다. 대신 주간 실행이 통째로 빠지면 이 알람은 울리지 않고 Lambda 오류 알람과 로그로만 보인다
-    ([결정 기록](decisions.md#2026-12-13-주간-판의-빈-다이제스트-알람은-0건만-잡는다)).
+    때문이다([결정 기록](decisions.md#2026-12-13-주간-판의-빈-다이제스트-알람은-0건만-잡는다)). 주간 실행이 통째로 빠진 주는 이 알람이 잡지 못하고 AI판 다이제스트
+    Lambda의 Run Health 알림이 잡는다([§8](#알림)).
 - **AsyncDLQAlarm** — async DLQ에 메시지가 쌓이면 알린다. 실패한 digest나 visual 실행이 대기 중이라는 뜻이다.
 
 딥 리서치 Runtime에는 CloudWatch 알람이 없다. 호출이 동기라 실패는 클라이언트의 종료 코드와 `error` 필드로 호출자에게 바로 돌아가고, Runtime 로그 그룹
