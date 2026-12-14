@@ -25,6 +25,7 @@ from shared.naming import (
     SCORED_TEXTS_PREFIX,
     STATE_DIR,
     THREADS_IMAGE_PREFIX,
+    THREADS_REFRESH_HEARTBEAT,
     TOKEN_REFRESH_ROLE_KEY,
     alerts_topic_name,
     async_dlq_name,
@@ -244,6 +245,14 @@ class OmniSummaryFoundationStack(Stack):
                 resources=[
                     f"arn:aws:ssm:{self.region}:{self.account}:parameter/{project_name}/{stage}/{THREADS_TOKEN_SECRET}"
                 ],
+            )
+        )
+
+        # And its heartbeat, one key under the AI/ML edition's digest_state, for the run-health check to read.
+        self.token_refresh_role.add_to_policy(
+            iam.PolicyStatement(
+                actions=["s3:PutObject"],
+                resources=[self.state_bucket.arn_for_objects(f"{root}{STATE_DIR}{THREADS_REFRESH_HEARTBEAT}")],
             )
         )
 

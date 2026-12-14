@@ -16,7 +16,7 @@ from infrastructure.application_stack import OmniSummaryApplicationStack
 from infrastructure.foundation_stack import OmniSummaryFoundationStack
 from shared import Config
 from shared.constants import DIGEST_ITEMS_METRIC, METRIC_NAMESPACE, SSM_PLACEHOLDER, SSM_SECRET_ENV_VARS
-from shared.naming import metric_dimensions
+from shared.naming import STATE_DIR, THREADS_REFRESH_HEARTBEAT, metric_dimensions
 
 # The TRACKED config, matching what scripts/ci_synth.py synths: config/config.yaml is gitignored,
 # so asserting against Config.load() checked a different stack locally than in CI (where it fell
@@ -201,8 +201,27 @@ class TestFoundationStack:
             "bedrock:InvokeModel",
         }
         assert "ssm:PutParameter" in refresh
-        assert not refresh & forbidden
+        assert not refresh & forbidden - {"s3:PutObject"}
         assert "ssm:PutParameter" not in pipeline and "lambda:InvokeFunction" in pipeline
+
+    def test_the_refresh_role_writes_only_its_heartbeat(self, templates):
+        foundation, application = templates
+        writes = [
+            statement["Resource"]
+            for policy in foundation.find_resources("AWS::IAM::Policy").values()
+            if "TokenRefreshRole" in str(policy["Properties"].get("Roles"))
+            for statement in policy["Properties"]["PolicyDocument"]["Statement"]
+            if "s3:" in json.dumps(statement["Action"])
+        ]
+        assert len(writes) == 1
+        assert json.dumps(writes[0]).endswith(f'/{STATE_DIR}{THREADS_REFRESH_HEARTBEAT}"]]}}')
+        [refresh] = [
+            fn
+            for fn in application.find_resources("AWS::Lambda::Function").values()
+            if "threads-refresh" in json.dumps(fn["Properties"].get("FunctionName"))
+        ]
+        env = refresh["Properties"]["Environment"]["Variables"]
+        assert {"STATE_BUCKET", "S3_PREFIX"} <= set(env) and env["S3_PREFIX"].endswith("digest_state")
 
     def test_no_role_is_left_for_the_removed_comment_replies(self, templates):
         foundation, _ = templates

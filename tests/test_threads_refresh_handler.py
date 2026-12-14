@@ -1,8 +1,25 @@
+import json
 from unittest.mock import MagicMock, patch
 
 import pytest
 
 from entrypoints import threads_refresh_handler as h
+from shared.naming import THREADS_REFRESH_HEARTBEAT
+from tests.fakes import MemoryStateStore
+
+
+@pytest.fixture(autouse=True)
+def heartbeat_store(monkeypatch):
+    store = MemoryStateStore()
+    monkeypatch.setattr(h, "create_state_store", lambda: store)
+    return store
+
+
+def _refreshed() -> MagicMock:
+    resp = MagicMock()
+    resp.is_error = False
+    resp.json.return_value = {"access_token": "NEW"}
+    return resp
 
 
 class TestThreadsRefreshHandler:
@@ -84,4 +101,30 @@ class TestThreadsRefreshHandler:
             with patch.object(h.httpx, "get", return_value=resp):
                 with patch.object(h.boto3, "client", return_value=ssm):
                     with pytest.raises(RuntimeError, match="denied"):
+                        h.handler({}, None)
+
+    def test_a_successful_refresh_leaves_the_heartbeat(self, heartbeat_store):
+        with patch.object(h, "resolve_secret", return_value="OLD"):
+            with patch.object(h.httpx, "get", return_value=_refreshed()):
+                with patch.object(h.boto3, "client"):
+                    h.handler({}, None)
+        stamp = json.loads(heartbeat_store.read(THREADS_REFRESH_HEARTBEAT) or "{}")["refreshed_at"]
+        assert stamp.endswith("+00:00")
+
+    def test_a_failed_refresh_leaves_no_heartbeat(self, heartbeat_store):
+        ssm = MagicMock()
+        ssm.put_parameter.side_effect = RuntimeError("denied")
+        with patch.object(h, "resolve_secret", return_value="OLD"):
+            with patch.object(h.httpx, "get", return_value=_refreshed()):
+                with patch.object(h.boto3, "client", return_value=ssm):
+                    with pytest.raises(RuntimeError):
+                        h.handler({}, None)
+        assert heartbeat_store.read(THREADS_REFRESH_HEARTBEAT) is None
+
+    def test_a_heartbeat_that_cannot_be_written_raises(self, heartbeat_store, monkeypatch):
+        monkeypatch.setattr(heartbeat_store, "write", MagicMock(side_effect=RuntimeError("AccessDenied")))
+        with patch.object(h, "resolve_secret", return_value="OLD"):
+            with patch.object(h.httpx, "get", return_value=_refreshed()):
+                with patch.object(h.boto3, "client"):
+                    with pytest.raises(RuntimeError, match="heartbeat"):
                         h.handler({}, None)
