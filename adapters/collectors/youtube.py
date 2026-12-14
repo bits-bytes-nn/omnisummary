@@ -15,6 +15,7 @@ from adapters.aws import resolve_secret
 from domain.models import CollectedItem
 from shared import SourceType, logger, retry_async
 from shared.config import YouTubeCollectorConfig
+from shared.naming import YOUTUBE_PARK_FILE
 
 from .base import (
     RETRIABLE_STATUS_CODES,
@@ -115,7 +116,7 @@ class YouTubeCollector(BaseCollector):
         # metadata but yields transcript-less items, so the S3 file is strongly preferred.
         parked = await asyncio.to_thread(
             load_items_from_s3,
-            "youtube_items.json",
+            YOUTUBE_PARK_FILE,
             max_age_hours=self.config.park_max_age_hours,
             timeout=self.config.request_timeout,
         )

@@ -771,3 +771,32 @@ def test_an_empty_content_element_does_not_hide_the_summary():
         metadata={},
     )
     assert [it.text for it in items] == ["The real summary."]
+
+
+def _feed_with_entries_hours_ago(*hours: float):
+    import feedparser
+
+    now = datetime.now(UTC)
+    items = "".join(
+        f"<item><title>t{h}</title><link>https://e.com/{h}</link>"
+        f"<pubDate>{(now - timedelta(hours=h)).strftime('%a, %d %b %Y %H:%M:%S +0000')}</pubDate></item>"
+        for h in hours
+    )
+    return feedparser.parse(f"<rss><channel>{items}</channel></rss>"), now
+
+
+def test_a_feed_whose_oldest_entry_is_inside_the_window_is_reported_capped():
+    # GeekNews: 20 entries over about 11 hours against a 30-hour window, so the earlier posts were never offered.
+    from adapters.collectors.base import capped_before_window
+
+    feed, now = _feed_with_entries_hours_ago(1, 6, 11)
+    assert capped_before_window(feed, lookback_hours=30, reference_time=now) == pytest.approx(10, abs=0.01)
+
+
+def test_a_feed_reaching_back_past_the_window_or_nearly_empty_is_not_capped():
+    from adapters.collectors.base import capped_before_window
+
+    feed, now = _feed_with_entries_hours_ago(1, 40)
+    assert capped_before_window(feed, lookback_hours=30, reference_time=now) is None
+    feed, now = _feed_with_entries_hours_ago(2)
+    assert capped_before_window(feed, lookback_hours=30, reference_time=now) is None

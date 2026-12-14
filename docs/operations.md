@@ -164,7 +164,7 @@ tail -1 digest_state/last_park_sync_rsshub.txt          # 정상 동기화의 �
 
 | Detail | 뜻 | 할 일 |
 |--------|----|-------|
-| `published TEXT-ONLY` | 만화 없이 글만 올라갔다. 괄호 안에 원인이 붙는다 | 원인을 고친다. `organization_spend_limit_exceeded`면 OpenAI 플랫폼의 Organization > Limits에서 지출 한도를 올린다(조직 단위라 다른 판의 다음 실행도 막힌다). `OPENAI_API_KEY missing or unreadable`이면 SSM 값을, `ran past its deadline`이면 로그를 본다. 만화까지 다시 올리려면 Threads 앱에서 그날 글을 지운 뒤 visual Lambda에 `{"digest_date": "YYYY-MM-DD", "force_republish": true}`를 넘긴다. 만화를 새로 그리므로 이미지 비용이 다시 들고 그림도 달라진다. 지우지 않고 다시 올리면 그날 글이 둘이 된다. 편집기가 일부러 그리지 않은 날(`intentional`)은 고칠 것이 없다 |
+| `published TEXT-ONLY` | 만화 없이 글만 올라갔다. 괄호 안에 원인이 붙는다 | 원인을 고친다. `organization_spend_limit_exceeded`면 OpenAI 플랫폼의 Organization > Limits에서 지출 한도를 올린다(조직 단위라 다른 판의 다음 실행도 막힌다). `OPENAI_API_KEY missing or unreadable`이면 SSM 값을, `ran past its deadline`이면 로그를 본다. 만화까지 다시 올리려면 Threads 앱에서 그날 글을 지운 뒤 visual Lambda에 `{"digest_date": "YYYY-MM-DD", "force_republish": true}`를 넘긴다. 만화를 새로 그리므로 이미지 비용이 다시 들고 그림도 달라진다. 지우지 않고 다시 올리면 그날 글이 둘이 된다. 편집기가 일부러 그리지 않은 날은 알림이 오지 않는다(고칠 것이 없다) |
 | `reply chain incomplete` | 첫 글은 있고 답글 일부가 빠졌다 | Threads 앱에서 그날 첫 글과 답글을 지운 뒤 알림의 `force_republish: true` 명령으로 저장된 다이제스트를 다시 올린다 |
 | `Standalone posts` 항목이 있다 | 답글이 첫 글 아래가 아니라 별도 게시물로 올라갔다 | 첫 글을 지워도 이 게시물은 남으니 함께 지운 뒤 다시 올린다 |
 | `the root is live but no story reply landed under it` | 첫 글만 올라갔다(답글이 실패했거나 별도 게시물로 올라갔다) | 첫 글(과 별도 게시물)을 지운 뒤 알림의 `force_republish: true` 명령을 실행한다 |
@@ -198,7 +198,7 @@ threads-refresh의 둘, DLQ 하나다(세 판이면 18개). 아래 이름은 CDK
 | `ThreadsRefreshErrorsAlarm` | Threads 토큰 갱신이 실패했다 | `/aws/lambda/<project>-<stage>-threads-refresh`의 `HTTP …(code=…, type=…)`를 본다. `code=190`이면 [토큰을 새로 받는다](#threads-토큰이-무효가-됐을-때). 일시적인 오류면 다음 주기에 다시 시도되고, 바로 확인하려면 `aws lambda invoke --profile <profile> --region <region> --function-name <project>-<stage>-threads-refresh /dev/stdout`으로 한 번 부른다 |
 | 같은 이름의 `…TimeoutAlarm` | 실행 시간이 타임아웃(digest·visual 15분, threads-refresh 1분)의 90%에 닿았다 | 어느 단계가 느렸는지 로그를 본다 |
 | `EmptyDigestAlarm`, 매일 도는 판의 `<Edition>EmptyDigestAlarm` | 24시간 동안 게시할 기사가 0건이었거나 다이제스트가 돌지 않았다 | 그 판의 digest Lambda 로그를 본다. 첫 배포 뒤 첫 실행 전까지는 데이터가 없어 울린다 |
-| 매주 도는 판의 `<Edition>EmptyDigestAlarm`(예: `AwsEmptyDigestAlarm`) | 지난 7일 중 게시할 기사 0건으로 끝난 실행이 있다 | 그 판의 digest Lambda 로그를 본다. 데이터가 없는 날을 위반으로 세지 않으므로 쉬는 6일과 첫 실행 전에는 울리지 않고, 실행 자체가 빠진 주는 Lambda 오류 알람과 로그로만 보인다([결정 기록](decisions.md#2026-12-13-주간-판의-빈-다이제스트-알람은-0건만-잡는다)) |
+| 매주 도는 판의 `<Edition>EmptyDigestAlarm`(예: `AwsEmptyDigestAlarm`) | 지난 7일 중 게시할 기사 0건으로 끝난 실행이 있다 | 그 판의 digest Lambda 로그를 본다. 데이터가 없는 날을 위반으로 세지 않으므로 쉬는 6일과 첫 실행 전에는 울리지 않고, 실행이 시작조차 안 된 주(스케줄 규칙이 꺼졌거나 EventBridge가 건너뜀)는 어떤 알람도 울리지 않는다. 오류 알람은 시작한 뒤 실패한 실행만 잡는다. 그래서 게시일(금요일) 오후에 그 주 게시물이 올라왔는지 직접 본다([결정 기록](decisions.md#2026-12-13-주간-판의-빈-다이제스트-알람은-0건만-잡는다)) |
 | `AsyncDLQAlarm` | 실패한 digest·visual 실행이 DLQ에 쌓였다 | 아래 '그날을 다시 올리기'를 따른다 |
 
 ## 그날을 다시 올리기

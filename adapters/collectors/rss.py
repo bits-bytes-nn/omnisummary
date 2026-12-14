@@ -3,6 +3,7 @@ from __future__ import annotations
 import asyncio
 import statistics
 from collections import Counter
+from datetime import datetime
 from urllib.parse import urlparse
 
 from adapters.research_backends import access_controlled, extract_pages
@@ -12,6 +13,7 @@ from shared.config import RSSCollectorConfig
 
 from .base import (
     BaseCollector,
+    capped_before_window,
     feed_entry_content,
     feed_text,
     fetch_feed_with_retry,
@@ -36,6 +38,11 @@ CUT_SHORT_FLAG = "cut_short_content"
 class RSSCollector(BaseCollector):
     config: RSSCollectorConfig
 
+    def __init__(self, config: RSSCollectorConfig, *, reference_time: datetime | None = None) -> None:
+        super().__init__(config, reference_time=reference_time)
+        # Feeds whose own entry cap ended before the window start this run: {url: (entries, hours spanned)}.
+        self._capped: dict[str, tuple[int, float]] = {}
+
     async def collect(self) -> list[CollectedItem]:
         if not self.config.feeds:
             logger.info("No RSS feeds configured, skipping")
@@ -46,6 +53,7 @@ class RSSCollector(BaseCollector):
         # which has to stay inside the digest Lambda's 15-minute budget. The semaphore is created
         # HERE (on the running loop, never at import/__init__). Mirrors rsshub.max_concurrency.
         semaphore = asyncio.Semaphore(self.config.max_concurrency)
+        self._capped = {}
         tasks = [self._collect_feed(feed_url, semaphore) for feed_url in self.config.feeds]
         result = await gather_collector_results(tasks, labels=self.config.feeds, raise_if_all_failed=True)
         logger.info(
@@ -64,6 +72,14 @@ class RSSCollector(BaseCollector):
             empty=result.empty,
             what="feeds",
         )
+        if self._capped:
+            # The feed's own entry cap, not this window, decided what was offered: the earlier posts are lost.
+            logger.warning(
+                "RSS: %d feed(s) list fewer entries than the %dh window holds, so earlier posts were never offered: %s",
+                len(self._capped),
+                self.config.lookback_hours,
+                "; ".join(f"{url} ({n} entries over {span:.1f}h)" for url, (n, span) in sorted(self._capped.items())),
+            )
         return await self._fill_thin(result.items)
 
     @staticmethod
@@ -139,6 +155,11 @@ class RSSCollector(BaseCollector):
                 description=f"RSS feed '{feed_url}'",
                 metadata={"feed_url": feed_url, "feed_title": feed.feed.get("title", "")},
             )
+            span = capped_before_window(
+                feed, lookback_hours=self.config.lookback_hours, reference_time=self.reference_time
+            )
+            if span is not None:
+                self._capped[feed_url] = (len(feed.entries), span)
             contents = {entry.get("link", ""): feed_entry_content(entry) for entry in feed.entries}
             # Text length, not raw HTML: the threshold is what a reader sees, and Atom <content> carries markup.
             lengths = [len(feed_text(text)) for text in contents.values() if text]

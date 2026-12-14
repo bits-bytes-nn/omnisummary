@@ -89,6 +89,8 @@ class DailyVisualMaker:
         # Why the last run's visual did not reach the post ("" when it did or none was tried): the operator's
         # text-only alert carries it, because the fix differs (a spend limit, a missing key, a deadline).
         self.visual_failure = ""
+        # The comic editor chose not to draw today: a text-only post is then the intended result, not a failure.
+        self.visual_declined = False
         # What the last few comics drew, shown to the editor so today's does not repeat their sets,
         # props and gags (docs/decisions.md).
         self.comic_log = RollingLog(store, RECENT_COMICS_KEY, config.pipeline.recent_leads_window) if store else None
@@ -212,6 +214,7 @@ class DailyVisualMaker:
         the digest, and this is the only Threads publish path. run() used to return early on all
         three, so a visual-only failure silently cost the whole day's digest."""
         self.visual_failure = ""
+        self.visual_declined = False
         if not self.config.pipeline.enable_comic:
             logger.info("Comics are off for this edition; publishing the digest text-only")
             return None, None
@@ -229,6 +232,7 @@ class DailyVisualMaker:
         if not instruction:
             logger.info("Daily visual: editor could not illustrate the headline; publishing the digest text-only")
             self.visual_failure = "the comic editor chose not to illustrate the headline (intentional)"
+            self.visual_declined = True
             return None, None
 
         image_bytes: bytes | None = None
