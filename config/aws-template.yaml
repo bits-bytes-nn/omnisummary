@@ -109,6 +109,11 @@ pipeline:
   enable_comic: false
   enable_threads_post: false
 
+agent:
+  # The original account's seasoning for long reports; your persona sets its own (or none).
+  research_voice_notes:
+    - "Spread the dry Gruber wit across the report so it stays lively, but most sentences still just inform — wit is seasoning, not every line."
+
 models:
   default: "anthropic.claude-sonnet-5-5"
   image: "gpt-image-2.5-sunburst"

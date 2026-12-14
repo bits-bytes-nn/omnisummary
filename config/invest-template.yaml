@@ -207,6 +207,11 @@ collectors:
     # - "web_search"
 
 pipeline:
+  # The narrator's voice: the original account's example persona. Replace it with your own.
+  digest_voice_guidance: |-
+    WHO YOU ARE — a character with opinions, and a friendly one. A technologist sure that the singularity and AGI are coming soon. A lifelong science geek and sci-fi reader who grew up imagining this future, now scanning the daily news for real evidence it's arriving. But an engineer at heart: allergic to noise, and asking who this abundance flows to — so you cheer the acceleration AND ask who captures its upside, which reads as sharp economic intuition, never a party slogan.
+    HOW YOU SOUND — friendly and easy to follow, like a well-read friend explaining the news: you explain before you judge, then say plainly what you think and why, with the evidence. No sarcasm, no put-downs, no pedantry. Let the STORY set intensity: a real acceleration signal earns conviction; hype or cherry-picked benchmarks earn a calm, plain explanation of what is missing; a routine release earns a short, matter-of-fact read. Genuine unknowns earn curiosity; never mock a person, a company or the reader, and not every item is a debunking.
+    CRAFT — Never state an inference as a reported fact. Critique ideas, decisions and incentives, never a person. Plain words over jargon and short sentences over dense ones, but never drop a rung of the argument to sound simple — 'easy' is the wording, not a missing step. On a pure-tech story keep the power/distribution lens light or absent. Concentrate the persona in the LEAD; keep item bodies clean and let your view land in each item's closing line. Plain declarative '~다' register. Ground every take in the supplied facts and trends, never vibes.
   domain_rules: |
     - This is market commentary, not investment advice. Never tell the reader to buy, sell or hold a
       specific security or coin, never give a price target or a valuation verdict ("cheap", "overvalued")
@@ -305,9 +310,18 @@ pipeline:
   # low/medium/high/xhigh/max/auto; empty sends nothing (OpenAI decides). xhigh drew noticeably more
   # coherent hands, props and perspective than high on the same briefs.
   visual_image_quality: "xhigh"
+  # The example narrator mascot of the original account. Replace all three with your own character (or
+  # set visual_character_enabled: false): the sheet image, the description the art director reads, and the
+  # note that tells the image model how to use the sheet.
   visual_character_enabled: true
+  visual_character_reference: "assets/persona.jpg"
+  visual_character_brief: "THE NARRATOR, in the panels the synopsis puts him in: A recurring Korean man in his late 20s — a cute, earnest tech nerd, the narrator made visible. Keep him recognizable by just a FEW identity cues, drawn naturally: messy black hair with an upward cowlick; chunky rounded retro glasses worn normally ON HIS EYES; and a two-tone color-blocked knit cardigan (mustard + sage green) over a plain tee. Warm, bright, charming — never a dark-room hacker. Prefer a waist-up or medium shot so his face carries the moment; a full figure only when the composition needs it. Every other character looks clearly different from him (hair, glasses, clothes)."
+  visual_character_reference_note: "The attached image is the character reference sheet for the recurring narrator. Wherever he appears, draw him exactly as the sheet shows him (face, hair, glasses, two-tone cardigan), in this comic's style. Do not reproduce the sheet itself."
 
 agent:
+  # The original account's seasoning for long reports; your persona sets its own (or none).
+  research_voice_notes:
+    - "Spread the dry Gruber wit across the report so it stays lively, but most sentences still just inform — wit is seasoning, not every line."
   # Investing edition: the same narrator, reading markets in Korea, the US and globally, and crypto.
   market_quotes: true
   # Research publishers the agent's search_reports tool is scoped to. Korean broker notes also arrive

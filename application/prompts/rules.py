@@ -53,17 +53,6 @@ VISUAL_STYLE_GUIDANCE: str = (
     "follows from the previous so the sequence reads in order without explanation, and every speech bubble's "
     "tail points at the character who says it."
 )
-# The aesthetic of every image. The physical half is what rendered comics got wrong (a robot seated on a ledge above the desks,
-# a sign hanging in mid-air, a hand that does not hold its prop), so it is stated as a concrete
-# rule set rather than "correct perspective".
-VISUAL_STYLE_AESTHETIC: str = (
-    "a clean, modern, polished Korean webtoon style with confident linework, soft cel shading and a "
-    "harmonious palette. Physically plausible staging in every panel: one eye level and floor "
-    "plane, every person and object resting on a surface or held in a hand that actually grips it, "
-    "sizes consistent with distance, no floating signs or props, no impossible stacking, nothing "
-    "passing through anything else, natural anatomy with five-fingered hands, and a drawn face with "
-    "eyes and an expression on every person, background figures included"
-)
 # Appended to every art-director instruction. Real people may be drawn (editorial-cartoon
 # practice), but a company or country is never an ethnically-coded human, and nothing humiliates or defames a
 # real person: an always-on rule since the parody comics (owner's call 2026-12-13; it used to ride only on the
@@ -81,15 +70,10 @@ VISUAL_MODERATION_SOFTENING: str = (
     "nothing violent or sexual."
 )
 
-# Kept deliberately LEAN: an over-specified sheet (fixed outfit down to the socks, a repeated
-# "glasses pushed up on the forehead" gag) made every render converge on the same overfit image.
-# We fix only a small identity core and explicitly invite daily variation; framing favors a
-# waist-up shot because full-body figures are where gpt-image proportions/hands break most.
-VISUAL_CHARACTER_SHEET: str = (
-    "A recurring Korean man in his late 20s — a cute, earnest tech nerd, the narrator made "
-    "visible. Keep him recognizable by just a FEW identity cues, drawn naturally: messy black "
-    "hair with an upward cowlick; chunky rounded retro glasses worn normally ON HIS EYES; and a "
-    "two-tone color-blocked knit cardigan (mustard + sage green) over a plain tee. Warm, bright, "
-    "charming — never a dark-room hacker. Prefer a waist-up or medium shot so "
-    "his face carries the moment; a full figure only when the composition needs it."
+# The editor's offer of the recurring narrator, only for an edition with a mascot (pipeline.visual_character_enabled):
+# without one, "the narrator" in a synopsis had no look anywhere and the image model invented a stranger.
+VISUAL_NARRATOR_OFFER = (
+    " The digest's narrator, a recurring character, joins them (`use_character` true) only when he adds something "
+    "they can't."
 )
+VISUAL_NARRATOR_NOTE = "; the narrator is just 'the narrator', his look is fixed elsewhere"

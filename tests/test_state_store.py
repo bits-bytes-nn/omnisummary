@@ -127,7 +127,8 @@ class TestS3StateStore:
 
 
 class TestCreateStateStore:
-    def test_local_fallback_without_any_bucket(self, monkeypatch):
+    def test_local_fallback_without_any_bucket(self, monkeypatch, tmp_path):
+        monkeypatch.chdir(tmp_path)
         monkeypatch.delenv("STATE_BUCKET", raising=False)
         config = Config()
         config.aws.state_bucket_name = ""

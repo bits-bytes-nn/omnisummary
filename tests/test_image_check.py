@@ -59,3 +59,15 @@ def test_local_editions_skip_the_ai_config_and_templates(tmp_path):
     for name in ("config", "config-template", "invest", "invest-template", "aws"):
         (tmp_path / f"{name}.yaml").write_text("")
     assert local_editions(tmp_path) == ["aws", "invest"]
+
+
+def test_a_mascot_without_its_sheet_file_fails_the_build(monkeypatch):
+    monkeypatch.delenv("OMNISUMMARY_EDITION", raising=False)
+    config = Config.load()
+    config.pipeline.visual_character_enabled = True
+    config.pipeline.visual_character_reference = "assets/absent.jpg"
+    monkeypatch.setattr(image_check.Config, "load", classmethod(lambda cls, edition=None: config))
+    with pytest.raises(SystemExit, match="character reference sheet missing"):
+        image_check.main()
+    config.pipeline.enable_comic = False
+    image_check.main()

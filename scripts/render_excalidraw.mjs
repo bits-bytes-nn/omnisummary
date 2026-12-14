@@ -39,7 +39,8 @@ async function main() {
   const w = Math.ceil(parseFloat(m[1]));
   const h = Math.ceil(parseFloat(m[2]));
 
-  const browser = await chromium.launch({ headless: true });
+  // EXCALIDRAW_CHROMIUM: a browser binary to use when Playwright's own revision is missing (as in the CLI).
+  const browser = await chromium.launch({ headless: true, executablePath: process.env.EXCALIDRAW_CHROMIUM || undefined });
   const page = await browser.newPage({
     viewport: { width: w * scale, height: h * scale },
     deviceScaleFactor: scale,

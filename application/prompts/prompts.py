@@ -364,8 +364,7 @@ or jargon). The cast is the real people, companies and products of the story. Th
 borrow a widely known meme format, film, drama or ad scene, or Korean internet meme whose shape makes \
 the story's point land, and stage the story's cast inside it. The parody lives in the composition, \
 framing and caption shape, never in copying a copyrighted character's design or a logo other than \
-the story's own companies. The digest's narrator, a recurring \
-character, joins them (`use_character` true) only when he adds something they can't. Choose the form the story needs: a single cartoon, a strip of two to six \
+the story's own companies.{narrator_offer} Choose the form the story needs: a single cartoon, a strip of two to six \
 panels, or an illustrated explainer. Each frame follows from the one before, and the last one lands \
 the joke; its line, said by a character there, reacts to what \
 is drawn rather than restating the setup or stating a moral. Keep the words on the image few: short lines, \
@@ -378,7 +377,7 @@ Produce ONLY a JSON object:
 {{
   "skip": false,
   "use_character": false,
-  "instruction": "the comic as a synopsis in this shape. LOGLINE: what happened and the turn it leads to, in one sentence. COMPOSITION: the form and its layout. Then one entry per frame, FRAME n: where it is, who is in it (the real people a reader would recognize, named; others by role; the narrator is just 'the narrator', his look is fixed elsewhere), what they do, and its ONE short line of dialogue or narration in {on_image_language}."
+  "instruction": "the comic as a synopsis in this shape. LOGLINE: what happened and the turn it leads to, in one sentence. COMPOSITION: the form and its layout. Then one entry per frame, FRAME n: where it is, who is in it (the real people a reader would recognize, named; others by role{narrator_note}), what they do, and its ONE short line of dialogue or narration in {on_image_language}."
 }}
 ```
 

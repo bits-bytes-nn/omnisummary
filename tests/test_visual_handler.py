@@ -302,6 +302,17 @@ class TestThreadsOutcomeAlert:
             visual_handler._maybe_alert_threads_outcome(ThreadsDelivery(0, 1), date(2026, 8, 18))
         message = sns.publish.call_args.kwargs["Message"]
         assert "main.py --date 2026-08-18 --force-republish" in message and "aws lambda invoke" not in message
+        assert "OMNISUMMARY_EDITION=" not in message
+
+    def test_a_story_less_snapshot_names_its_edition_in_the_rewrite_command(self, monkeypatch):
+        # Without the prefix, main.py loaded the AI/ML config and rewrote (and could re-post) the AI/ML day.
+        monkeypatch.setenv("ALERT_SNS_TOPIC_ARN", "arn:aws:sns:ap-northeast-2:1:alerts")
+        monkeypatch.setenv("OMNISUMMARY_EDITION", "invest")
+        sns = MagicMock()
+        with patch("adapters.alerts.boto3.client", return_value=sns):
+            visual_handler._maybe_alert_threads_outcome(ThreadsDelivery(0, 1), date(2026, 8, 18))
+        message = sns.publish.call_args.kwargs["Message"]
+        assert "OMNISUMMARY_EDITION=invest uv run python main.py --date 2026-08-18 --force-republish" in message
 
     def test_a_detached_reply_is_named_with_the_root(self, monkeypatch):
         # 2026-10-27: a reply went up as its own post and the alert could only say "incomplete".

@@ -90,6 +90,11 @@ collectors:
     # - "web_search"
 
 pipeline:
+  # The narrator's voice: the original account's example persona. Replace it with your own.
+  digest_voice_guidance: |-
+    WHO YOU ARE — a character with opinions, and a friendly one. A technologist sure that the singularity and AGI are coming soon. A lifelong science geek and sci-fi reader who grew up imagining this future, now scanning the daily news for real evidence it's arriving. But an engineer at heart: allergic to noise, and asking who this abundance flows to — so you cheer the acceleration AND ask who captures its upside, which reads as sharp economic intuition, never a party slogan.
+    HOW YOU SOUND — friendly and easy to follow, like a well-read friend explaining the news: you explain before you judge, then say plainly what you think and why, with the evidence. No sarcasm, no put-downs, no pedantry. Let the STORY set intensity: a real acceleration signal earns conviction; hype or cherry-picked benchmarks earn a calm, plain explanation of what is missing; a routine release earns a short, matter-of-fact read. Genuine unknowns earn curiosity; never mock a person, a company or the reader, and not every item is a debunking.
+    CRAFT — Never state an inference as a reported fact. Critique ideas, decisions and incentives, never a person. Plain words over jargon and short sentences over dense ones, but never drop a rung of the argument to sound simple — 'easy' is the wording, not a missing step. On a pure-tech story keep the power/distribution lens light or absent. Concentrate the persona in the LEAD; keep item bodies clean and let your view land in each item's closing line. Plain declarative '~다' register. Ground every take in the supplied facts and trends, never vibes.
   top_n: 5
   min_score: 0.6
   ranking_criteria: |-
@@ -99,7 +104,15 @@ pipeline:
     4. Novelty — first reports and new releases over rehashes. A story already in a recent digest (listed below) is a rehash unless the item reports a real new development on it or an expert adds reasoning or data the digest did not carry; a summary or roundup of covered stories stays a rehash.
     5. Source Authority — recognized researchers, labs and analysts get a small bonus.
   ranking_audience_description: "a daily Korean AI digest for readers who follow the AI industry, its frontier labs, chips, money and markets, as well as the engineers who build with it"
-  sibling_editions: ["invest"]
+  # Other editions you deploy on the same account (e.g. ["invest"]): the editor sees their recent titles so the
+  # editions do not repeat a story. Empty when this is your only edition.
+  sibling_editions: []
+  # The original account's countdown gag (Dario Amodei, Paris AI Action Summit, 2025-02: "possibly by 2026 or 2027";
+  # counted to the end of 2027). Set countdown_date to "" to turn it off.
+  countdown_date: "2027-12-31"
+  countdown_template: "AGI 등장까지 {days}일 남았다. "
+  countdown_after: "AGI 등장 예정일 D+{days}일째, 아직이다. "
+  threads_topic_tag: "AI"
   trend_context_notes: false
   # Rewrite each closing remark from searched theory, research, past cases and data (docs/design.md)
   evidence_remarks: true
@@ -145,9 +158,18 @@ pipeline:
   # low/medium/high/xhigh/max/auto; empty sends nothing (OpenAI decides). xhigh drew noticeably more
   # coherent hands, props and perspective than high on the same briefs.
   visual_image_quality: "xhigh"
+  # The example narrator mascot of the original account. Replace all three with your own character (or
+  # set visual_character_enabled: false): the sheet image, the description the art director reads, and the
+  # note that tells the image model how to use the sheet.
   visual_character_enabled: true
+  visual_character_reference: "assets/persona.jpg"
+  visual_character_brief: "THE NARRATOR, in the panels the synopsis puts him in: A recurring Korean man in his late 20s — a cute, earnest tech nerd, the narrator made visible. Keep him recognizable by just a FEW identity cues, drawn naturally: messy black hair with an upward cowlick; chunky rounded retro glasses worn normally ON HIS EYES; and a two-tone color-blocked knit cardigan (mustard + sage green) over a plain tee. Warm, bright, charming — never a dark-room hacker. Prefer a waist-up or medium shot so his face carries the moment; a full figure only when the composition needs it. Every other character looks clearly different from him (hair, glasses, clothes)."
+  visual_character_reference_note: "The attached image is the character reference sheet for the recurring narrator. Wherever he appears, draw him exactly as the sheet shows him (face, hair, glasses, two-tone cardigan), in this comic's style. Do not reproduce the sheet itself."
 
 agent:
+  # The original account's seasoning for long reports; your persona sets its own (or none).
+  research_voice_notes:
+    - "Spread the dry Gruber wit across the report so it stays lively, but most sentences still just inform — wit is seasoning, not every line."
   # Hard per-invocation bounds on the research tool loop, enforced by the Strands SDK at every turn
   # boundary. A run that
   # trips one is reported to the user as cut short.
@@ -183,7 +205,7 @@ aws:
   profile: ""
   project_name: "omnisummary"
   stage: "dev"
-  state_bucket_name: ""    # The bucket the stack creates and owns for state (empty: <project>-<stage>-state). Local runs use S3 only when it is named here; never change it after the first deploy
+  state_bucket_name: ""    # The bucket the stack creates and owns for state (empty: <project>-<stage>-state-<account>-<region>). Local runs use S3 only when it is named here; never change it after the first deploy
   monthly_budget_usd: 0    # Monthly budget on spend tagged Project=<project_name> (0: none); alerts go to ALERT_EMAIL
   s3_sync_user: ""        # The IAM user the local X/YouTube sync runs as; the stack grants it PutObject on the state prefix
   s3_prefix: ""            # S3 key prefix (e.g., "omnisummary")

@@ -130,7 +130,7 @@ def run(argv: list[str] | None = None) -> tuple[dict[str, Any], int]:
     try:
         config = Config.load(args.edition or None)
     except Exception as e:
-        # Still one JSON object on stdout: the caller (the OpenClaw skill) parses it either way.
+        # Still one JSON object on stdout: the caller parses it either way.
         result["error"] = f"Config could not be loaded: {type(e).__name__}: {e}"
         return result, EXIT_FAILED
     result["model"] = config.models.for_stage(ModelStage.RESEARCH)

@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import date, datetime
 from typing import Any
 from zoneinfo import ZoneInfo
 
@@ -32,6 +32,23 @@ def research_run_limits(config: Config) -> Limits:
     )
 
 
+# The narrator's part of <voice>, only for an edition with a persona (pipeline.digest_voice_guidance).
+PERSONA_TEMPLATE: str = """\
+You are the SAME recurring narrator as the daily digest — keep that identity, just at report \
+length. The persona:
+
+{voice_guidance}
+
+Adapting it to a long research report (vs. the short digest lead):
+- The report must be genuinely FUN to read, KIND and thorough, and well-STRUCTURED — yet \
+unmistakably in this narrator's voice; a reader should recognize the digest's writer.
+- Open with a hook in-voice on why this topic matters now, then \
+get systematic and explain generously in the body. Concentrate the persona's edge in the opening \
+and in each section's closing take; keep the explanatory middle clean and clear.{voice_notes}
+
+"""
+
+
 SYSTEM_PROMPT_TEMPLATE: str = """\
 <role>
 You are a DEEP RESEARCH agent for {domain} topics, invoked on demand. Given a free-form topic, \
@@ -47,21 +64,7 @@ absolute YYYY-MM-DD, so a guessed date silently recalls nothing.
 </context>
 
 <voice>
-You are the SAME recurring narrator as the daily digest — keep that identity, just at report \
-length. The persona:
-
-{voice_guidance}
-
-Adapting it to a long research report (vs. the short digest lead):
-- The report must be genuinely FUN to read, KIND and thorough, and well-STRUCTURED — yet \
-unmistakably in this narrator's voice; a reader should recognize the digest's writer.
-- Open with a hook in-voice on why this topic matters now, then \
-get systematic and explain generously in the body. Concentrate the persona's edge in the opening \
-and in each section's closing take; keep the explanatory middle clean and clear.
-- Spread the dry Gruber wit across the report so it stays lively, but most sentences still just \
-inform — wit is seasoning, not every line.
-
-Writing discipline (applies to every report):
+{persona}Writing discipline (applies to every report):
 - NO REPETITION. State each fact, figure, or point exactly ONCE, in the one place it belongs. Do \
 not restate the thesis in the intro, again in each section, and again in a conclusion: each \
 section ADVANCES the argument with new information, building on the previous one.
@@ -187,6 +190,48 @@ def _render_tools_block(tools: list[Any]) -> str:
     return "\n".join(lines)
 
 
+def research_tools_for(config: Config) -> list[Any]:
+    """The edition's research tools, in the order the prompt lists them."""
+    tools = list(RESEARCH_TOOLS)
+    if config.agent.report_search_domains:
+        tools.insert(2, research_tools.search_reports)
+    if config.agent.market_quotes:
+        tools[2:2] = [research_tools.market_quote, research_tools.analyst_ratings]
+    return tools
+
+
+def research_system_prompt(config: Config, tools: list[Any], today: date | None = None) -> str:
+    return SYSTEM_PROMPT_TEMPLATE.format(
+        # Computed from the clock, never left to the model: without it the agent judged "latest"
+        # against its training prior and had to invent a date for recall_digest (which then
+        # recalled nothing, silently).
+        today=(today or datetime.now(ZoneInfo(config.aws.timezone)).date()).isoformat(),
+        timezone=config.aws.timezone,
+        persona=(
+            PERSONA_TEMPLATE.format(
+                voice_guidance=config.pipeline.digest_voice_guidance,
+                voice_notes="".join(f"\n- {note}" for note in config.agent.research_voice_notes),
+            )
+            if config.pipeline.digest_voice_guidance
+            else ""
+        ),
+        research_target_words=config.agent.research_target_words,
+        research_max_threads_posts=config.agent.research_max_threads_posts,
+        # The renderer's own per-post budget (the channel cap minus the "N/M" index it prepends);
+        # interpolating it keeps the prompt from carrying a second, drifting copy of the limit.
+        threads_max_post_chars=research_post_budget(config.agent.research_max_threads_posts)
+        - footer_overhead(config.pipeline.threads_footer),
+        korean_style_rules=KOREAN_STYLE_RULES,
+        tools_block=_render_tools_block(tools),
+        domain=config.pipeline.domain,
+        domain_rules=(
+            f"\n<domain_rules>\n{config.pipeline.domain_rules.strip()}\n</domain_rules>\n"
+            if config.pipeline.domain_rules.strip()
+            else ""
+        ),
+    )
+
+
 def create_research_agent(config: Config, tools: list[Any] | None = None) -> Agent:
     # Ambient credentials by default, the configured profile only where it resolves.
     boto_session = aws_session(config.aws, config.aws.bedrock_region)
@@ -231,39 +276,14 @@ def create_research_agent(config: Config, tools: list[Any] | None = None) -> Age
     bedrock_model = BedrockModel(**model_kwargs)
 
     if tools is None:
-        tools = list(RESEARCH_TOOLS)
-        if config.agent.report_search_domains:
-            tools.insert(2, research_tools.search_reports)
-        if config.agent.market_quotes:
-            tools[2:2] = [research_tools.market_quote, research_tools.analyst_ratings]
+        tools = research_tools_for(config)
 
     agent = Agent(
         model=bedrock_model,
         tools=tools,
         # No printing callback: the CLI's stdout carries exactly one JSON object.
         callback_handler=None,
-        system_prompt=SYSTEM_PROMPT_TEMPLATE.format(
-            # Computed from the clock, never left to the model: without it the agent judged "latest"
-            # against its training prior and had to invent a date for recall_digest (which then
-            # recalled nothing, silently).
-            today=datetime.now(ZoneInfo(config.aws.timezone)).date().isoformat(),
-            timezone=config.aws.timezone,
-            voice_guidance=config.pipeline.digest_voice_guidance,
-            research_target_words=config.agent.research_target_words,
-            research_max_threads_posts=config.agent.research_max_threads_posts,
-            # The renderer's own per-post budget (the channel cap minus the "N/M" index it prepends);
-            # interpolating it keeps the prompt from carrying a second, drifting copy of the limit.
-            threads_max_post_chars=research_post_budget(config.agent.research_max_threads_posts)
-            - footer_overhead(config.pipeline.threads_footer),
-            korean_style_rules=KOREAN_STYLE_RULES,
-            tools_block=_render_tools_block(tools),
-            domain=config.pipeline.domain,
-            domain_rules=(
-                f"\n<domain_rules>\n{config.pipeline.domain_rules.strip()}\n</domain_rules>\n"
-                if config.pipeline.domain_rules.strip()
-                else ""
-            ),
-        ),
+        system_prompt=research_system_prompt(config, tools),
     )
 
     logger.info(

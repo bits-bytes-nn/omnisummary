@@ -63,7 +63,9 @@ class OmniSummaryFoundationStack(Stack):
         self.state_bucket = s3.Bucket(
             self,
             "StateBucket",
-            bucket_name=state_bucket_name(config.aws.state_bucket_name, project_name, stage),
+            bucket_name=state_bucket_name(
+                config.aws.state_bucket_name, project_name, stage, Stack.of(self).account, Stack.of(self).region
+            ),
             removal_policy=RemovalPolicy.RETAIN,
             encryption=s3.BucketEncryption.S3_MANAGED,
             block_public_access=s3.BlockPublicAccess.BLOCK_ALL,

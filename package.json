@@ -6,7 +6,6 @@
     "aws-cdk": "2.1149.0"
   },
   "scripts": {
-    "deploy": "cdk deploy --all -a \"uv run python scripts/deploy.py\"",
     "synth": "cdk synth -a \"uv run python scripts/ci_synth.py\""
   }
 }

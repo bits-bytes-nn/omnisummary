@@ -1,8 +1,14 @@
 import importlib.util
+import os
+import shutil
 import sys
 from pathlib import Path
 
 import pytest
+
+if shutil.which("node") is None and not os.environ.get("CI"):
+    # scripts/deploy.py imports aws_cdk, which runs Node; CI always has it, so there a missing one fails.
+    pytest.skip("the deploy script tests need Node.js, which aws_cdk runs", allow_module_level=True)
 
 _SCRIPT = Path(__file__).resolve().parent.parent / "scripts" / "deploy.py"
 _CONFIG = Path(__file__).resolve().parent.parent / "config" / "config-template.yaml"

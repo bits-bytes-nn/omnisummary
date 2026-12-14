@@ -7,6 +7,7 @@ from pydantic import ValidationError
 
 from adapters.collectors.base import degradation_reason
 from shared.config import (
+    AgentConfig,
     AWSConfig,
     CollectorsConfig,
     Config,
@@ -188,8 +189,12 @@ class TestVisualImageQuality:
     """Unset, the tier was OpenAI's "auto" — which decides both the on-image text legibility and a
     ~4x per-image price swing, while the render log could only say `quality=auto->unreported`."""
 
-    @pytest.mark.parametrize("config_path", CONFIG_FILES, ids=CONFIG_IDS)
-    def test_every_config_pins_a_tier(self, config_path):
+    @pytest.mark.parametrize(
+        "config_path",
+        [p for p in CONFIG_FILES if p.stem.endswith("-template")],
+        ids=[p.name for p in CONFIG_FILES if p.stem.endswith("-template")],
+    )
+    def test_every_template_pins_a_tier(self, config_path):
         assert Config.from_yaml(str(config_path)).pipeline.visual_image_quality
 
     def test_a_typo_fails_at_config_load(self):
@@ -422,3 +427,48 @@ class TestCollectionWindowCoversTheGapBetweenRuns:
 def test_a_primary_quota_needs_its_sources_and_leaves_room(quota, types):
     with pytest.raises(ValueError):
         PipelineConfig(primary_quota=quota, primary_source_types=types, top_n=5)
+
+
+class TestPersonaIsOptIn:
+    """A fork that copies only the code gets no countdown, no mascot and no topic tag; the templates carry the
+    original account's as examples."""
+
+    def test_the_code_defaults_carry_no_account_identity(self):
+        p = PipelineConfig()
+        assert (p.countdown_date, p.countdown_template, p.countdown_after) == ("", "", "")
+        assert p.visual_character_enabled is False and p.visual_character_reference == ""
+        assert p.visual_character_brief == "" and p.threads_topic_tag == ""
+        assert AgentConfig().research_voice_notes == [] and p.digest_voice_guidance == ""
+
+    def test_a_mascot_needs_its_sheet_and_description(self):
+        with pytest.raises(ValidationError, match="visual_character_enabled needs"):
+            PipelineConfig(visual_character_enabled=True, visual_character_reference="assets/persona.jpg")
+
+    def test_a_countdown_needs_its_wording(self):
+        with pytest.raises(ValidationError, match="countdown_date needs"):
+            PipelineConfig(countdown_date="2030-01-01")
+
+    def test_the_default_state_bucket_name_is_unique_per_account_and_region(self):
+        from shared.naming import state_bucket_name
+
+        assert state_bucket_name("", "omnisummary", "dev", "123456789012", "eu-west-1") == (
+            "omnisummary-dev-state-123456789012-eu-west-1"
+        )
+        assert state_bucket_name("mine", "omnisummary", "dev", "123456789012", "eu-west-1") == "mine"
+
+
+def test_a_countdown_date_must_be_a_date():
+    with pytest.raises(ValidationError, match="not a YYYY-MM-DD date"):
+        PipelineConfig(countdown_date="2030-13-45", countdown_template="{days}")
+
+
+def test_research_voice_notes_need_a_persona():
+    config = Config()
+    with pytest.raises(ValidationError, match="research_voice_notes season a persona"):
+        Config.model_validate({**config.model_dump(), "agent": {"research_voice_notes": ["wit"]}})
+
+
+def test_a_default_bucket_name_too_long_for_s3_is_refused():
+    with pytest.raises(ValidationError, match="too long for the default bucket name"):
+        AWSConfig(project_name="a-very-long-project-name-here", stage="staging-two", region="ap-southeast-5")
+    AWSConfig(project_name="a-very-long-project-name-here", stage="staging-two", state_bucket_name="mine")

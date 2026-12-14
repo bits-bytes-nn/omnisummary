@@ -1,7 +1,7 @@
 """Read back what the digest has already published: `digest [DATE]` (that day's lead and stories) and `trends`
 (the tracked cross-day trends, strongest first, each with its latest evidence only). Read-only and free (no model
 call). Shared by recall_cli.py (in-process with --local) and the research Runtime's `recall` action, so a caller
-without AWS credentials (OpenClaw on Discord) reads the same answer."""
+without AWS credentials reads the same answer."""
 
 from __future__ import annotations
 

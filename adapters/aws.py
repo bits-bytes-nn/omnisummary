@@ -6,7 +6,7 @@ import boto3
 
 from shared.config import AWSConfig, get_config
 from shared.constants import SSM_PLACEHOLDER
-from shared.logger import logger
+from shared.logger import is_running_in_aws, logger
 
 # S3 answers "no such object" as NoSuchKey on GET but as a bare 404 or NotFound on HEAD (head_object has no
 # response body to carry the code), so every spelling means the same thing: genuinely absent. One set for the
@@ -127,8 +127,10 @@ def _ssm_client():
     profile = available_boto_profile(config.aws.profile)
     if profile:
         return boto3.Session(profile_name=profile, region_name=config.aws.region or None).client("ssm")
-    # A Session per call: secrets are resolved in worker threads beside other client creations.
-    return boto3.Session().client("ssm", region_name=aws_region())
+    # A Session per call: secrets are resolved in worker threads beside other client creations. Off AWS the
+    # config's Region wins: a laptop shell's AWS_REGION is often the model Region, where the secrets are not.
+    region = aws_region() if is_running_in_aws() else (config.aws.region or aws_region())
+    return boto3.Session().client("ssm", region_name=region)
 
 
 class SecretUnavailableError(RuntimeError):

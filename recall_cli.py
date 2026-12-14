@@ -1,4 +1,4 @@
-"""Read back what the digest has already published, for OpenClaw and other local callers.
+"""Read back what the digest has already published, for agents, scripts and terminals.
 
 `digest [DATE]` prints that day's lead and stories; `trends` prints the tracked cross-day trends,
 strongest first, each with its latest evidence only. Read-only and free (no model call). Prints exactly ONE JSON

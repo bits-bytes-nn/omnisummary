@@ -1,6 +1,6 @@
 """The deep-research agent on Amazon Bedrock AgentCore Runtime, reachable WITHOUT AWS credentials: a Cognito
 app client (OAuth 2.0 client credentials) issues the bearer token the Runtime's JWT authorizer checks. The
-caller (research_cli.py, the OpenClaw skill on Discord) holds only that client's id and secret."""
+caller (research_cli.py and whatever wraps it) holds only that client's id and secret."""
 
 from __future__ import annotations
 

@@ -1,7 +1,14 @@
 import json
+import os
+import shutil
 from pathlib import Path
 
 import pytest
+
+if shutil.which("node") is None and not os.environ.get("CI"):
+    # CI always has Node, so there a missing one fails instead of skipping.
+    pytest.skip("the CDK stack tests need Node.js, which aws_cdk runs", allow_module_level=True)
+
 from aws_cdk import App, Environment
 from aws_cdk.assertions import Match, Template
 

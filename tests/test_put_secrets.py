@@ -90,6 +90,7 @@ class TestMidWayAbort:
         client.get_parameter.return_value = {"Parameter": {"Type": "String", "Value": "a-live-token"}}
         config = MagicMock()
         config.aws.project_name, config.aws.stage, config.aws.region = "omnisummary", "dev", "ap-northeast-2"
+        config.aws.profile = ""
         with patch.object(put_secrets, "Config") as cfg:
             cfg.load.return_value = config
             with patch("adapters.aws.boto3.Session", return_value=MagicMock(client=MagicMock(return_value=client))):
@@ -99,7 +100,7 @@ class TestMidWayAbort:
         assert rc == 1
         client.delete_parameter.assert_not_called()
         assert all(c.kwargs.get("Type") == "SecureString" for c in client.put_parameter.call_args_list)
-        assert f"aws ssm delete-parameter --name /omnisummary/dev/{names[0]}" in out
+        assert f"aws ssm delete-parameter --region ap-northeast-2 --name /omnisummary/dev/{names[0]}" in out
         assert "FAILED  : " in out and "written : " + names[0] not in out
 
     def test_a_deleted_parameter_that_cannot_be_rewritten_is_reported_as_failed(self, put_secrets, monkeypatch, capsys):
@@ -121,7 +122,8 @@ class TestMidWayAbort:
         out = capsys.readouterr().out
         assert rc == 1
         assert "DELETED but not re-created" in out
-        assert f"aws ssm put-parameter --name /omnisummary/dev/{names[0]} --type SecureString" in out
+        assert f"running this script again once the cause is fixed (it writes /omnisummary/dev/{names[0]}" in out
+        assert "--value" not in out  # a secret never goes on a command line
 
     def test_a_hard_put_failure_is_reported_and_the_loop_continues(self, put_secrets, monkeypatch, capsys):
         names = list(SSM_SECRET_ENV_VARS)

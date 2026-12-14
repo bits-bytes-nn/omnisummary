@@ -50,9 +50,12 @@ TOKEN_REFRESH_ROLE_KEY = "role/token-refresh"
 MEMORY_ID_KEY = "memory-id"
 
 
-def state_bucket_name(configured: str, project_name: str, stage: str) -> str:
-    """The state bucket the foundation stack creates and owns: the configured name, else <project>-<stage>-state."""
-    return configured or f"{project_name}-{stage}-state"
+def state_bucket_name(configured: str, project_name: str, stage: str, account: str, region: str) -> str:
+    """The state bucket the foundation stack creates and owns: the configured name, else
+    <project>-<stage>-state-<account>-<region>. Bucket names are global, so the default carries the account and
+    Region: a bare <project>-<stage>-state is already someone else's bucket for anyone who keeps the template's
+    project name."""
+    return configured or f"{project_name}-{stage}-state-{account}-{region}"
 
 
 # Where the visual Lambda stages a comic for Threads to fetch, under each edition's state prefix. Threads copies
