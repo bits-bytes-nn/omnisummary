@@ -420,7 +420,6 @@ class ThreadsGateway:
     call, so a token the refresh Lambda rotated is picked up."""
 
     publish_budget_sec = float(THREADS_PUBLISH_BUDGET_SEC)
-    reply_publish_reserve_sec = float(THREADS_PUBLISH_RESERVE_SEC)
 
     def __init__(self, config: Config) -> None:
         self.config = config
@@ -463,7 +462,6 @@ class ThreadsPreview:
     be read (and compared) exactly as it would have gone out."""
 
     publish_budget_sec = 0.0
-    reply_publish_reserve_sec = 0.0
 
     def __init__(self) -> None:
         self.posts: list[str] = []

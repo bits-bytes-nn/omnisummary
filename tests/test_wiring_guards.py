@@ -160,9 +160,10 @@ async def test_the_gateway_posts_with_its_config_so_the_image_is_hosted():
 
 
 # M2: the name lookup runs on config.aws.region, not the Bedrock region
-def test_the_memory_lookup_session_is_on_the_stacks_region(monkeypatch):
+def test_the_memory_lookup_session_is_on_the_stacks_region(monkeypatch, tmp_path):
     from adapters import memory
 
+    monkeypatch.chdir(tmp_path)  # the local fallback store's directory is relative: keep it out of the repo
     monkeypatch.delenv("MEMORY_ID", raising=False)
     config = Config.from_yaml(str(CONFIG_TEMPLATE))
     config.aws.region, config.aws.bedrock_region = "ap-northeast-2", "us-west-2"

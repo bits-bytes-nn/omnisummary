@@ -206,7 +206,8 @@ async def _run(event: dict[str, Any] | None = None, *, deadline: float | None = 
         marker_kept=marker_kept,
         visual_failure=maker.visual_failure,
         profile=config.aws.profile,
-        comic_expected=config.pipeline.enable_comic,
+        # A day the comic editor chose not to draw is text-only by design: nothing for the operator to fix.
+        comic_expected=config.pipeline.enable_comic and not maker.visual_declined,
     )
     if maker.threads_unprotected:
         publish_alert(

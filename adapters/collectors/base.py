@@ -679,6 +679,22 @@ async def fetch_feed_with_retry(
     )
 
 
+def capped_before_window(feed: Any, *, lookback_hours: int, reference_time: datetime | None) -> float | None:
+    """Hours the feed's entries span when even its OLDEST dated entry is inside the collection window, else None.
+
+    A feed lists only its last N entries: when the oldest of them is still inside the window, the posts before it
+    in the window were never offered (GeekNews lists 20 entries over about 11 hours against a 30-hour window).
+    Reporting only; needs at least two dated entries, so a near-empty feed says nothing."""
+    tz = reference_time.tzinfo if reference_time else None
+    dates = [d for d in (parse_feed_published_date(entry, tz) for entry in feed.entries) if d is not None]
+    if len(dates) < 2:
+        return None
+    oldest, newest = _as_aware_utc(min(dates)), _as_aware_utc(max(dates))
+    if oldest <= _as_aware_utc(cutoff_datetime(lookback_hours, reference_time)):
+        return None
+    return (newest - oldest).total_seconds() / 3600
+
+
 def parse_feed_entries(
     feed: Any,
     *,

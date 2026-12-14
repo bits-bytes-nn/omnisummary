@@ -181,8 +181,6 @@ class ThreadsPublisher(Protocol):
     # Seconds a post set may still need once its image is ready (the root and the reply chain), so a caller
     # under a deadline stops the image work in time.
     publish_budget_sec: float
-    # Seconds one reply's publish may take at worst (its full retry ladder).
-    reply_publish_reserve_sec: float
 
     async def post_thread(
         self,

@@ -36,10 +36,11 @@ from adapters.collectors.youtube import TRANSCRIPT_FLAG, YouTubeCollector
 from shared import Config, LocalPaths, logger
 from shared.config import EDITION_ENV
 from shared.constants import DIGEST_PERIOD_HOURS
+from shared.naming import RSSHUB_PARK_FILE, YOUTUBE_PARK_FILE  # noqa: E402
 
 _SOURCES = {
-    "rsshub": (RSSHubCollector, "rsshub_items.json"),
-    "youtube": (YouTubeCollector, "youtube_items.json"),
+    "rsshub": (RSSHubCollector, RSSHUB_PARK_FILE),
+    "youtube": (YouTubeCollector, YOUTUBE_PARK_FILE),
 }
 
 

@@ -141,7 +141,7 @@ async def test_a_pin_that_could_not_be_fetched_writes_and_posts_nothing():
                 with patch.object(main, "already_published", return_value=False):
                     collect = AsyncMock(return_value=([MagicMock()], MagicMock()))
                     with patch.object(main, "run_collectors_with_health", new=collect):
-                        with patch("adapters.collectors.web_search.fetch_pinned_items", new=AsyncMock(return_value=[])):
+                        with patch.object(main.bootstrap, "pinned_items", new=AsyncMock(return_value=[])):
                             with patch.object(main.bootstrap, "digest_run", new=AsyncMock()) as pipeline:
                                 assert await main.main() == 1
     pipeline.assert_not_awaited()
@@ -159,9 +159,7 @@ async def test_a_pin_fetched_under_its_canonical_url_is_not_reported_missing(mon
                 with patch.object(main, "already_published", return_value=False):
                     collect = AsyncMock(return_value=([], MagicMock()))
                     with patch.object(main, "run_collectors_with_health", new=collect):
-                        with patch(
-                            "adapters.collectors.web_search.fetch_pinned_items", new=AsyncMock(return_value=[fetched])
-                        ):
+                        with patch.object(main.bootstrap, "pinned_items", new=AsyncMock(return_value=[fetched])):
                             with patch.object(main.bootstrap, "digest_run", new=AsyncMock(side_effect=SystemExit(7))):
                                 with pytest.raises(SystemExit):
                                     await main.main()
