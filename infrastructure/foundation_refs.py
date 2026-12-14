@@ -37,7 +37,11 @@ class FoundationRefs(Construct):
         self._parameters: dict[str, str] = {}
 
         self.state_bucket = s3.Bucket.from_bucket_name(
-            self, "StateBucket", state_bucket_name(config.aws.state_bucket_name, project, stage)
+            self,
+            "StateBucket",
+            state_bucket_name(
+                config.aws.state_bucket_name, project, stage, Stack.of(self).account, Stack.of(self).region
+            ),
         )
         self.ecr_repo = ecr.Repository.from_repository_name(self, "AgentEcrRepo", ecr_repository_name(project, stage))
         self.alerts_topic = sns.Topic.from_topic_arn(

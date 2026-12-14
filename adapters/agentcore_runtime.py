@@ -1,8 +1,8 @@
 """The deep-research agent on Amazon Bedrock AgentCore Runtime, as its callers reach it: an OAuth 2.0
 client-credentials token from the stack's Cognito app client, then one HTTPS invocation with that bearer
-token. No AWS credentials or SSO are involved on the caller's side (the OpenClaw skill on Discord).
+token. No AWS credentials or SSO are involved on the caller's side (an agent tool, a script or a terminal).
 
-The four settings come from the environment (`.env` locally), written after a deploy from the research
+The five settings come from the environment (`.env` locally), written after a deploy from the research
 stack's outputs and the app client's secret (docs/operations.md)."""
 
 from __future__ import annotations
@@ -88,7 +88,7 @@ def invoke_research_runtime(payload: dict[str, Any]) -> tuple[dict[str, Any], in
             },
             timeout=_INVOKE_TIMEOUT_SEC,
         )
-    except (httpx.ConnectTimeout, httpx.PoolTimeout) as e:
+    except (httpx.ConnectError, httpx.ConnectTimeout, httpx.PoolTimeout) as e:
         # Never connected: nothing was sent, so nothing is running and nothing can post.
         raise RuntimeClientError(f"could not connect to the Runtime ({type(e).__name__}); nothing was sent") from e
     except (httpx.TimeoutException, httpx.RemoteProtocolError, httpx.ReadError) as e:

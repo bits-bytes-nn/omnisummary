@@ -12,6 +12,7 @@ from domain.models import ThreadsDelivery
 from entrypoints import bootstrap
 from entrypoints.invocation import invoke_payload, remaining_deadline
 from shared import Config, logger, set_correlation_id
+from shared.config import EDITION_ENV
 
 
 def handler(event: dict[str, Any], context: Any) -> dict[str, Any]:
@@ -157,9 +158,13 @@ def _shortfall_detail(
         )
     if outcome.expected == 1:
         # The publisher's verdict on a stored digest with no stories: replaying it posts nothing again.
+        # main.py picks its edition from the environment: without the prefix it rewrote the AI/ML day.
+        edition = os.environ.get(EDITION_ENV, "").strip()
+        prefix = f"{EDITION_ENV}={edition} " if edition else ""
         return (
             "the stored digest has NO stories, so nothing was posted and a replay would do the same. Write a new "
-            f"one locally with: uv run python main.py --date {digest_date.isoformat()} --force-republish"
+            f"one locally with: {prefix}uv run python main.py --date {digest_date.isoformat()} --force-republish (the local "
+            "config must name aws.state_bucket_name, or the post is recorded only on that machine)"
         )
     if marker_kept:
         # The date stays marked (an earlier ambiguous attempt, or the release failed): a plain replay skips.

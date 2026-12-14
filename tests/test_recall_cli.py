@@ -117,7 +117,8 @@ def test_the_runtime_serves_the_recall_action(monkeypatch):
     }
 
 
-def test_a_connect_timeout_says_nothing_was_sent(monkeypatch):
+@pytest.mark.parametrize("failure", ["timeout", "refused"])
+def test_a_connection_that_never_opened_says_nothing_was_sent(monkeypatch, failure):
     import httpx
 
     from adapters import agentcore_runtime
@@ -127,7 +128,7 @@ def test_a_connect_timeout_says_nothing_was_sent(monkeypatch):
     monkeypatch.setattr(agentcore_runtime, "_token", lambda settings: "t")
 
     def refuse(*args, **kwargs):
-        raise httpx.ConnectTimeout("timed out")
+        raise httpx.ConnectTimeout("timed out") if failure == "timeout" else httpx.ConnectError("connection refused")
 
     monkeypatch.setattr(agentcore_runtime.httpx, "post", refuse)
     with pytest.raises(agentcore_runtime.RuntimeClientError) as error:

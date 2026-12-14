@@ -3,6 +3,8 @@ import re
 import pytest
 
 from application.prompts import (
+    VISUAL_NARRATOR_NOTE,
+    VISUAL_NARRATOR_OFFER,
     DigestPrompt,
     GroundingCheckPrompt,
     RankingPrompt,
@@ -46,6 +48,9 @@ _INPUTS = {
         "on_image_language": "ko",
         "domain_rules": "",
         "claim_guidance": "",
+        # The measured arms ran with the narrator on (an edition with a mascot).
+        "narrator_offer": VISUAL_NARRATOR_OFFER,
+        "narrator_note": VISUAL_NARRATOR_NOTE,
     },
 }
 
@@ -171,3 +176,16 @@ def test_the_investing_claim_guidance_is_the_measured_arm():
         "as it would in real life, and a forecast or a claim is drawn as someone saying it, not as the event."
         in rendered
     )
+
+
+def test_an_edition_without_a_mascot_is_not_offered_the_narrator():
+    from application.daily_visual import visual_editor_vars
+    from shared.config import PipelineConfig
+
+    rendered = "\n".join(
+        m.content
+        for m in VisualEditorPrompt.get_prompt().format_messages(
+            **visual_editor_vars(PipelineConfig(), headline="h", recent_comics="c")
+        )
+    )
+    assert "narrator" not in rendered

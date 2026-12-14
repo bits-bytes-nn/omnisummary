@@ -1,4 +1,4 @@
-"""Deep research on one AI/ML or investing topic (`--edition invest`), for OpenClaw and other callers.
+"""Deep research on one AI/ML or investing topic (`--edition invest`), for agents, scripts and terminals.
 
 By default the run happens on Amazon Bedrock AgentCore Runtime: this client takes a token from the stack's
 Cognito app client (client credentials, no AWS credentials or SSO) and invokes the Runtime over HTTPS.

@@ -185,7 +185,7 @@ class OmniSummaryApplicationStack(Stack):
                 "ALERT_SNS_TOPIC_ARN": refs.alerts_topic.topic_arn,
                 # The visual maker keeps the Threads post ledger and hosts the image in the state
                 # bucket; without these it falls through to the config-profile branch and crashes on
-                # the 'research' profile, which doesn't exist in Lambda.
+                # the configured aws.profile, which doesn't exist in Lambda.
                 "STATE_BUCKET": refs.state_bucket.bucket_name,
                 "S3_PREFIX": state_prefix,
             },

@@ -6,7 +6,7 @@ from langchain_core.runnables import RunnableLambda
 from pydantic import ValidationError
 
 from adapters.openai_images import OpenAIImageRenderer
-from application.prompts import VISUAL_MODERATION_SOFTENING, VISUAL_STYLE_AESTHETIC, VISUAL_STYLE_GUIDANCE
+from application.prompts import VISUAL_MODERATION_SOFTENING, VISUAL_STYLE_GUIDANCE
 from application.visual_generator import VisualGenerator
 from domain.models import VisualBrief
 from shared.config import ModelsConfig, PipelineConfig
@@ -58,7 +58,8 @@ def _visual_kwargs(**overrides) -> dict:
         "on_image_language": cfg.visual_on_image_language,
         "moderation_softening_instruction": VISUAL_MODERATION_SOFTENING,
         "style_guidance": VISUAL_STYLE_GUIDANCE,
-        "style_aesthetic": VISUAL_STYLE_AESTHETIC,
+        "style_aesthetic": cfg.visual_style_aesthetic,
+        "reference_note": cfg.visual_character_reference_note,
         "image_timeout_sec": cfg.visual_image_timeout_sec,
     }
     kwargs.update(overrides)
@@ -404,8 +405,6 @@ def _image_response(data: bytes = b"IMG") -> MagicMock:
 
 class TestReferenceRender:
     def test_a_reference_sheet_turns_the_render_into_an_edit_with_the_note(self):
-        from application.visual_generator import REFERENCE_NOTE
-
         gen = _generator(image_quality="xhigh")
         client = MagicMock()
         client.images.edit.return_value = _image_response(b"COMIC")
@@ -413,7 +412,7 @@ class TestReferenceRender:
         with patch.object(gen.renderer, "_client", return_value=client):
             assert gen.render(brief, [b"SHEET"]) == b"COMIC"
         kwargs = client.images.edit.call_args.kwargs
-        assert kwargs["prompt"] == REFERENCE_NOTE + "draw the strip"
+        assert kwargs["prompt"] == PipelineConfig().visual_character_reference_note + "\n\ndraw the strip"
         assert kwargs["image"][0][1] == b"SHEET"
         assert kwargs["size"] == PipelineConfig().image_sizes["tall"]
         client.images.generate.assert_not_called()

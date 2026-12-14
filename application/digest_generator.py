@@ -213,9 +213,8 @@ class DigestGenerator:
                 content, shipped_sources, trends_context, evidence
             )
 
-        # Attach the AGI countdown to the lead at generation time, using the digest's own date
-        # (the single KST clock for the run) so the countdown is consistent with trend stamps and
-        # lands on every channel via the stored content — not just one renderer.
+        # Attach the countdown to the lead at generation time, using the digest's own date (the run's single
+        # clock, in aws.timezone) so it matches the trend stamps and lands on every channel via the stored content.
         content.lead = place_countdown_intro(content.lead, intro)
 
         digest_text = render_digest_text(content)

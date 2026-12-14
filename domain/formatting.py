@@ -57,8 +57,7 @@ def format_alarm(
     correlation_id: str = "",
     timestamp: datetime | None = None,
 ) -> tuple[str, str]:
-    """Build a ``(subject, message)`` pair in the project family's unified alarm
-    format, shared verbatim across tech-digest/paper-bridge/scholar-lens:
+    """Build a ``(subject, message)`` pair in the unified alarm format:
 
         Subject: [<project>/<stage>] <event> — <STATUS>
 
@@ -103,7 +102,7 @@ def format_alarm(
 
 
 def countdown_intro(date_str: str, template: str, today: date, after_template: str = "") -> str:
-    """The tongue-in-cheek AGI-countdown intro, computed in code (never the LLM) from a fixed D-day
+    """The edition's countdown intro, computed in code (never the LLM) from a fixed D-day
     so it's accurate and ticks daily. Prefixed onto the lead when the digest is generated.
     Before the D-day: counts DOWN via `template` ({days} = days remaining). On/after the D-day:
     counts UP via `after_template` ({days} = days since), a self-aware nod that the prediction blew

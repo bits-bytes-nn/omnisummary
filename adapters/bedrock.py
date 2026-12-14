@@ -98,7 +98,7 @@ class BedrockCrossRegionModelHelper:
             resolved = BedrockCrossRegionModelHelper._resolve(boto_session, model_id, region_name)
             # Prefer this project's APPLICATION inference profile when one exists: it is the only way
             # on-demand Bedrock token spend gets attributed to a cost-allocation tag (there is no
-            # taggable resource behind InvokeModel otherwise), and this account bills several workloads
+            # taggable resource behind InvokeModel otherwise), and an account often bills several workloads
             # against the same models. Resolution goes through here, so BOTH the LangChain factory and
             # the Strands research agent pick it up. Absent → today's system-defined id, unchanged.
             resolved = BedrockCrossRegionModelHelper._application_profile_arn(

@@ -73,6 +73,8 @@ def main() -> int:
     project, stage = config.aws.project_name, config.aws.stage
     # The config's profile, like put_inference_profiles: a shell can inherit another account's AWS_PROFILE.
     ssm = aws_session(config.aws).client("ssm")
+    # Printed commands name the same account and Region this script used, not the shell's AWS_PROFILE/AWS_REGION.
+    target = (f" --profile {config.aws.profile}" if config.aws.profile else "") + f" --region {config.aws.region}"
 
     if args.verify:
         return _verify(ssm, project, stage)
@@ -144,7 +146,7 @@ def main() -> int:
             print(
                 f"  !! {name}: SSM refused the SecureString type change and the parameter holds a real "
                 "value, so nothing was written. Once that value is safe elsewhere, delete it "
-                f"(aws ssm delete-parameter --name {path}) and re-run this script; --verify shows the result."
+                f"(aws ssm delete-parameter{target} --name {path}) and re-run this script; --verify shows the result."
             )
 
     for line in written:
@@ -192,8 +194,8 @@ def _recreate_as_secure_string(ssm, path: str, value: str) -> str:
         code = e.response["Error"].get("Code", "ClientError")
         return (
             f"the placeholder was DELETED but the SecureString could not be written ({code}) — the "
-            f"parameter does NOT exist now. Restore it immediately with:\n"
-            f"     aws ssm put-parameter --name {path} --type SecureString --value '<value>' --overwrite"
+            f"parameter does NOT exist now. Restore it immediately by running this script again once the cause is "
+            f"fixed (it writes {path} as a SecureString; never pass the value on a command line)"
         )
     return ""
 

@@ -58,13 +58,14 @@ def parse_args(argv: list[str] | None) -> argparse.Namespace:
     return parser.parse_args(argv)
 
 
-def report_name(topic: str, timezone: str = "Asia/Seoul") -> str:
-    """`<local time>-<topic hash>.md`, the same name locally, on the Runtime and in S3."""
-    stamp = datetime.now(ZoneInfo(timezone)).strftime("%Y-%m-%d-%H%M%S")
+def report_name(topic: str, timezone: str | None = None) -> str:
+    """`<local time>-<topic hash>.md`: in the edition's timezone where a config is loaded, else this machine's."""
+    now = datetime.now(ZoneInfo(timezone)) if timezone else datetime.now().astimezone()
+    stamp = now.strftime("%Y-%m-%d-%H%M%S")
     return f"{stamp}-{hashlib.sha256(topic.encode('utf-8')).hexdigest()[:8]}.md"
 
 
-def save_report(markdown: str, topic: str, output_dir: Path, timezone: str = "Asia/Seoul") -> Path:
+def save_report(markdown: str, topic: str, output_dir: Path, timezone: str | None = None) -> Path:
     path = output_dir / report_name(topic, timezone)
     output_dir.mkdir(parents=True, exist_ok=True)
     path.write_text(markdown, encoding="utf-8")

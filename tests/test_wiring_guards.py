@@ -1,13 +1,14 @@
 """Guards on how the pieces added on 2026-11-08 are wired: each test fails on a mutation a review run found surviving."""
 
 import json
+import os
+import shutil
 import sys
 from datetime import date
+from pathlib import Path
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
-from aws_cdk import App, Environment
-from aws_cdk.assertions import Template
 from langchain_core.messages import AIMessage
 from langchain_core.runnables import RunnableLambda
 
@@ -16,7 +17,10 @@ from application.digest_pipeline import PipelineRun
 from domain.models import CollectedItem, DigestContent, DigestItem, DigestResult, RankedItem
 from shared.config import AWSConfig, Config, PipelineConfig
 from shared.constants import SourceType
-from tests.test_infrastructure import CONFIG_TEMPLATE
+
+CONFIG_TEMPLATE = Path(__file__).resolve().parent.parent / "config" / "config-template.yaml"
+# The CDK tests need Node.js, which aws_cdk runs; CI always has it, so there a missing Node fails instead.
+needs_node = pytest.mark.skipif(shutil.which("node") is None and not os.environ.get("CI"), reason="needs Node.js")
 
 
 # D1: a label mismatch means the check did not land -> skipped=True
@@ -170,7 +174,10 @@ def test_the_memory_lookup_session_is_on_the_stacks_region(monkeypatch):
     assert session.call_args.kwargs["region_name"] == "ap-northeast-2"
 
 
-def _foundation(email: str, budget: float) -> Template:
+def _foundation(email: str, budget: float):
+    from aws_cdk import App, Environment
+    from aws_cdk.assertions import Template
+
     from infrastructure.foundation_stack import OmniSummaryFoundationStack
 
     config = Config.from_yaml(str(CONFIG_TEMPLATE))
@@ -190,6 +197,7 @@ def _foundation(email: str, budget: float) -> Template:
 
 
 # F4/F7/F9
+@needs_node
 def test_spend_guards_need_an_email_and_watch_the_project_tag_at_a_days_budget():
     template, _ = _foundation("", 300)
     template.resource_count_is("AWS::Budgets::Budget", 0)

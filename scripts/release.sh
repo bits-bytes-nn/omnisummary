@@ -15,7 +15,13 @@ REGION="$(uv run python -c 'from shared import Config; print(Config.load().aws.r
 git fetch -q origin main
 SHA="$(git rev-parse HEAD)"
 [ "$SHA" = "$(git rev-parse origin/main)" ] || { echo "HEAD is not origin/main" >&2; exit 1; }
-CI="$(gh run list --commit "$SHA" --workflow CI --json conclusion --jq '.[0].conclusion')"
+# Ask about THIS clone's origin: in a fork, gh's default repository is often the parent, where the fork's commit
+# has no CI run.
+ORIGIN_URL="$(git remote get-url origin)"
+ORIGIN_URL="${ORIGIN_URL%/}"
+# [HOST/]OWNER/REPO from an https or ssh remote; the host is kept unless it is github.com (GitHub Enterprise).
+ORIGIN_SLUG="$(printf '%s' "${ORIGIN_URL%.git}" | sed -E 's#^(https?://|ssh://)?([^@/]*@)?([^/:]+)(:[0-9]+/|[:/])(.+/[^/]+)$#\3/\5#; s#^github\.com/##')"
+CI="$(gh run list -R "$ORIGIN_SLUG" --commit "$SHA" --workflow CI --json conclusion --jq '.[0].conclusion')"
 [ "$CI" = "success" ] || { echo "CI for $SHA is '${CI:-missing}', not success" >&2; exit 1; }
 
 ACCOUNT="$(aws sts get-caller-identity --profile "$PROFILE" --query Account --output text)"

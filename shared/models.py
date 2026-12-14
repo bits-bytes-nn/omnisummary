@@ -92,7 +92,7 @@ class LanguageModelInfo(BaseModel):
       application-inference-profile ARN, so the factory states the flag instead of inheriting either.
     - Opus 5.5 and Haiku 5.5 default to effort "medium" where every other model defaults to "high";
       `effort` pins it so swapping a stage's model does not silently lower its reasoning depth.
-    - Fable 5.1 is not registered: Bedrock rejects it under the account's default data-retention mode
+    - Fable 5.1 is not registered: Bedrock rejects it under an account's default data-retention mode
       ("data retention mode 'default' is not available for this model").
     - The GPT-6.1 models run on the same Converse API through their global profiles. They accept a
       forced tool_choice, but langchain-aws infers () for any non-Claude id, and with_structured_output

@@ -8,6 +8,7 @@ import pytest
 from adapters.aws import aws_region, resolve_secret
 from adapters.collectors.base import parse_feed_published_date
 from domain.models import generate_item_id
+from shared.config import Config
 from shared.utils import (
     backoff_delay,
     extract_json_from_llm_output,
@@ -429,3 +430,22 @@ def test_an_unresolvable_profile_is_logged_once_per_process(monkeypatch):
         assert aws.available_boto_profile("research") is None
         assert aws.available_boto_profile("research") is None
     assert info.call_count == 1
+
+
+def test_off_aws_without_a_profile_secrets_are_read_in_the_configs_region(monkeypatch):
+    # A laptop shell's AWS_REGION is often the model Region, where the secrets are not.
+    import adapters.aws as aws_module
+
+    config = Config()
+    config.aws.profile = ""
+    config.aws.region = "ap-northeast-2"
+    monkeypatch.setenv("AWS_REGION", "us-west-2")
+    session = MagicMock()
+    monkeypatch.setattr(aws_module, "get_config", lambda: config)
+    monkeypatch.setattr(aws_module, "is_running_in_aws", lambda: False)
+    monkeypatch.setattr(aws_module.boto3, "Session", session)
+    _REAL_SSM_CLIENT()
+    assert session.return_value.client.call_args.kwargs["region_name"] == "ap-northeast-2"
+    monkeypatch.setattr(aws_module, "is_running_in_aws", lambda: True)
+    _REAL_SSM_CLIENT()
+    assert session.return_value.client.call_args.kwargs["region_name"] == "us-west-2"

@@ -10,12 +10,10 @@ from domain.models import VisualBrief
 from shared import logger
 from shared.models import ModelStage
 
-# Prepended to the image prompt when the narrator's reference sheet rides along as an input image.
-REFERENCE_NOTE = (
-    "The attached image is the character reference sheet for the recurring narrator. Wherever he "
-    "appears, draw him exactly as the sheet shows him (face, hair, glasses, two-tone cardigan), in this "
-    "comic's style. Do not reproduce the sheet itself.\n\n"
-)
+
+def image_prompt(reference_note: str, brief_prompt: str, with_reference: bool) -> str:
+    """What the image model reads: the brief, after the note on how to use the reference sheet when one rides along."""
+    return f"{reference_note}\n\n{brief_prompt}" if with_reference and reference_note else brief_prompt
 
 
 class VisualGenerator:
@@ -40,6 +38,7 @@ class VisualGenerator:
         moderation_softening_instruction: str,
         style_guidance: str,
         style_aesthetic: str,
+        reference_note: str,
         image_timeout_sec: int,
     ) -> None:
         self.models = models
@@ -58,6 +57,7 @@ class VisualGenerator:
         self.moderation_softening_instruction = moderation_softening_instruction
         self.style_guidance = style_guidance
         self.style_aesthetic = style_aesthetic
+        self.reference_note = reference_note
 
     async def brief(self, instruction: str, source: str) -> VisualBrief:
         brief = await self._ask_brief(instruction, source)
@@ -99,7 +99,7 @@ class VisualGenerator:
     def render(self, brief: VisualBrief, references: Sequence[bytes] = ()) -> bytes:
         if not brief.prompt:
             raise ValueError("Visual brief has no image prompt")
-        prompt = REFERENCE_NOTE + brief.prompt if references else brief.prompt
+        prompt = image_prompt(self.reference_note, brief.prompt, bool(references))
         return self.renderer.render(prompt, self._resolve_size(brief), references, "visual-render")
 
     async def generate(

@@ -947,6 +947,7 @@ class TestCharacterInjection:
     async def test_character_sheet_injected_when_editor_opts_in(self):
         maker = _rendering_maker()
         maker.config.pipeline.visual_character_enabled = True
+        maker.config.pipeline.visual_character_brief = "THE NARRATOR: a two-tone cardigan."
         plan = VisualPlan.model_validate({"skip": False, "instruction": "draw it", "use_character": True})
         with patch.object(maker, "_write_synopsis", new=AsyncMock(return_value=plan)):
             maker.generator.generate = AsyncMock(
@@ -961,6 +962,7 @@ class TestCharacterInjection:
     async def test_character_not_injected_when_globally_disabled(self):
         maker = _rendering_maker()
         maker.config.pipeline.visual_character_enabled = False
+        maker.config.pipeline.visual_character_brief = "THE NARRATOR: a two-tone cardigan."
         plan = VisualPlan.model_validate({"skip": False, "instruction": "draw it", "use_character": True})
         with patch.object(maker, "_write_synopsis", new=AsyncMock(return_value=plan)):
             maker.generator.generate = AsyncMock(
@@ -1028,6 +1030,7 @@ class TestCharacterReference:
         from datetime import date
 
         maker = _maker()
+        maker.config.pipeline.visual_character_enabled = True
         maker.character_reference = b"SHEET"
         gen = AsyncMock(return_value=(b"PNG", VisualBrief(title="T", prompt="draw", orientation="tall")))
         maker.generator.generate = gen
@@ -1039,17 +1042,27 @@ class TestCharacterReference:
 
     def test_the_narrator_joins_only_when_the_plan_asks_for_him(self):
         maker = _maker()
+        maker.config.pipeline.visual_character_enabled = True
         assert maker._features_character(VisualPlan.model_validate({"instruction": "x"})) is False
         assert maker._features_character(VisualPlan.model_validate({"instruction": "x", "use_character": True})) is True
 
     def test_a_missing_reference_file_degrades_to_none(self, tmp_path):
         maker = _maker()
+        maker.config.pipeline.visual_character_enabled = True
         maker.config.pipeline.visual_character_reference = str(tmp_path / "absent.png")
         assert maker._load_character_reference(maker.config) is None
 
-    def test_the_shipped_reference_sheet_loads(self):
+    def test_the_example_reference_sheet_loads(self):
         maker = _maker()
+        maker.config.pipeline.visual_character_enabled = True
+        maker.config.pipeline.visual_character_reference = "assets/persona.jpg"
         assert maker._load_character_reference(maker.config)
+
+    def test_no_reference_configured_loads_nothing(self):
+        maker = _maker()
+        maker.config.pipeline.visual_character_enabled = True
+        maker.config.pipeline.visual_character_reference = ""
+        assert maker._load_character_reference(maker.config) is None
 
 
 class TestALiveDayStaysProtected:

@@ -22,7 +22,7 @@ class TestAgentPromptCaching:
     The previous version of this test mocked the resolver to return "global.anthropic.claude-sonnet-5",
     which contains "anthropic", and therefore could never have caught it."""
 
-    PROFILE_ARN = "arn:aws:bedrock:us-west-2:998601677581:application-inference-profile/pgqjcyolwk7q"
+    PROFILE_ARN = "arn:aws:bedrock:us-west-2:123456789012:application-inference-profile/pgqjcyolwk7q"
 
     def _build_with(self, resolved_model_id):
         captured = {}
@@ -422,3 +422,14 @@ class TestAgentCredentialSelection:
         from shared.config import Config
 
         assert self._session_kwargs(resolved_profile=None)["region_name"] == Config.load().aws.bedrock_region
+
+
+def test_an_edition_without_a_persona_gets_no_narrator_in_the_research_prompt():
+    from datetime import date
+
+    from adapters.research_agent import research_system_prompt, research_tools_for
+    from shared import Config
+
+    config = Config()
+    prompt = research_system_prompt(config, research_tools_for(config), today=date(2026, 12, 14))
+    assert "recurring narrator" not in prompt and "<voice>\nWriting discipline" in prompt

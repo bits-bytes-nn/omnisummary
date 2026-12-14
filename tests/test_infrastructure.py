@@ -1,7 +1,14 @@
 import json
+import os
+import shutil
 from pathlib import Path
 
 import pytest
+
+if shutil.which("node") is None and not os.environ.get("CI"):
+    # CI always has Node, so there a missing one fails instead of skipping.
+    pytest.skip("the CDK stack tests need Node.js, which aws_cdk runs", allow_module_level=True)
+
 from aws_cdk import App, Environment
 from aws_cdk.assertions import Match, Template
 
@@ -108,6 +115,14 @@ class TestFoundationStack:
             "AWS::SNS::Subscription",
             {"Protocol": "email", "Endpoint": "alerts@example.com"},
         )
+
+    def test_an_unnamed_state_bucket_carries_the_account_and_region(self, templates):
+        # Bucket names are global: the bare <project>-<stage>-state of the template is someone else's bucket.
+        foundation, application = templates
+        region = Config.from_yaml(str(CONFIG_TEMPLATE)).aws.region
+        name = f"omnisummary-dev-state-123456789012-{region}"
+        foundation.has_resource_properties("AWS::S3::Bucket", {"BucketName": name})
+        assert name in json.dumps(application.to_json())
 
     def test_a_named_state_bucket_is_created_and_kept_not_imported(self):
         # A pre-existing shared bucket carried none of the protections below and could be written by any

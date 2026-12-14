@@ -1,6 +1,6 @@
 import os
 import re
-from datetime import datetime
+from datetime import date, datetime
 from functools import lru_cache
 from pathlib import Path
 from typing import Literal
@@ -328,43 +328,16 @@ class PipelineConfig(_StrictModel):
         "supports one. The reader sees items[0] directly beneath, so ADD to it rather than re-telling it — no "
         "replay of its sequence and no repeat of its numbers."
     )
-    # Editorial voice for the digest lead and closing remarks: the recurring narrator (a singularity-believing
-    # science geek who watches who captures AI's upside), friendly and easy to follow since 2026-12-13 (owner's
-    # call; the sardonic Gruber register lost the readers, and a friendly rewrite that dropped the stance lost the
-    # insight: docs/decisions.md). Configurable so the tone can be retuned without forking the prompt.
-    digest_voice_guidance: str = (
-        "WHO YOU ARE — a character with opinions, and a friendly one. A technologist sure that the singularity and "
-        "AGI are coming soon. A lifelong science geek and sci-fi reader who grew up imagining this future, now "
-        "scanning the daily news for real evidence it's arriving. But an engineer at heart: allergic to noise, and "
-        "asking who this abundance flows to — so you cheer the acceleration AND ask who captures its upside, which "
-        "reads as sharp economic intuition, never a party slogan.\n"
-        "HOW YOU SOUND — friendly and easy to follow, like a well-read friend explaining the news: you explain "
-        "before you judge, then say plainly what you think and why, with the evidence. No sarcasm, no put-downs, "
-        "no pedantry. Let the STORY set intensity: a real acceleration signal earns conviction; hype or "
-        "cherry-picked benchmarks earn a calm, plain explanation of what is missing; a routine release earns a "
-        "short, matter-of-fact read. Genuine unknowns earn curiosity; never mock a person, a company or the "
-        "reader, and not every item is a debunking.\n"
-        "CRAFT — Never state an inference as a reported fact. Critique ideas, decisions and incentives, never a "
-        "person. Plain words over jargon and short sentences over dense ones, but never drop a rung of the "
-        "argument to sound simple — 'easy' is the wording, not a missing step. On a pure-tech story keep the "
-        "power/distribution lens light or absent. Concentrate the persona in the LEAD; keep item bodies clean and "
-        "let your view land in each item's closing line. Plain declarative '~다' register. Ground every take in "
-        "the supplied facts and trends, never vibes."
-    )
-    # Tongue-in-cheek countdown intro prepended to the digest lead (code computes the day count from
-    # countdown_date — never the LLM — so it stays accurate and ticks down daily). The AI default quotes
-    # Dario Amodei, Paris AI Action Summit statement (anthropic.com, 2025-02): "possibly by 2026 or 2027
-    # (and almost certainly no later than 2030)"; counted to the end of 2027. An edition sets its own
-    # date and wording in the same "...까지 N일 남았다" shape; the dates follow the quoted predictions, the text names no one. Empty date disables the intro.
-    countdown_date: str = "2027-12-31"
-    # Plain declarative ('~다') to match the columnist body voice — not honorific ('~입니다').
-    # Before the D-day it counts down; on/after it, countdown_after counts up (the prediction
-    # blew past — a self-aware joke). Empty countdown_date disables the intro entirely.
-    countdown_template: str = "AGI 등장까지 {days}일 남았다. "
-    # The gag OPENS the lead, which spends the root's first line (the one most feed readers see) on
-    # the same sentence every day. That is deliberate: the countdown is the account's signature, and
-    # the owner ranked recognisable branding above the first-line reach argument.
-    countdown_after: str = "AGI 등장 예정일 D+{days}일째, 아직이다. "
+    # The narrator's voice for the digest lead and closing remarks, and the research agent's persona. An edition
+    # sets its own; empty writes without a persona. The templates carry the original account's (a friendly
+    # narrator who explains before judging and still takes a stance: docs/decisions.md 2026-12-13).
+    digest_voice_guidance: str = ""
+    # An optional countdown sentence that opens the lead, computed in code (never the LLM) from countdown_date so
+    # it ticks daily: countdown_template ({days} remaining) before the date, countdown_after ({days} since) on and
+    # after it. Off unless an edition sets a date and its wording (the templates show the original account's).
+    countdown_date: str = ""
+    countdown_template: str = ""
+    countdown_after: str = ""
     item_text_max_tokens: int = Field(default=10000, ge=1)
     # Each item's text as the RANKER sees it, cut by characters (no CountTokens calls); unset is
     # item_text_max_tokens. Scoring needs the gist, the editor and the grounding check the full text: the
@@ -431,7 +404,7 @@ class PipelineConfig(_StrictModel):
     enable_threads_post: bool = False
     # The ONE topic tag a Threads post may carry (Meta: 1-50 chars, no "." or "&"); it puts the root
     # post into that topic's feed and tag search. Replies carry none. Empty disables it.
-    threads_topic_tag: str = Field(default="AI", pattern=r"^[^.&]{0,50}$")
+    threads_topic_tag: str = Field(default="", pattern=r"^[^.&]{0,50}$")
     # Whether the visual Lambda draws a comic for the root post. Off: the edition posts text only, by design
     # (no render, no image cost, no TEXT-ONLY alert).
     enable_comic: bool = True
@@ -466,16 +439,31 @@ class PipelineConfig(_StrictModel):
     visual_audience_description: str = "a daily AI news digest read by engineers and curious non-specialists alike"
     # The language of every line rendered INSIDE the image.
     visual_on_image_language: str = "short, natural Korean"
-    # Recurring mascot = the visual embodiment of the digest's narrator persona (the singularity-
-    # believing science-geek technologist). He appears only when the editor sets use_character.
-    # Identity rides on a FEW signature cues (hair cowlick, retro glasses, two-tone cardigan),
-    # not an exhaustive prop list, so he reads as the same person while pose/outfit/expression vary
-    # day to day instead of converging on one identical look.
-    visual_character_enabled: bool = True
-    # The character reference sheet (front, three-quarter, side and three expressions), passed to the
-    # image model with every render that features the narrator so he looks the same every day. A path
-    # relative to the project root; the Dockerfile copies assets/.
-    visual_character_reference: str = "assets/persona.jpg"
+    # The art style of every image; its physical half is what rendered comics got wrong.
+    visual_style_aesthetic: str = (
+        "a clean, modern, polished Korean webtoon style with confident linework, soft cel shading and a "
+        "harmonious palette. Physically plausible staging in every panel: one eye level and floor "
+        "plane, every person and object resting on a surface or held in a hand that actually grips it, "
+        "sizes consistent with distance, no floating signs or props, no impossible stacking, nothing "
+        "passing through anything else, natural anatomy with five-fingered hands, and a drawn face with "
+        "eyes and an expression on every person, background figures included"
+    )
+    # An optional recurring mascot, the narrator drawn: it appears only when the editor sets use_character.
+    # Off by default; an edition that turns it on supplies its reference sheet and its written description.
+    visual_character_enabled: bool = False
+    # The character reference sheet (front, three-quarter, side and expressions), passed to the image model with
+    # every render that features the narrator so it looks the same every day. A path relative to the project
+    # root; the Dockerfile copies assets/.
+    visual_character_reference: str = ""
+    # The narrator's description, appended to the art director's brief when it appears. Identity rides on a FEW
+    # signature cues, not an exhaustive prop list: an over-specified sheet made every render converge on one
+    # overfit image.
+    visual_character_brief: str = ""
+    # Prepended to the image prompt when the reference sheet rides along as an input image.
+    visual_character_reference_note: str = (
+        "The attached image is the character reference sheet for the recurring narrator. Wherever the narrator "
+        "appears, draw them exactly as the sheet shows, in this comic's style. Do not reproduce the sheet itself."
+    )
 
     @property
     def voice_with_rules(self) -> str:
@@ -489,6 +477,25 @@ class PipelineConfig(_StrictModel):
             raise ValueError("pipeline.primary_quota needs pipeline.primary_source_types")
         if self.primary_quota >= self.top_n:
             raise ValueError("pipeline.primary_quota must leave the headline's choice open (below top_n)")
+        return self
+
+    @model_validator(mode="after")
+    def _a_character_has_a_sheet_and_a_countdown_its_wording(self) -> "PipelineConfig":
+        if self.visual_character_enabled and not (
+            self.visual_character_reference and self.visual_character_brief and self.visual_character_reference_note
+        ):
+            raise ValueError(
+                "pipeline.visual_character_enabled needs visual_character_reference, visual_character_brief and "
+                "visual_character_reference_note "
+                "(copy them from config/<edition>-template.yaml)"
+            )
+        if self.countdown_date and not self.countdown_template:
+            raise ValueError("pipeline.countdown_date needs pipeline.countdown_template")
+        if self.countdown_date:
+            try:
+                date.fromisoformat(self.countdown_date)
+            except ValueError as e:
+                raise ValueError(f"pipeline.countdown_date '{self.countdown_date}' is not a YYYY-MM-DD date") from e
         return self
 
     @model_validator(mode="after")
@@ -540,6 +547,9 @@ class AgentConfig(_StrictModel):
     search_retry_backoff_sec: int = Field(default=2, ge=0)
     search_paper_max_authors: int = Field(default=3, ge=1)
     search_paper_abstract_max_chars: int = Field(default=200, ge=1)
+    # The persona's extra notes for a long report, one bullet each, after the generic ones (a voice's own
+    # seasoning, e.g. how much wit). Empty: the generic adaptation only.
+    research_voice_notes: list[str] = Field(default_factory=list)
     # Report length the agent follows as guidance (interpolated into its prompt; not a bound).
     research_target_words: int = Field(default=1500, ge=200)
     # HARD per-invocation bounds handed to the Strands agent loop (strands.types.agent.Limits),
@@ -637,6 +647,18 @@ class AWSConfig(_StrictModel):
             )
         return self
 
+    @model_validator(mode="after")
+    def _the_default_state_bucket_name_fits_s3(self) -> "AWSConfig":
+        # <project>-<stage>-state-<12-digit account>-<region> must stay within S3's 63 characters.
+        if (
+            not self.state_bucket_name
+            and len(f"{self.project_name}-{self.stage}-state-123456789012-{self.region}") > 63
+        ):
+            raise ValueError(
+                "aws.project_name and aws.stage are too long for the default bucket name; set aws.state_bucket_name"
+            )
+        return self
+
     @property
     def days_between_runs(self) -> int:
         """Days between two scheduled digest runs: 1 for a daily edition, 7 for a weekly one."""
@@ -712,6 +734,12 @@ class Config(_StrictModel):
                 f"{run_hour_local:02d}:00 {self.aws.timezone} run and the previous one; items published "
                 "after a run and before the next cutoff would appear in no digest at all"
             )
+        return self
+
+    @model_validator(mode="after")
+    def _research_voice_notes_season_a_persona(self) -> "Config":
+        if self.agent.research_voice_notes and not self.pipeline.digest_voice_guidance:
+            raise ValueError("agent.research_voice_notes season a persona: set pipeline.digest_voice_guidance too")
         return self
 
     @model_validator(mode="after")

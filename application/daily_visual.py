@@ -14,10 +14,10 @@ from application.digest_publisher import DigestPublisher
 from application.history import RECENT_COMICS_KEY, RollingLog, ThreadsPostLedger
 from application.ports import ImageRenderer, LanguageModels, StateStore, ThreadsPublisher
 from application.prompts import (
-    VISUAL_CHARACTER_SHEET,
     VISUAL_GUARDRAILS,
     VISUAL_MODERATION_SOFTENING,
-    VISUAL_STYLE_AESTHETIC,
+    VISUAL_NARRATOR_NOTE,
+    VISUAL_NARRATOR_OFFER,
     VISUAL_STYLE_GUIDANCE,
     VisualEditorPrompt,
 )
@@ -39,6 +39,8 @@ def visual_editor_vars(pipeline: PipelineConfig, *, headline: str, recent_comics
         "audience": pipeline.visual_audience_description,
         "on_image_language": pipeline.visual_on_image_language,
         "claim_guidance": pipeline.visual_claim_guidance,
+        "narrator_offer": VISUAL_NARRATOR_OFFER if pipeline.visual_character_enabled else "",
+        "narrator_note": VISUAL_NARRATOR_NOTE if pipeline.visual_character_enabled else "",
         # The edition's rules reach the cartoon too: a broker note's "Buy, target 580,000원" must not become the
         # comic's own call, and the sourcing rules keep its facts straight (docs/decisions.md). Empty for the
         # AI/ML edition, whose prompt is unchanged.
@@ -48,6 +50,15 @@ def visual_editor_vars(pipeline: PipelineConfig, *, headline: str, recent_comics
             else ""
         ),
     }
+
+
+def art_director_instruction(pipeline: PipelineConfig, synopsis: str, features_character: bool) -> str:
+    """The editor's synopsis plus what the art director must keep: the guardrails and, when the narrator
+    appears, the edition's description of it (its exact look rides along as the reference image)."""
+    instruction = f"{synopsis}\n\nGUARDRAILS: {VISUAL_GUARDRAILS}"
+    if features_character and pipeline.visual_character_brief:
+        instruction += f"\n\n{pipeline.visual_character_brief}"
+    return instruction
 
 
 class DailyVisualMaker:
@@ -90,7 +101,8 @@ class DailyVisualMaker:
             on_image_language=config.pipeline.visual_on_image_language,
             moderation_softening_instruction=VISUAL_MODERATION_SOFTENING,
             style_guidance=VISUAL_STYLE_GUIDANCE,
-            style_aesthetic=VISUAL_STYLE_AESTHETIC,
+            style_aesthetic=config.pipeline.visual_style_aesthetic,
+            reference_note=config.pipeline.visual_character_reference_note,
             image_timeout_sec=config.pipeline.visual_image_timeout_sec,
         )
         self.character_reference = self._load_character_reference(config)
@@ -256,17 +268,7 @@ class DailyVisualMaker:
         return plan, self._build_instruction(plan), source
 
     def _build_instruction(self, plan: VisualPlan) -> str:
-        """The editor's synopsis plus what the art director must keep: the guardrails and, when the
-        narrator appears, his sheet."""
-        instruction = f"{plan.instruction}\n\nGUARDRAILS: {VISUAL_GUARDRAILS}"
-        # The sheet is written into the brief; his exact look rides along as the reference image.
-        if self._features_character(plan):
-            instruction += (
-                "\n\nTHE NARRATOR, in the panels the synopsis puts him in: "
-                f"{VISUAL_CHARACTER_SHEET} Every other character looks clearly different "
-                "from him (hair, glasses, clothes)."
-            )
-        return instruction
+        return art_director_instruction(self.config.pipeline, plan.instruction, self._features_character(plan))
 
     def _image_deadline(self, deadline: float | None) -> float | None:
         """When the image work must be done: the caller's deadline minus what the Threads publish
@@ -283,6 +285,8 @@ class DailyVisualMaker:
     @staticmethod
     def _load_character_reference(config: Config) -> bytes | None:
         """The narrator's reference sheet, or None: a missing file costs consistency, never the visual."""
+        if not (config.pipeline.visual_character_enabled and config.pipeline.visual_character_reference):
+            return None
         path = Path(config.pipeline.visual_character_reference)
         if not path.is_absolute():
             path = Path(__file__).resolve().parents[1] / path
