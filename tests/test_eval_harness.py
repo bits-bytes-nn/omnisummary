@@ -40,7 +40,13 @@ class _FakeJudge:
 
     async def ainvoke(self, messages):
         self.calls += 1
-        text = messages[-1].content
+        content = messages[-1].content
+        # The judge input is text blocks around a cache point; the fake reads the text the judge reads.
+        text = (
+            content
+            if isinstance(content, str)
+            else "\n".join(b.get("text", "") for b in content if isinstance(b, dict))
+        )
         first, second = (re.search(rf"<output_{n}>\n(.*?)\n</output_{n}>", text, re.S).group(1) for n in (1, 2))
         if any(b in first or b in second for b in self.broken):
             return {"parsed": None, "parsing_error": "bad json"}
@@ -241,3 +247,14 @@ def test_a_research_run_that_printed_nothing_is_skipped_and_the_rest_are_kept(ha
     assert [c["case"] for c in cases] == ["good topic"] and cases[0]["status"] == "succeeded"
     manifest = json.loads((tmp_path / "research" / "arm" / "manifest.json").read_text())
     assert manifest["cases"] == ["good topic"] and manifest["models"]["eval-judge"] and manifest["prompt_shas"]
+
+
+def test_the_judge_input_carries_a_cache_point_after_the_shared_sources():
+    # Both orders and every repeat of a case send the same sources first: cached after the first call.
+    from scripts import eval_harness as h
+
+    r = h.rubric("digest")
+    content = h._messages(r, "SOURCES", "A", "B")[-1].content
+    assert content[0] == {"type": "text", "text": "<input>\nSOURCES\n</input>"}
+    assert content[1] == {"cachePoint": {"type": "default"}}
+    assert "<output_1>\nA\n</output_1>" in content[2]["text"]

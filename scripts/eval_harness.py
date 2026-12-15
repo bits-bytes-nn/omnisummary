@@ -689,24 +689,31 @@ async def _materials(r: Rubric, path: Path, case: dict) -> tuple[str, Any]:
     return "\n".join(sorted((case.get("evidence") or {}).values())), case["artifact"]
 
 
+_CACHE_POINT = {"cachePoint": {"type": "default"}}
+
+
 def _messages(r: Rubric, context: str, first: Any, second: Any) -> list:
     from langchain_core.messages import HumanMessage, SystemMessage
 
     rubric_block = f"<rubric>\n{rubric_text(r)}\n</rubric>\n\nAnswer in the required JSON shape."
+    # A case is judged in both orders and `--repeats` times on the same input, and the input (the sources) is most
+    # of the call: a cache point after it lets every call after the first read it from the cache. The text the judge
+    # reads is unchanged.
+    blocks: list[str | dict] = [{"type": "text", "text": f"<input>\n{context}\n</input>"}, _CACHE_POINT]
     if r.images:
-        blocks: list[str | dict] = [
-            {
-                "type": "text",
-                "text": f"<input>\n{context}\n</input>\n\nOUTPUT 1 is the first image, OUTPUT 2 the second.",
-            }
-        ]
+        blocks.append({"type": "text", "text": "OUTPUT 1 is the first image, OUTPUT 2 the second."})
         for image in (first, second):
             mime, data = _jpeg(image)
             blocks.append({"type": "image", "source_type": "base64", "mime_type": mime, "data": data})
         blocks.append({"type": "text", "text": rubric_block})
-        return [SystemMessage(r.preamble), HumanMessage(content=blocks)]
-    text = f"<input>\n{context}\n</input>\n\n<output_1>\n{first}\n</output_1>\n\n<output_2>\n{second}\n</output_2>\n\n{rubric_block}"
-    return [SystemMessage(r.preamble), HumanMessage(content=text)]
+    else:
+        blocks.append(
+            {
+                "type": "text",
+                "text": f"<output_1>\n{first}\n</output_1>\n\n<output_2>\n{second}\n</output_2>\n\n{rubric_block}",
+            }
+        )
+    return [SystemMessage(r.preamble), HumanMessage(content=blocks)]
 
 
 def _call_row(r: Rubric, verdict: BaseModel, case: str, order: str, repeat: int) -> dict:
