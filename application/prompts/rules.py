@@ -56,11 +56,14 @@ VISUAL_STYLE_GUIDANCE: str = (
 # Appended to every art-director instruction. Real people may be drawn (editorial-cartoon
 # practice), but a company or country is never an ethnically-coded human, and nothing humiliates or defames a
 # real person: an always-on rule since the parody comics (owner's call 2026-12-13; it used to ride only on the
-# moderation retry below).
+# moderation retry below). Since 2026-12-15 a private person is never named on the image (owner's call: an analyst's
+# name appeared on a name tag).
 VISUAL_GUARDRAILS: str = (
     "Recognisable depictions of real people are fine. Do NOT, however, personify a company or "
     "a country as an ethnically-coded human; use the real people involved, or the company's "
-    "logo or product instead. Nothing humiliating, and nothing that could read as defamatory of a real person."
+    "logo or product instead. Nothing humiliating, and nothing that could read as defamatory of a real person. "
+    "Only a public figure is named on the image: a private person in the story (an analyst, an employee, a resident) "
+    "appears by role or company, never by name on a tag, label or caption."
 )
 # Appended to the instruction when the image model's moderation blocks the first render,
 # to soften tone before a single retry.

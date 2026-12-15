@@ -30,23 +30,23 @@ PINS = {
         "digest": "cdeb6922418e85fd84bf3f02f6b40900ef95d7464643e7ada3a5684a5707ce9d",
         "visual": "f21731042347f56e48681763ec9c47f2fe2d9a689e354b2f827dcd60eb4893eb",
         "research": "7c2249480c692ab870dda7bdbc9652c1baa80d347e711f0c27dd0da953b76518",
-        "art_director": "5ca5e2bc068626e98c70a1e3306ac07a00ecae3f4e0191f0944dc99bbc4ea6af",
+        "art_director": "5f5343fbcfcd6d5b63d90f42db5dcf608a8f00557621ea6d01cf96c6024a8116",
         "reference_note": "4fe83c59136e36f48a6e761f98da2eab19d770566a0f118e10a16cfd9ec3eae6",
-        "art_director_no_narrator": "d98a2fa8bb80d594100facfe7922ae1836350b359abd93078728f74e308d0dc0",
+        "art_director_no_narrator": "23f96d5dd9f8cbfb9d353d09433976b448a9cba58b1a64eaac94fef9fc7d8fd8",
     },
     "invest-template.yaml": {
         "digest": "1d47bb667bde15d037111e740f5148ac8a1315f7f16be4f5ea743a5e4e8e0796",
         "visual": "35106ee90a09fe0e1ac970b266f3f3f890c87101c9d9c5d30892e279193dca7a",
         "research": "d59ea87338ffd84995c72a0b2c8ddbc02a2dbe200c0e3d461f781373d82d53e2",
-        "art_director": "5ca5e2bc068626e98c70a1e3306ac07a00ecae3f4e0191f0944dc99bbc4ea6af",
+        "art_director": "5f5343fbcfcd6d5b63d90f42db5dcf608a8f00557621ea6d01cf96c6024a8116",
         "reference_note": "4fe83c59136e36f48a6e761f98da2eab19d770566a0f118e10a16cfd9ec3eae6",
-        "art_director_no_narrator": "d98a2fa8bb80d594100facfe7922ae1836350b359abd93078728f74e308d0dc0",
+        "art_director_no_narrator": "23f96d5dd9f8cbfb9d353d09433976b448a9cba58b1a64eaac94fef9fc7d8fd8",
     },
     # AWS: the owner's 2026-12-14 wording (상용 리전 glossary, a week-summary lead, Korean only for language features).
     "aws-template.yaml": {
         "digest": "d17368bfe3b0fe183547d0db7103b62b23b16fcbf56de5b8e3c4c302afd85b17",
         "research": "87f58a99735bce0381783fbdda799f4112640cf84284d5f00a73d571807e0ab6",
-        "art_director_no_narrator": "d98a2fa8bb80d594100facfe7922ae1836350b359abd93078728f74e308d0dc0",
+        "art_director_no_narrator": "23f96d5dd9f8cbfb9d353d09433976b448a9cba58b1a64eaac94fef9fc7d8fd8",
     },
 }
 EVIDENCE_PIN = "4aa88b9723b6a6797ce334b8da3c3ddb67c16f81a6fec5ff434387e421c4c184"
