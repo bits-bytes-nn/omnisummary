@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import logging
 import os
 from datetime import date, datetime
 from typing import Any
@@ -36,6 +37,9 @@ from shared import Config, get_correlation_id, is_running_in_aws, logger, set_co
 from shared.config import local_editions
 from shared.constants import ALERT_STATE_KEY, DIGEST_ITEMS_METRIC, RUN_HEALTH_STATE_KEY
 from shared.naming import THREADS_INSIGHTS_PREFIX
+
+# The insights read authenticates in a header, but a request line at INFO would still carry the URL: keep httpx quiet.
+logging.getLogger("httpx").setLevel(logging.WARNING)
 
 # A week of posts: each day's file carries the counts a post had gathered by then, so its growth can be read.
 INSIGHTS_DAYS = 7

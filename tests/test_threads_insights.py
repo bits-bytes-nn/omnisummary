@@ -85,3 +85,10 @@ async def test_an_unreadable_list_keeps_the_other_lists_rows(monkeypatch):
     with patch.object(threads.httpx, "AsyncClient", return_value=client):
         rows = await threads.recent_post_insights(7)
     assert [r["id"] for r in rows] == ["r1", "r2"]
+
+
+def test_a_paging_url_loses_its_token():
+    assert threads._without_token("https://graph.threads.net/v1.0/me/threads?access_token=SECRET&after=abc") == (
+        "https://graph.threads.net/v1.0/me/threads?after=abc"
+    )
+    assert threads._without_token(None) is None
