@@ -112,6 +112,7 @@ class DigestPrompt(BasePrompt):
         "target_count",
         "recent_leads",
         "recent_titles",
+        "recent_remarks",
         "prose_budget_rule",
         "lead_guidance",
         "implication_guidance",
@@ -169,7 +170,7 @@ opening move, or thesis; pick a genuinely different angle on today's stories:
 {recent_leads}
 
 *Already in recent digests* — run one of these again only for a real new development, and then say in the body what is new since it last ran; the same story told again is not welcome:
-{recent_titles}
+{recent_titles}{recent_remarks}
 
 *Faithfulness*
 Do NOT name external systems, products, mechanisms, benchmarks, paper titles, dates, statistics, \
@@ -206,7 +207,7 @@ class EvidenceImplicationPrompt(BasePrompt):
     research, past cases and data a search found for it. The editor, given the same evidence beside the
     candidates, left every remark as it was (2026-11-21, three tries), so it is its own step."""
 
-    input_variables = ["domain", "voice_guidance", "language_rules", "stories", "label_clause"]
+    input_variables = ["domain", "voice_guidance", "language_rules", "stories", "label_clause", "recent_remarks"]
 
     system_prompt_template = """\
 You are the analyst of a {domain} digest. Each story below comes as written (TITLE, BODY and its closing \
@@ -225,7 +226,7 @@ THIS story and where you stand, following from the evidence and adding what the 
 maxim.{label_clause}
 - "evidence_url": the URL of the one search result the finding comes from, copied exactly from its "URL:" line.
 Never refer to search results in the text. When nothing in the evidence genuinely bears on a story, leave all \
-three empty: its REMARK stays as written.
+three empty: its REMARK stays as written.{recent_remarks}
 
 *Voice*
 {voice_guidance}

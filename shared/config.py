@@ -316,7 +316,7 @@ class PipelineConfig(_StrictModel):
     digest_implication_guidance: str = (
         "ONE short Korean sentence that takes a stance on THIS story and adds what the source itself does not say, "
         "not a general truth about the industry, said in friendly, plain words a reader can use (what it means for "
-        "them or what to watch), never a jab. It is the remark you would add next when telling that friend, in the "
+        "them), never a jab. It is the remark you would add next when telling that friend, in the "
         "body's plain voice, not a tagline or maxim; caveats, 'unverified' and 'self-reported' included, belong in "
         "the body. Never invent facts."
     )

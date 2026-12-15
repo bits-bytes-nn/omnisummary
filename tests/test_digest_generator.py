@@ -943,12 +943,24 @@ def test_grounding_checks_and_corrects_the_editors_titles():
     assert out.items[0].title == "27% 향상"
 
 
-def test_a_primary_quota_story_is_carried_and_labelled_like_a_pin():
+def test_a_primary_quota_story_is_carried_and_labelled_as_a_floor():
     from application.digest_generator import must_carry
 
     primary = CollectedItem(item_id="p", source_type=SourceType.RESEARCH, title="T", url="u", primary=True)
     plain = CollectedItem(item_id="q", source_type=SourceType.RSS, title="T", url="v")
     assert must_carry(primary) and not must_carry(plain)
+    config = PipelineConfig(primary_quota=2, primary_source_types=[SourceType.RESEARCH, SourceType.X])
+    gen = DigestGenerator(config, MagicMock())
+    gen._truncate = lambda text, _: text
+    text = gen._format_ranked_items([RankedItem(item=primary, score=0.9, reasoning="r")])
+    assert "AT LEAST 2 stories from a research or x source" in text and "user-pinned" not in text
+
+
+def test_recent_remarks_render_as_one_block_or_nothing():
+    from application.digest_generator import _remarks_block
+
+    assert _remarks_block([], "H") == ""
+    assert _remarks_block(["바닥을 말하기는 이르다.", " "], "H") == "\n\nH\n- 바닥을 말하기는 이르다."
 
 
 class TestEvidenceRemarks:

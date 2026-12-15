@@ -258,7 +258,7 @@ def test_a_ranking_replay_takes_the_lambdas_path_from_the_stored_items(harness, 
     async def build_pool(config, models, items, history, sibling, today, *, paid_check, note_text, availability):
         seen.update(items=items, paid=await paid_check(["https://e.com/a", "https://e.com/b"]))
         pool = [RankedItem(item=items[1], score=0.8)]
-        return digest_pipeline.CandidatePool(MagicMock(), pool, digest_pipeline.EditorContext([], []), None)
+        return digest_pipeline.CandidatePool(MagicMock(), pool, digest_pipeline.EditorContext([], [], []), None)
 
     write = MagicMock(side_effect=lambda *a, **k: asyncio.sleep(0, DigestResult(digest_text="digest")))
     monkeypatch.setattr(harness, "ROOT", tmp_path)
