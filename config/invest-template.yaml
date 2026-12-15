@@ -136,9 +136,6 @@ collectors:
         queries:
           - "stock market today S&P 500 Nasdaq earnings Fed"
           - "analyst upgrade downgrade price target"
-        # Unscoped, the edition's web search scored 246 results in 31 days, 139 of them npr.org briefs and sports
-        # pages, and shipped none (2026-11-12..12-12). These readable market hosts scored highest among them.
-        domains: ["finance.yahoo.com", "cnbc.com", "think.ing.com"]
       # Korean housing policy and statistics from outlets with no real-estate feed; unscoped, these
       # queries returned foreign news and social posts.
       - name: korea_realestate
@@ -149,8 +146,6 @@ collectors:
       - name: crypto
         queries:
           - "bitcoin ethereum crypto market ETF flows regulation"
-        # cointelegraph and decrypt come through RSS; these readable market hosts carry the ETF-flow and policy side.
-        domains: ["finance.yahoo.com", "cnbc.com"]
       # Global IB and asset-manager research pages (no RSS). UBS is not here: its pages answer an
       # ordinary browser with an Akamai 403.
       - name: ib_research
