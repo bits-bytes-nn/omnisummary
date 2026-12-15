@@ -35,6 +35,10 @@ from entrypoints.invocation import invoke_payload
 from shared import Config, get_correlation_id, is_running_in_aws, logger, set_correlation_id
 from shared.config import local_editions
 from shared.constants import ALERT_STATE_KEY, DIGEST_ITEMS_METRIC, RUN_HEALTH_STATE_KEY
+from shared.naming import THREADS_INSIGHTS_PREFIX
+
+# A week of posts: each day's file carries the counts a post had gathered by then, so its growth can be read.
+INSIGHTS_DAYS = 7
 
 
 def _emit_digest_items_metric(count: int) -> None:
@@ -210,7 +214,9 @@ async def _run(event: dict[str, Any] | None = None) -> None:
     finally:
         # After the run, failed or not: a digest that raises every day must not silence the other runs' check.
         if not config.edition:
-            _watch_runs(config, state_store, datetime.now(ZoneInfo(config.aws.timezone)).date())
+            today = datetime.now(ZoneInfo(config.aws.timezone)).date()
+            _watch_runs(config, state_store, today)
+            await _record_insights(state_store, today)
 
 
 async def _digest(config: Config, digest_date: date, reference_time: datetime, state_store: StateStore) -> None:
@@ -261,6 +267,19 @@ async def _digest(config: Config, digest_date: date, reference_time: datetime, s
         _trigger_visual(digest_date)
 
     logger.info("Digest pipeline completed for %s", digest_date)
+
+
+async def _record_insights(state_store: StateStore, today: date) -> None:
+    """The account's posts of the last week with their reader counts, saved once a day by the AI/ML digest Lambda
+    (`threads_insights/<date>.json`): the curation and the blind judge had no reader signal at all. Read-only on
+    Threads and best-effort: nothing here may fail the run."""
+    try:
+        rows = await bootstrap.threads_insights(INSIGHTS_DAYS)
+        if rows:
+            state_store.write_json(f"{THREADS_INSIGHTS_PREFIX}{today.isoformat()}.json", rows)
+        logger.info("Threads insights: %d post(s) recorded", len(rows))
+    except Exception:
+        logger.warning("Threads insights could not be recorded", exc_info=True)
 
 
 def _watch_runs(config: Config, state_store: StateStore, today: date) -> None:

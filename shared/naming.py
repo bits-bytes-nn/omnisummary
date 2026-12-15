@@ -76,6 +76,9 @@ RSSHUB_PARK_FILE = "rsshub_items.json"
 YOUTUBE_PARK_FILE = "youtube_items.json"
 PARK_FILES = (RSSHUB_PARK_FILE, YOUTUBE_PARK_FILE)
 
+# The account's reader counts per post, one file per day the AI/ML digest Lambda read them (digest_state/).
+THREADS_INSIGHTS_PREFIX = "threads_insights/"
+
 
 # The token refresh Lambda's heartbeat under the AI/ML edition's digest_state, written after each successful refresh
 # and read by the AI/ML digest Lambda's run-health check; the refresh role may write this one key and nothing else.
