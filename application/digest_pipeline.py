@@ -223,24 +223,24 @@ async def run_pipeline(
     if not items:
         logger.warning("No items to process after aggregation")
         return None
+    # Serialized before the pool is built: require_primary and the availability facts write into the items.
+    item_texts = json.dumps([i.model_dump(mode="json") for i in items], ensure_ascii=False).encode("utf-8")
 
-    # Over-select (top_n + buffer): the editor picks the strongest top_n distinct stories from it.
-    select_count = config.pipeline.top_n + config.pipeline.digest_candidate_buffer
-    ranker = ContentRanker(config.pipeline, models, paid_check)
-    recent = editor_context(history, sibling_snapshots(sibling_memory, digest_date), config.pipeline)
-    ranked_items = await ranker.rank(items, select_count=select_count, recent_titles=recent.titles)
-    logger.info("Ranked %d items (from %d)", len(ranked_items), len(items))
-
+    pool = await build_pool(
+        config,
+        models,
+        items,
+        history,
+        sibling_snapshots(sibling_memory, digest_date),
+        digest_date,
+        paid_check=paid_check,
+        note_text=note_text,
+        availability=availability,
+    )
+    ranker, ranked_items, recent, availability_health = pool
     if not ranked_items:
         logger.warning("No items passed ranking threshold")
         return None
-
-    await require_primary(ranked_items, config.pipeline.primary_quota, config.pipeline.primary_source_types, note_text)
-    availability_health = None
-    if config.pipeline.availability is not None and availability is not None:
-        availability_health = await add_availability_facts(
-            config.pipeline.availability, models, availability, ranked_items, digest_date
-        )
 
     trend_tracker = TrendTracker(config.pipeline, models, state_store)
     trends_context = trend_tracker.get_trends_context(today=digest_date)
@@ -284,7 +284,7 @@ async def run_pipeline(
         # replayed on past days (gzipped; the stack keeps it SCORED_TEXTS_DAYS days).
         state_store.write_bytes(
             f"{SCORED_TEXTS_PREFIX}{digest_date.isoformat()}.json.gz",
-            gzip.compress(json.dumps([i.model_dump(mode="json") for i in items], ensure_ascii=False).encode("utf-8")),
+            gzip.compress(item_texts),
         )
     except Exception:
         logger.warning("Failed to keep the day's item texts (non-fatal)", exc_info=True)
@@ -336,6 +336,48 @@ async def run_pipeline(
         logger.warning("Failed to update the published-URL ledger (non-fatal)", exc_info=True)
 
     return PipelineRun(items, ranked_items, digest)
+
+
+class CandidatePool(NamedTuple):
+    """What build_pool produced: the ranker (its health and scores), the pool, the editor's context and the
+    availability lookup's health."""
+
+    ranker: ContentRanker
+    ranked_items: list[RankedItem]
+    recent: EditorContext
+    availability_health: SourceHealth | None
+
+
+async def build_pool(
+    config: Config,
+    models: LanguageModels,
+    items: list[CollectedItem],
+    history: RecentHistory,
+    sibling: list[DigestSnapshot],
+    digest_date: date,
+    *,
+    paid_check: PaidPageCheck,
+    note_text: NoteText,
+    availability: AvailabilityFacts | None = None,
+) -> CandidatePool:
+    """The aggregated items to the editor's candidate pool (ranking, story groups, slots, primary stories,
+    availability facts): the one path run_pipeline and the eval harness's ranking replay share."""
+    # Over-select (top_n + buffer): the editor picks the strongest top_n distinct stories from it.
+    select_count = config.pipeline.top_n + config.pipeline.digest_candidate_buffer
+    ranker = ContentRanker(config.pipeline, models, paid_check)
+    recent = editor_context(history, sibling, config.pipeline)
+    ranked_items = await ranker.rank(items, select_count=select_count, recent_titles=recent.titles)
+    logger.info("Ranked %d items (from %d)", len(ranked_items), len(items))
+    availability_health = None
+    if ranked_items:
+        await require_primary(
+            ranked_items, config.pipeline.primary_quota, config.pipeline.primary_source_types, note_text
+        )
+        if config.pipeline.availability is not None and availability is not None:
+            availability_health = await add_availability_facts(
+                config.pipeline.availability, models, availability, ranked_items, digest_date
+            )
+    return CandidatePool(ranker, ranked_items, recent, availability_health)
 
 
 async def require_primary(

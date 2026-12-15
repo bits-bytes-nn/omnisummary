@@ -1554,7 +1554,8 @@ IAM으로 갈라져 있어 나누지 않는다. 읽기 실패는 그 맥락만 �
   돌았는지 `grouped`, 유료 확인으로 빠졌는지 `paid`, 풀에 들었는지 `in_pool`). 판정이 없으면 풀에서 빠진 항목이 묶음 때문인지 유료 때문인지 가릴 수 없다. 랭킹에서 잃은
   배치의 항목은 채점되지 않아 여기에 없다.
 - `digest_state/scored_texts/<날짜>.json.gz`: 집계된 모든 항목의 본문(gzip). 랭킹 프롬프트·기준·모델·입력을 바꾼 효과를 지난 날에 다시 채점해 보기 위한 것이고,
-  기록이 아니라 스택이 30일(`SCORED_TEXTS_DAYS`) 뒤 지운다.
+  기록이 아니라 스택이 30일(`SCORED_TEXTS_DAYS`) 뒤 지운다. 풀을 만들기 전에 직렬화하므로 원문 보장 표시와 PDF 본문은 들어 있지 않다
+  (이 순서가 배포되기 전에 저장된 날은 들어 있어 `eval_harness.py rank-digest`가 되돌린다). 2026-12-14부터 있다.
 - `digest_state/pools/<날짜>.json`: 에디터가 읽은 후보 풀 전체(본문, 원문 보장 표시, PDF 본문). AgentCore 스냅샷은 이벤트 한도 때문에 항목 본문을 자르므로, 평가 하네스는
   이 파일이 있으면 이것으로 재현한다.
 
@@ -2213,6 +2214,7 @@ npx cdk synth -a "uv run python scripts/ci_synth.py"    # 오프라인 CDK synth
 uv run python scripts/cost_report.py --days 7 [--by stage]  # 배포 로그로 본 일별, Lambda별 또는 단계별 비용(읽기 전용)
 uv run python scripts/eval_harness.py judge digest <A> <B> [--control <C>] [--holdout d,d] [--final]  # 루브릭으로 두 순서 모두 판정(지킴 기준 FAIL이 먼저, 그다음 가중 점수 차). 부호 검정과 사례 단위 95% 구간, 대조군을 넘어야 WIN
 uv run python scripts/eval_harness.py render <label> <날짜...>  # 저장된 날의 만화를 그려 <날짜>.png로 남긴다(판정은 judge visual이 이미지로)
+uv run python scripts/eval_harness.py rank-digest <label> <날짜...>  # 저장된 날의 집계 항목(scored_texts)을 Lambda와 같은 build_pool로 다시 랭킹하고 다이제스트를 쓴다. 두 팔의 풀이 달라 judge가 양쪽 후보를 합쳐 읽는다
 uv run python scripts/eval_harness.py remarks <source> <label>  # <source>의 편집 원고와 근거를 고정하고 근거 시사점 단계만 다시 돈다(Tavily 없음)
 scripts/release.sh                                      # CI를 통과한 origin/main HEAD를 빌드, 검사, 배포, 배포 뒤 확인
 uv run python scripts/put_secrets.py                    # 스택이 만든 SSM 자리표시에 실제 시크릿 기록

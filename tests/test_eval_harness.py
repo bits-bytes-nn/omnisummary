@@ -225,6 +225,91 @@ def test_a_digest_replay_takes_the_editors_path_and_shows_the_judge_the_editors_
     assert case["artifact"] == "digest"
 
 
+def test_a_ranking_replay_takes_the_lambdas_path_from_the_stored_items(harness, monkeypatch, tmp_path):
+    import gzip
+
+    from application import digest_pipeline
+    from domain.models import CollectedItem, DigestResult, RankedItem
+    from shared.constants import SourceType
+    from shared.naming import SCORED_TEXTS_PREFIX
+    from tests.fakes import MemoryStateStore, snapshot
+
+    config = Config()
+    items = [
+        CollectedItem(source_type=SourceType.RSS, title="A", url="https://e.com/a", text="a"),
+        CollectedItem(source_type=SourceType.RSS, title="B", url="https://e.com/b", text="b\n\nnote", primary=True),
+    ]
+    store = MemoryStateStore()
+    store.write_bytes(
+        f"{SCORED_TEXTS_PREFIX}2026-11-10.json.gz",
+        gzip.compress(json.dumps([i.model_dump(mode="json") for i in items]).encode()),
+    )
+    store.write_json(
+        f"{digest_pipeline.SCORED_ITEMS_PREFIX}2026-11-10.json",
+        [{"url": "https://e.com/a", "paid": True}, {"url": "https://e.com/b", "paid": False}],
+    )
+    memory = MagicMock()
+    memory.get_digest.return_value = snapshot(items=[{"title": "Today"}])
+    memory.get_recent_digests_dated.return_value = []
+    models = MagicMock()
+    models.truncate_to_tokens = lambda text, tokens: text
+    seen = {}
+
+    async def build_pool(config, models, items, history, sibling, today, *, paid_check, note_text, availability):
+        seen.update(items=items, paid=await paid_check(["https://e.com/a", "https://e.com/b"]))
+        pool = [RankedItem(item=items[1], score=0.8)]
+        return digest_pipeline.CandidatePool(MagicMock(), pool, digest_pipeline.EditorContext([], []), None)
+
+    write = MagicMock(side_effect=lambda *a, **k: asyncio.sleep(0, DigestResult(digest_text="digest")))
+    monkeypatch.setattr(harness, "ROOT", tmp_path)
+    monkeypatch.setattr(harness, "_edition", lambda: config.edition)
+    monkeypatch.setattr(harness.Config, "load", classmethod(lambda cls, *a, **k: config))
+    monkeypatch.setattr(harness, "_other_editions", lambda _config: [])
+    monkeypatch.setattr(harness.bootstrap, "language_models", lambda _config: models)
+    monkeypatch.setattr(harness.bootstrap, "memory_store", lambda *_a, **_k: memory)
+    monkeypatch.setattr(harness.bootstrap, "state_store", lambda _config: store)
+    monkeypatch.setattr(harness.bootstrap, "sibling_memory_stores", lambda _config: [])
+    monkeypatch.setattr(harness.bootstrap, "note_text", lambda _config: lambda _item: asyncio.sleep(0, "note"))
+    monkeypatch.setattr(digest_pipeline, "build_pool", build_pool)
+    monkeypatch.setattr(digest_pipeline, "write_digest", write)
+
+    asyncio.run(harness._rank_digest("arm", ["2026-11-10", "2026-11-11"]))
+
+    # The stored items, with what require_primary wrote into them undone, and the day's own paid verdicts.
+    assert [(i.url, i.text, i.primary) for i in seen["items"]] == [
+        ("https://e.com/a", "a", False),
+        ("https://e.com/b", "b", False),
+    ]
+    assert seen["paid"] == {"https://e.com/a"}
+    assert write.call_args.args[2][0].item.url == "https://e.com/b"
+    folder = tmp_path / "digest" / "arm"
+    case = json.loads((folder / "2026-11-10.json").read_text())
+    assert case["reranked"] and case["pool"][0]["url"] == "https://e.com/b" and case["artifact"] == "digest"
+    assert not (folder / "2026-11-11.json").exists()
+
+
+def test_two_ranking_replays_are_judged_on_every_candidate_either_editor_saw(harness, monkeypatch, tmp_path):
+    seen = []
+
+    class _Recording(_FakeJudge):
+        async def ainvoke(self, messages):
+            seen.append(messages[-1].content)
+            return await super().ainvoke(messages)
+
+    names = _cases(harness, monkeypatch, tmp_path, _Recording(_prefer_good), n=1)
+    for label, url in (("base", "https://e.com/a"), ("arm", "https://e.com/b")):
+        path = tmp_path / "digest" / label / f"{names[0]}.json"
+        case = json.loads(path.read_text())
+        sources = [{"title": url[-1], "url": url, "text": f"text {url}"}]
+        case.update(
+            reranked=True, account=["lead"], sources=sources, context=harness._digest_context(sources, ["lead"])
+        )
+        path.write_text(json.dumps(case))
+    summary = _judged(harness)
+    assert summary["cases"] == 1 and not summary["refused_context_mismatch"]
+    assert all("text https://e.com/a" in m and "text https://e.com/b" in m for m in seen)
+
+
 def test_a_research_run_that_printed_nothing_is_skipped_and_the_rest_are_kept(harness, monkeypatch, tmp_path):
     import subprocess
 

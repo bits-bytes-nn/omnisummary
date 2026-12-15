@@ -3,6 +3,7 @@
 published.
 
     eval_harness.py digest <label> <date> [<date> ...]   # the digest re-written from a stored day's candidate pool
+    eval_harness.py rank-digest <label> <date> [...]     # the same day re-ranked from its stored items, then written
     eval_harness.py remarks <source> <label>             # only the evidence step replayed on another arm's drafts
     eval_harness.py visual <label> <date> [<date> ...]   # editor plan + art-director brief per stored day (no image)
     eval_harness.py render <label> <date> [<date> ...]   # the same, rendered: <day>.png, what the comic judge reads
@@ -347,12 +348,75 @@ def _slug(text: str) -> str:
     return re.sub(r"\W+", "-", text).strip("-")[:40] + "-" + hashlib.sha256(text.encode()).hexdigest()[:6]
 
 
+def _digest_context(sources: list[dict], account: list[str]) -> str:
+    return (
+        "CANDIDATES:\n"
+        + "\n\n".join(f"[{s['title']}] {s['url']}\n{s['text']}" for s in sources)
+        + "\n\nRECENT LEADS ON THIS THREADS ACCOUNT:\n"
+        + "\n".join(account)
+    )
+
+
+def _write_digest_case(
+    label: str, day: str, config: Config, models, pool: list, result, history, snapshot, *, reranked: bool = False
+) -> None:
+    """One replayed day as the judge reads it: the candidates the editor saw, what the whole account ran, the
+    rendered Threads posts, and the pool and stories a measurement can count."""
+    from application.digest_pipeline import recent_angles, sibling_snapshots
+
+    today = date.fromisoformat(day)
+    # The judge always sees what the whole Threads account ran, the other editions included, whatever
+    # the arm under test was given.
+    account = recent_angles(history.dedup, config.pipeline) + recent_angles(
+        _posted_before(
+            sibling_snapshots(
+                lambda: [bootstrap.memory_store(config, edition=e) for e in _other_editions(config)], today
+            ),
+            snapshot,
+        ),
+        config.pipeline,
+    )
+    # The editor's own view of each source (its token cap), not a shorter cut: at 1,500 characters the
+    # judge marked figures from further down the source as invented (2026-11-06: Evercore's 7,750 and
+    # Hana's 중립 sat at characters 1,981 and 2,297).
+    sources = [
+        {
+            "title": r.item.title,
+            "url": r.item.url,
+            "text": models.truncate_to_tokens(r.item.text, config.pipeline.item_text_max_tokens),
+        }
+        for r in pool
+    ]
+    out = {
+        "case": day,
+        "context": _digest_context(sources, account),
+        # What readers see: the rendered Threads root and replies (the label, the root's story list, the
+        # 500-character fit), not the plain digest text a judge once read without them.
+        "artifact": _threads_view(result.content, config, today) if result.content else result.digest_text,
+        "evidence": result.evidence,
+        # For `remarks`: the editor's draft before the evidence step and the URLs of the candidates it came from.
+        "editor_content": result.editor_content.model_dump(mode="json") if result.editor_content else None,
+        # For a judge of two ranking replays, whose pools differ by design: the candidates are merged from both.
+        "reranked": reranked,
+        "sources": sources,
+        "account": account,
+        "pool": [
+            {"url": r.item.url, "title": r.item.title, "source": r.item.source_type.value, "score": r.score}
+            for r in pool
+        ],
+        "stories": [
+            {"title": it.title, "url": it.url, "body": it.body}
+            for it in (result.content.items if result.content else [])
+        ],
+    }
+    (_case_dir("digest", label) / f"{day}.json").write_text(json.dumps(out, ensure_ascii=False, indent=1))
+
+
 async def _digest(label: str, dates: list[str], with_evidence: bool | None = None) -> None:
     from application.digest_pipeline import (
         POOLS_PREFIX,
         editor_context,
         load_recent_history,
-        recent_angles,
         sibling_snapshots,
         write_digest,
     )
@@ -397,37 +461,108 @@ async def _digest(label: str, dates: list[str], with_evidence: bool | None = Non
                 else None
             ),
         )
-        # The judge always sees what the whole Threads account ran, the other editions included, whatever
-        # the arm under test was given.
-        account = recent_angles(history.dedup, config.pipeline) + recent_angles(
-            _posted_before(
-                sibling_snapshots(
-                    lambda: [bootstrap.memory_store(config, edition=e) for e in _other_editions(config)], today
-                ),
-                snapshot,
-            ),
-            config.pipeline,
-        )
-        # The editor's own view of each source (its token cap), not a shorter cut: at 1,500 characters the
-        # judge marked figures from further down the source as invented (2026-11-06: Evercore's 7,750 and
-        # Hana's 중립 sat at characters 1,981 and 2,297).
-        sources = "\n\n".join(
-            f"[{r.item.title}] {r.item.url}\n{models.truncate_to_tokens(r.item.text, config.pipeline.item_text_max_tokens)}"
-            for r in pool
-        )
-        out = {
-            "case": day,
-            "context": f"CANDIDATES:\n{sources}\n\nRECENT LEADS ON THIS THREADS ACCOUNT:\n" + "\n".join(account),
-            # What readers see: the rendered Threads root and replies (the label, the root's story list, the
-            # 500-character fit), not the plain digest text a judge once read without them.
-            "artifact": _threads_view(result.content, config, today) if result.content else result.digest_text,
-            "evidence": result.evidence,
-            # For `remarks`: the editor's draft before the evidence step and the URLs of the candidates it came from.
-            "editor_content": result.editor_content.model_dump(mode="json") if result.editor_content else None,
-        }
-        (_case_dir("digest", label) / f"{day}.json").write_text(json.dumps(out, ensure_ascii=False, indent=1))
+        _write_digest_case(label, day, config, models, pool, result, history, snapshot)
         written.append(day)
         logger.info("digest %s %s: %d stories", label, day, len(result.content.items) if result.content else 0)
+    write_manifest("digest", label, config, written)
+
+
+def _stored_paid(paid: set[str]):
+    """A paid check answering what the replayed day's run found."""
+
+    async def check(urls: list[str]) -> set[str]:
+        return {u for u in urls if u in paid}
+
+    return check
+
+
+async def _unmark_primary(items: list, note_text) -> None:
+    """Undo what require_primary did to a stored day's items: days stored before the texts were kept ahead of the
+    pool carry the primary flag and the note's PDF text the replay's own require_primary adds again."""
+    for item in items:
+        if not item.primary:
+            continue
+        item.primary = False
+        note = await note_text(item)
+        suffix = f"\n\n{note}"
+        if note and item.text.endswith(suffix):
+            item.text = item.text[: -len(suffix)]
+
+
+async def _rank_digest(label: str, dates: list[str], with_evidence: bool | None = None) -> None:
+    """Replay a stored day from its aggregated items (scored_texts/) through the digest Lambda's path after
+    collection: ranking, story groups, the pool fill, the primary stories, then the editor with the same history
+    `digest` reads. The paid check answers what the day's run found (scored_items/), so no page is fetched."""
+    import gzip
+
+    from application.digest_pipeline import (
+        SCORED_ITEMS_PREFIX,
+        build_pool,
+        load_recent_history,
+        sibling_snapshots,
+        write_digest,
+    )
+    from application.trend_tracker import TrendTracker
+    from domain.models import CollectedItem
+    from shared.naming import SCORED_TEXTS_PREFIX
+
+    config = Config.load()
+    models = bootstrap.language_models(config)
+    memory = bootstrap.memory_store(config)
+    store = bootstrap.state_store(config)
+    note_text = bootstrap.note_text(config)
+    written: list[str] = []
+    for day in dates:
+        snapshot = memory.get_digest(day)
+        raw = store.read_bytes(f"{SCORED_TEXTS_PREFIX}{day}.json.gz")
+        if snapshot is None or raw is None:
+            logger.warning("%s has no %s; skipped", day, "snapshot" if snapshot is None else "stored item texts")
+            continue
+        items = [CollectedItem.model_validate(i) for i in json.loads(gzip.decompress(raw))]
+        await _unmark_primary(items, note_text)
+        paid = {r["url"] for r in store.read_json(f"{SCORED_ITEMS_PREFIX}{day}.json", []) if r.get("paid")}
+
+        today = date.fromisoformat(day)
+        history = load_recent_history(config, memory, today)
+        sibling = _posted_before(sibling_snapshots(lambda: bootstrap.sibling_memory_stores(config), today), snapshot)
+        pool = await build_pool(
+            config,
+            models,
+            items,
+            history,
+            sibling,
+            today,
+            paid_check=_stored_paid(paid),
+            note_text=note_text,
+            availability=bootstrap.availability_facts(config),
+        )
+        if not pool.ranked_items:
+            logger.warning("%s: no candidate passed ranking; skipped", day)
+            continue
+        trends = TrendTracker(config.pipeline, models, store).get_trends_context(today=today)
+        result = await write_digest(
+            config.pipeline,
+            models,
+            pool.ranked_items,
+            pool.recent,
+            trends_context=trends,
+            today=today,
+            research=(
+                bootstrap.research_sources(config)
+                if (config.pipeline.evidence_remarks if with_evidence is None else with_evidence)
+                else None
+            ),
+        )
+        _write_digest_case(label, day, config, models, pool.ranked_items, result, history, snapshot, reranked=True)
+        written.append(day)
+        logger.info(
+            "rank-digest %s %s: %d items -> pool %d -> %d stories",
+            label,
+            day,
+            len(items),
+            len(pool.ranked_items),
+            len(result.content.items) if result.content else 0,
+        )
     write_manifest("digest", label, config, written)
 
 
@@ -739,6 +874,11 @@ def _call_row(r: Rubric, verdict: BaseModel, case: str, order: str, repeat: int)
     return row
 
 
+def _mergeable(a: dict, b: dict) -> bool:
+    """Two ranking replays of one day that saw the same account: their candidates can be merged for the judge."""
+    return bool(a.get("reranked") and b.get("reranked")) and a.get("account") == b.get("account")
+
+
 async def judge_pair(
     output_type: str,
     label_a: str,
@@ -786,7 +926,12 @@ async def judge_pair(
         if case in holdout and not final:
             held.append(case)
             continue
-        if _sha(a.get("context", "")) != _sha(b.get("context", "")) and not allow_context_mismatch:
+        if _sha(a.get("context", "")) != _sha(b.get("context", "")) and _mergeable(a, b):
+            # Two ranking replays of one day: each arm's pool differs by design, so the judge reads every
+            # candidate either editor saw, in an order neither arm set.
+            merged = {s["url"]: s for s in a["sources"] + b["sources"]}
+            a = {**a, "context": _digest_context([merged[u] for u in sorted(merged)], a["account"])}
+        elif _sha(a.get("context", "")) != _sha(b.get("context", "")) and not allow_context_mismatch:
             # Two arms judged on different inputs measure the inputs, not the change under test.
             refused.append(case)
             continue
@@ -905,6 +1050,10 @@ def main() -> None:
         default=None,
         help="force the evidence remarks on or off (default: the config's pipeline.evidence_remarks)",
     )
+    rank_digest = sub.add_parser("rank-digest", help="re-rank a stored day's items, then write its digest")
+    rank_digest.add_argument("label")
+    rank_digest.add_argument("dates", nargs="+")
+    rank_digest.add_argument("--evidence", action=argparse.BooleanOptionalAction, default=None)
     remarks = sub.add_parser("remarks", help="replay only the evidence step on another arm's stored drafts")
     remarks.add_argument("source")
     remarks.add_argument("label")
@@ -930,6 +1079,8 @@ def main() -> None:
     args = parser.parse_args()
     if args.cmd == "digest":
         asyncio.run(_digest(args.label, args.dates, args.evidence))
+    elif args.cmd == "rank-digest":
+        asyncio.run(_rank_digest(args.label, args.dates, args.evidence))
     elif args.cmd == "remarks":
         asyncio.run(_remarks(args.source, args.label))
     elif args.cmd == "visual":
