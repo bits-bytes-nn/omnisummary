@@ -33,6 +33,7 @@ _INPUTS = {
         "target_count": 5,
         "recent_leads": "r",
         "recent_titles": "t",
+        "recent_remarks": "",
         "prose_budget_rule": " title, body and implication together must stay under 380 characters.",
         "implication_guidance": PipelineConfig().digest_implication_guidance,
         "lead_guidance": PipelineConfig().digest_lead_guidance.replace("{lead_budget}", "470"),
@@ -124,9 +125,10 @@ def test_the_default_digest_prompt_is_the_measured_friendly_arm():
 
     rendered = _render(DigestPrompt)
     assert hashlib.sha256(rendered.encode()).hexdigest() == (
-        "fbb4fec2ae6829e241afa1bbe8c099471e06cd2449adb3e40211026a885fb323"
+        "ebc9b798ca7530a1f0578cf69fbafa8f5a50e7e81905f320585d5c6f09c3c90e"
     )
     assert "to a smart friend outside the field, using the room its PROSE BUDGET leaves: the context" in rendered
+    assert "what to watch" not in rendered
 
 
 def test_the_investing_body_guidance_is_the_measured_arm():

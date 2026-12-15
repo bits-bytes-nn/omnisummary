@@ -377,13 +377,15 @@ class EditorContext(NamedTuple):
 
     titles: list[str]
     leads: list[str]
+    remarks: list[str]
 
 
 def editor_context(history: RecentHistory, sibling: list[DigestSnapshot], config: PipelineConfig) -> EditorContext:
     """This edition's recent snapshots joined by the other editions' on the same account."""
     return EditorContext(
         titles=list(dict.fromkeys(_recent_story_titles(history.titles) + _recent_story_titles(sibling))),
-        leads=recent_angles(history.dedup, config) + recent_angles(sibling, config),
+        leads=recent_angles(history.dedup, config, with_implications=False) + recent_angles(sibling, config),
+        remarks=recent_remarks(history.dedup, config),
     )
 
 
@@ -405,6 +407,7 @@ async def write_digest(
         today=today,
         recent_leads=recent.leads,
         recent_titles=recent.titles,
+        recent_remarks=recent.remarks,
         research=research,
     )
 
@@ -416,14 +419,25 @@ def _recent_story_titles(snapshots: list[DigestSnapshot]) -> list[str]:
     return list(dict.fromkeys(titles))
 
 
-def recent_angles(snapshots: list[DigestSnapshot], config: PipelineConfig) -> list[str]:
+def recent_angles(
+    snapshots: list[DigestSnapshot], config: PipelineConfig, *, with_implications: bool = True
+) -> list[str]:
     """The angles the next digest must not repeat (newest first): the last recent_leads_window leads (the
     editor is shown each one's thesis sentence, so the countdown gag never reaches the comparison) and
     the implications of the last RECENT_IMPLICATION_SNAPSHOTS snapshots."""
     leads = [snap.content.lead for snap in snapshots if snap.content and snap.content.lead.strip()]
+    if not with_implications:
+        return leads[: config.recent_leads_window]
     recent = [snap.content for snap in snapshots[:RECENT_IMPLICATION_SNAPSHOTS] if snap.content]
     implications = [item.implication for content in recent for item in content.items if item.implication.strip()]
     return leads[: config.recent_leads_window] + implications
+
+
+def recent_remarks(snapshots: list[DigestSnapshot], config: PipelineConfig) -> list[str]:
+    """This edition's closing remarks (each story's view) over the last recent_leads_window snapshots, newest
+    first: the editor and the evidence step see the conclusions it recently closed on, in their own block."""
+    recent = [snap.content for snap in snapshots[: config.recent_leads_window] if snap.content]
+    return [item.implication for content in recent for item in content.items if item.implication.strip()]
 
 
 RECENT_IMPLICATION_SNAPSHOTS = 2

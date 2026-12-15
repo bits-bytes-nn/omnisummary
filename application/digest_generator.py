@@ -70,6 +70,7 @@ def digest_prompt_vars(
     recent_leads: str,
     recent_titles: str,
     lead_budget: int,
+    recent_remarks: str = "",
 ) -> dict[str, object]:
     """DigestPrompt's inputs: the day's parts as given, the edition's own from its config. One builder for the
     editor and the prompt pins (tests/test_edition_prompt_renders.py), so a pin covers what production sends."""
@@ -86,6 +87,7 @@ def digest_prompt_vars(
         "selection_guidance": f"\n{g}" if (g := config.selection_guidance.strip()) else "",
         "recent_leads": recent_leads,
         "recent_titles": recent_titles,
+        "recent_remarks": recent_remarks,
         "prose_budget_rule": _PROSE_BUDGET_RULE,
         "implication_guidance": config.digest_implication_guidance,
         "lead_guidance": config.digest_lead_guidance.replace("{lead_budget}", str(lead_budget)),
@@ -104,6 +106,14 @@ class DigestGenerator:
         # this one). Built eagerly beside the digest model so the stage label cannot drift.
         self.grounding_llm = models.get_model(ModelStage.GROUNDING)
 
+    @property
+    def _primary_floor(self) -> str:
+        kinds = " or ".join(t.value for t in self.config.primary_source_types)
+        return (
+            f"the digest carries AT LEAST {self.config.primary_quota} stories from a {kinds} source and this is one "
+            f"of them — keep it; other {kinds} candidates may ship too when they are stronger"
+        )
+
     def _truncate(self, text: str, max_tokens: int) -> str:
         return self.models.truncate_to_tokens(text, max_tokens)
 
@@ -115,6 +125,7 @@ class DigestGenerator:
         trends_context: str = "",
         recent_leads: list[str] | None = None,
         recent_titles: list[str] | None = None,
+        recent_remarks: list[str] | None = None,
         research: ResearchSources | None = None,
     ) -> DigestResult:
         # The ranker hands over top_n + buffer candidates; the editor picks the strongest
@@ -156,6 +167,11 @@ class DigestGenerator:
             recent_leads=_format_recent_leads(recent_leads),
             recent_titles=format_recent_titles(recent_titles),
             lead_budget=self._lead_budget(intro),
+            recent_remarks=_remarks_block(
+                recent_remarks,
+                "*Recent closing remarks (this edition)* — the conclusions the last few days closed on; give "
+                "each story's implication its own conclusion rather than one of these:",
+            ),
         )
 
         async def _ask_editor() -> tuple[DigestContent, list[CollectedItem]]:
@@ -206,7 +222,7 @@ class DigestGenerator:
                         for it, src in zip(content.items, shipped_sources, strict=True)
                     ]
                     evidence = await gather_evidence(self.config, self.models, research, written)
-                    await self._argue_from_evidence(content, shipped_sources, evidence)
+                    await self._argue_from_evidence(content, shipped_sources, evidence, recent_remarks)
             except TimeoutError:
                 # The remarks change only after the step's last await, so a timeout leaves them all the editor's.
                 logger.warning(
@@ -405,7 +421,11 @@ class DigestGenerator:
         return sources
 
     async def _argue_from_evidence(
-        self, content: DigestContent, sources: list[CollectedItem], evidence: dict[str, str]
+        self,
+        content: DigestContent,
+        sources: list[CollectedItem],
+        evidence: dict[str, str],
+        recent_remarks: list[str] | None = None,
     ) -> set[int]:
         """Each story's closing remark rewritten from its background evidence. A remark over the story's prose
         budget, or an answer that cannot be read, keeps the editor's remark."""
@@ -442,6 +462,11 @@ class DigestGenerator:
                         " tag in it: state the view itself."
                         if self.config.implication_label.strip()
                         else ""
+                    ),
+                    "recent_remarks": _remarks_block(
+                        recent_remarks,
+                        "*Recent views (this edition)* — the conclusions the last few days closed on; give each "
+                        "story's view its own conclusion rather than one of these:",
                     ),
                 }
             )
@@ -543,10 +568,12 @@ class DigestGenerator:
                 ("Source Detail", " · ".join(p for p in (tag, metrics) if p) or item.source_type.value),
                 ("Author", item.author or "Unknown"),
             ]
-            # An item the editor must carry is flagged; code also protects it from the trim. One label for
-            # both kinds: the primary quota was measured (12-2) with this one.
-            if must_carry(item):
+            # An item the editor must carry is flagged; code also protects it from the trim. A primary-quota
+            # story reads as a floor: the quota is the least the digest carries of those sources, not a cap.
+            if item.pinned:
                 fields.insert(0, ("MUST INCLUDE", "user-pinned — keep this item in the digest, do not drop it"))
+            elif item.primary:
+                fields.insert(0, ("MUST INCLUDE", self._primary_floor))
             # This item's OWN prose budget, code-owned like MUST INCLUDE: the fixed parts of a Threads
             # post differ per item, so one worst-case number for the whole pool charged every
             # short-URL item for the longest URL in it.
@@ -602,6 +629,12 @@ def _format_recent_leads(recent_leads: list[str] | None) -> str:
     if not leads:
         return "(No recent digests — no prior angles to avoid.)"
     return "\n".join(f"- {_last_sentence(ln)}" for ln in leads)
+
+
+def _remarks_block(remarks: list[str] | None, heading: str) -> str:
+    """This edition's recent closing remarks as one prompt block, or nothing when there are none."""
+    lines = [_last_sentence(r) for r in (remarks or []) if r and r.strip()]
+    return f"\n\n{heading}\n" + "\n".join(f"- {ln}" for ln in lines) if lines else ""
 
 
 def _last_sentence(text: str) -> str:

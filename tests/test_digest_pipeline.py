@@ -397,6 +397,13 @@ class TestRecentStoryTitles:
         days = [snapshot(lead=f"리드 {n}.", items=[{"title": f"t{n}", "implication": f"함의 {n}."}]) for n in range(3)]
         assert runner.recent_angles(days, _config().pipeline) == ["리드 0.", "리드 1.", "리드 2.", "함의 0.", "함의 1."]
 
+    def test_the_editor_sees_its_own_remarks_in_their_own_block(self):
+        days = [snapshot(lead=f"리드 {n}.", items=[{"title": f"t{n}", "implication": f"함의 {n}."}]) for n in range(3)]
+        history = runner.RecentHistory(dedup=days, titles=days)
+        recent = runner.editor_context(history, [], _config().pipeline)
+        assert recent.leads == ["리드 0.", "리드 1.", "리드 2."]
+        assert recent.remarks == ["함의 0.", "함의 1.", "함의 2."]
+
     def test_a_story_less_or_missing_snapshot_degrades_to_nothing(self):
         assert runner._recent_story_titles([]) == []
         assert runner._recent_story_titles([DigestSnapshot()]) == []

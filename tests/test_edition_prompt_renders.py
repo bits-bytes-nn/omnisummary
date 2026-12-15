@@ -27,7 +27,7 @@ CONFIG_DIR = Path(__file__).resolve().parent.parent / "config"
 # criteria, selection guidance, language rules and the comic's domain rules; no prompt text changed with that).
 PINS = {
     "config-template.yaml": {
-        "digest": "cdeb6922418e85fd84bf3f02f6b40900ef95d7464643e7ada3a5684a5707ce9d",
+        "digest": "6372948bdf5da42c331da8faf65bb22c6e889fe544276566d22f037144a80202",
         "visual": "f21731042347f56e48681763ec9c47f2fe2d9a689e354b2f827dcd60eb4893eb",
         "research": "7c2249480c692ab870dda7bdbc9652c1baa80d347e711f0c27dd0da953b76518",
         "art_director": "5f5343fbcfcd6d5b63d90f42db5dcf608a8f00557621ea6d01cf96c6024a8116",
@@ -35,7 +35,7 @@ PINS = {
         "art_director_no_narrator": "23f96d5dd9f8cbfb9d353d09433976b448a9cba58b1a64eaac94fef9fc7d8fd8",
     },
     "invest-template.yaml": {
-        "digest": "1d47bb667bde15d037111e740f5148ac8a1315f7f16be4f5ea743a5e4e8e0796",
+        "digest": "a9fa19756c1d2b9e660c2be72156c00b96fbcd2c158e3cf0032acefec4c710fd",
         "visual": "35106ee90a09fe0e1ac970b266f3f3f890c87101c9d9c5d30892e279193dca7a",
         "research": "d59ea87338ffd84995c72a0b2c8ddbc02a2dbe200c0e3d461f781373d82d53e2",
         "art_director": "5f5343fbcfcd6d5b63d90f42db5dcf608a8f00557621ea6d01cf96c6024a8116",
@@ -49,7 +49,7 @@ PINS = {
         "art_director_no_narrator": "23f96d5dd9f8cbfb9d353d09433976b448a9cba58b1a64eaac94fef9fc7d8fd8",
     },
 }
-EVIDENCE_PIN = "4aa88b9723b6a6797ce334b8da3c3ddb67c16f81a6fec5ff434387e421c4c184"
+EVIDENCE_PIN = "50c5dae82a42410ab259dcaaa43ebead5adab6712379940c27f3eeeb1541d671"
 
 
 def _sha(messages) -> str:
