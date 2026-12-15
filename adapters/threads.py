@@ -5,6 +5,7 @@ import hashlib
 import time
 from datetime import UTC, datetime, timedelta
 from typing import Any
+from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
 import httpx
 
@@ -500,7 +501,7 @@ async def recent_post_insights(days: int, *, now: datetime | None = None) -> lis
     reader signal the curation and the blind judge otherwise lack. [] without credentials. The token rides in the
     Authorization header, never the URL: an HTTP error message carries the URL into the logs. A list that cannot be
     read costs only its own rows; a post whose insights cannot be read keeps its row with no counts; the whole read
-    stops at INSIGHTS_BUDGET_SEC, keeping what it has."""
+    stops starting requests at INSIGHTS_BUDGET_SEC (so at most one request timeout past it), keeping what it has."""
     token = resolve_secret("THREADS_ACCESS_TOKEN", THREADS_TOKEN_SECRET)
     if not token:
         return []
@@ -516,17 +517,25 @@ async def recent_post_insights(days: int, *, now: datetime | None = None) -> lis
                 try:
                     response = await client.get(url, params=params)
                     response.raise_for_status()
-                except httpx.HTTPError as e:
+                    page = response.json()
+                except (httpx.HTTPError, ValueError) as e:
                     logger.warning("Threads %s list unreadable (%s)", edge, type(e).__name__)
                     break
-                page = response.json()
                 for post in page.get("data", []):
                     if time.monotonic() - started >= INSIGHTS_BUDGET_SEC:
                         break
                     rows.append(await _post_insights(client, post, kind))
-                # The next page's URL carries no token (it is in the header).
-                url, params = (page.get("paging") or {}).get("next"), None
+                # Graph paging URLs can carry the access token: strip it, the header authenticates.
+                url, params = _without_token((page.get("paging") or {}).get("next")), None
     return rows
+
+
+def _without_token(url: str | None) -> str | None:
+    if not url:
+        return None
+    parts = urlsplit(url)
+    query = urlencode([(k, v) for k, v in parse_qsl(parts.query) if k != "access_token"])
+    return urlunsplit(parts._replace(query=query))
 
 
 async def _post_insights(client: httpx.AsyncClient, post: dict, kind: str) -> dict:
@@ -541,9 +550,9 @@ async def _post_insights(client: httpx.AsyncClient, post: dict, kind: str) -> di
             f"{THREADS_API_BASE}/{post['id']}/insights", params={"metric": ",".join(INSIGHT_METRICS)}
         )
         found.raise_for_status()
-        for metric in found.json().get("data", []):
+        for metric in found.json().get("data", []) or []:
             values = metric.get("values") or [{}]
-            row[metric.get("name", "")] = metric.get("total_value", {}).get("value", values[0].get("value"))
-    except httpx.HTTPError as e:
+            row[metric.get("name", "")] = (metric.get("total_value") or {}).get("value", values[0].get("value"))
+    except (httpx.HTTPError, ValueError, AttributeError, IndexError) as e:
         logger.warning("Threads insights unreadable for %s (%s)", post["id"], type(e).__name__)
     return row
