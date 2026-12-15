@@ -143,6 +143,13 @@ async def pinned_items(urls: list[str], config: Config) -> list[CollectedItem]:
     return await fetch_pinned_items(urls, config.collectors.youtube)
 
 
+async def threads_insights(days: int) -> list[dict]:
+    """The account's posts of the last `days` days with their reader counts (read-only)."""
+    from adapters.threads import recent_post_insights
+
+    return await recent_post_insights(days)
+
+
 def threads(config: Config) -> ThreadsGateway:
     return ThreadsGateway(config)
 

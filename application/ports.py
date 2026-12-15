@@ -55,6 +55,10 @@ class StateStore(ABC):
     @abstractmethod
     def write_bytes(self, key: str, data: bytes) -> None: ...
 
+    def read_bytes(self, key: str) -> bytes | None:
+        """A binary blob (the gzipped scored_texts), or None when it is missing."""
+        raise NotImplementedError(f"{type(self).__name__} cannot read binary state")
+
     def read_json(self, key: str, default: Any = None) -> Any:
         """Read and parse a JSON blob; return default on missing/corrupt content.
 

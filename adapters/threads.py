@@ -3,6 +3,7 @@ from __future__ import annotations
 import asyncio
 import hashlib
 import time
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 import httpx
@@ -480,3 +481,44 @@ class ThreadsPreview:
         self.posts = [root_text, *(r for r in replies if r.strip())]
         self.with_image = bool(image_bytes)
         return ThreadsDelivery(len(self.posts), len(self.posts), with_image=self.with_image)
+
+
+INSIGHT_METRICS = ("views", "likes", "replies", "reposts", "quotes")
+
+
+async def recent_post_insights(days: int, *, now: datetime | None = None) -> list[dict]:
+    """The account's posts (roots and replies) of the last `days` days with their reader counts, read-only: the
+    reader signal the curation and the blind judge otherwise lack. [] without credentials; a post whose insights
+    cannot be read keeps its row with no counts."""
+    token = resolve_secret("THREADS_ACCESS_TOKEN", THREADS_TOKEN_SECRET)
+    if not token:
+        return []
+    since = int(((now or datetime.now(UTC)) - timedelta(days=days)).timestamp())
+    rows: list[dict] = []
+    async with httpx.AsyncClient(timeout=30) as client:
+        for kind, edge in (("root", "threads"), ("reply", "replies")):
+            response = await client.get(
+                f"{THREADS_API_BASE}/me/{edge}",
+                params={"fields": "id,timestamp,text", "since": since, "limit": 100, "access_token": token},
+            )
+            response.raise_for_status()
+            for post in response.json().get("data", []):
+                row = {
+                    "id": post["id"],
+                    "kind": kind,
+                    "timestamp": post.get("timestamp", ""),
+                    "text": (post.get("text") or "")[:80],
+                }
+                try:
+                    found = await client.get(
+                        f"{THREADS_API_BASE}/{post['id']}/insights",
+                        params={"metric": ",".join(INSIGHT_METRICS), "access_token": token},
+                    )
+                    found.raise_for_status()
+                    for metric in found.json().get("data", []):
+                        values = metric.get("values") or [{}]
+                        row[metric.get("name", "")] = metric.get("total_value", {}).get("value", values[0].get("value"))
+                except httpx.HTTPError:
+                    logger.warning("Threads insights unreadable for %s", post["id"])
+                rows.append(row)
+    return rows

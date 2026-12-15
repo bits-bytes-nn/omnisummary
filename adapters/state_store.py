@@ -29,6 +29,10 @@ class LocalStateStore(StateStore):
         logger.debug("Read state from '%s' (%d chars)", path, len(content))
         return content
 
+    def read_bytes(self, key: str) -> bytes | None:
+        path = self.base_dir / key
+        return path.read_bytes() if path.exists() else None
+
     def write(self, key: str, content: str) -> None:
         path = self.base_dir / key
         path.parent.mkdir(parents=True, exist_ok=True)
@@ -52,12 +56,18 @@ class S3StateStore(StateStore):
         return f"{self.prefix}/{key}".lstrip("/")
 
     def read(self, key: str) -> str | None:
+        data = self.read_bytes(key)
+        if data is None:
+            return None
+        content = data.decode("utf-8")
+        logger.debug("Read state from 's3://%s/%s' (%d chars)", self.bucket, self._key(key), len(content))
+        return content
+
+    def read_bytes(self, key: str) -> bytes | None:
         s3_key = self._key(key)
         try:
             response = self.s3.get_object(Bucket=self.bucket, Key=s3_key)
-            content = response["Body"].read().decode("utf-8")
-            logger.debug("Read state from 's3://%s/%s' (%d chars)", self.bucket, s3_key, len(content))
-            return content
+            return response["Body"].read()
         except ClientError as e:
             code = e.response["Error"].get("Code", "")
             if code in S3_MISSING_OBJECT_CODES:

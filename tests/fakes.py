@@ -23,6 +23,9 @@ class MemoryStateStore(StateStore):
     def read(self, key: str) -> str | None:
         return self.blobs.get(key)
 
+    def read_bytes(self, key: str) -> bytes | None:
+        return self.binary.get(key)
+
     def write(self, key: str, content: str) -> None:
         self.blobs[key] = content
 
