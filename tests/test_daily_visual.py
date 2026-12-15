@@ -1188,3 +1188,22 @@ def test_an_api_errors_code_survives_a_long_message():
         status_code, code = 429, "organization_spend_limit_exceeded"
 
     assert "[429 organization_spend_limit_exceeded]" in _brief_error(Api("x" * 500))
+
+
+class TestPostIdsAreRecorded:
+    """Deleting a root leaves its replies on the profile: the day's post ids are kept so a re-post can clear them."""
+
+    @pytest.mark.asyncio
+    async def test_each_publish_appends_its_root_and_replies(self):
+        maker = _maker()
+        maker.config.pipeline.enable_threads_post = True
+        maker.threads.post_thread.return_value = ThreadsDelivery(3, 3, root_id="r1", reply_ids=("a", "b"))
+        plan = VisualPlan.model_validate({"skip": True})
+        with patch.object(maker, "_write_synopsis", new=AsyncMock(return_value=plan)):
+            await maker.run(_items(), _content(), today=date(2026, 12, 15))
+            maker.threads.post_thread.return_value = ThreadsDelivery(3, 3, root_id="r2", reply_ids=("c", "d"))
+            await maker.run(_items(), _content(), today=date(2026, 12, 15), force_republish=True)
+        assert maker.publisher.store.read_json("threads_posts/2026-12-15.json") == [
+            {"root": "r1", "replies": ["a", "b"], "detached": []},
+            {"root": "r2", "replies": ["c", "d"], "detached": []},
+        ]

@@ -345,6 +345,7 @@ async def post_to_threads(
             # half-finished comment chain ("댓글이 달리다 말았다").
             posted = 0
             detached: list[str] = []
+            reply_ids: list[str] = []
             for i, post in enumerate(posts, start=1):
                 try:
                     reply_id = await _publish_reply_with_retry(client, user_id, token, post, root_id, deadline=deadline)
@@ -359,6 +360,7 @@ async def post_to_threads(
                         detached.append(reply_id)
                         continue
                     posted += 1
+                    reply_ids.append(reply_id)
                     logger.debug("Posted Threads reply %d/%d", i, len(posts))
                 except httpx.HTTPStatusError as e:
                     logger.warning(
@@ -371,7 +373,12 @@ async def post_to_threads(
                 except Exception as e:
                     logger.warning("Threads reply %d/%d failed, continuing: %s", i, len(posts), e)
         outcome = ThreadsDelivery(
-            1 + posted, expected, with_image=bool(image_url), root_id=root_id, detached=tuple(detached)
+            1 + posted,
+            expected,
+            with_image=bool(image_url),
+            root_id=root_id,
+            detached=tuple(detached),
+            reply_ids=tuple(reply_ids),
         )
         # Say what actually happened. "Successfully posted digest ... (0/0 reply posts)" was logged
         # on the two days the digest shipped with no stories at all, so the logs read green while
@@ -484,41 +491,59 @@ class ThreadsPreview:
 
 
 INSIGHT_METRICS = ("views", "likes", "replies", "reposts", "quotes")
+# The insights read runs in the AI/ML digest Lambda after its run: bounded so it never eats that Lambda's time.
+INSIGHTS_BUDGET_SEC = 120
 
 
 async def recent_post_insights(days: int, *, now: datetime | None = None) -> list[dict]:
     """The account's posts (roots and replies) of the last `days` days with their reader counts, read-only: the
-    reader signal the curation and the blind judge otherwise lack. [] without credentials; a post whose insights
-    cannot be read keeps its row with no counts."""
+    reader signal the curation and the blind judge otherwise lack. [] without credentials. The token rides in the
+    Authorization header, never the URL: an HTTP error message carries the URL into the logs. A list that cannot be
+    read costs only its own rows; a post whose insights cannot be read keeps its row with no counts; the whole read
+    stops at INSIGHTS_BUDGET_SEC, keeping what it has."""
     token = resolve_secret("THREADS_ACCESS_TOKEN", THREADS_TOKEN_SECRET)
     if not token:
         return []
     since = int(((now or datetime.now(UTC)) - timedelta(days=days)).timestamp())
+    started = time.monotonic()
     rows: list[dict] = []
-    async with httpx.AsyncClient(timeout=30) as client:
+    headers = {"Authorization": f"Bearer {token}"}
+    async with httpx.AsyncClient(timeout=30, headers=headers) as client:
         for kind, edge in (("root", "threads"), ("reply", "replies")):
-            response = await client.get(
-                f"{THREADS_API_BASE}/me/{edge}",
-                params={"fields": "id,timestamp,text", "since": since, "limit": 100, "access_token": token},
-            )
-            response.raise_for_status()
-            for post in response.json().get("data", []):
-                row = {
-                    "id": post["id"],
-                    "kind": kind,
-                    "timestamp": post.get("timestamp", ""),
-                    "text": (post.get("text") or "")[:80],
-                }
+            url: str | None = f"{THREADS_API_BASE}/me/{edge}"
+            params: dict | None = {"fields": "id,timestamp,text", "since": since, "limit": 100}
+            while url and time.monotonic() - started < INSIGHTS_BUDGET_SEC:
                 try:
-                    found = await client.get(
-                        f"{THREADS_API_BASE}/{post['id']}/insights",
-                        params={"metric": ",".join(INSIGHT_METRICS), "access_token": token},
-                    )
-                    found.raise_for_status()
-                    for metric in found.json().get("data", []):
-                        values = metric.get("values") or [{}]
-                        row[metric.get("name", "")] = metric.get("total_value", {}).get("value", values[0].get("value"))
-                except httpx.HTTPError:
-                    logger.warning("Threads insights unreadable for %s", post["id"])
-                rows.append(row)
+                    response = await client.get(url, params=params)
+                    response.raise_for_status()
+                except httpx.HTTPError as e:
+                    logger.warning("Threads %s list unreadable (%s)", edge, type(e).__name__)
+                    break
+                page = response.json()
+                for post in page.get("data", []):
+                    if time.monotonic() - started >= INSIGHTS_BUDGET_SEC:
+                        break
+                    rows.append(await _post_insights(client, post, kind))
+                # The next page's URL carries no token (it is in the header).
+                url, params = (page.get("paging") or {}).get("next"), None
     return rows
+
+
+async def _post_insights(client: httpx.AsyncClient, post: dict, kind: str) -> dict:
+    row = {
+        "id": post["id"],
+        "kind": kind,
+        "timestamp": post.get("timestamp", ""),
+        "text": (post.get("text") or "")[:80],
+    }
+    try:
+        found = await client.get(
+            f"{THREADS_API_BASE}/{post['id']}/insights", params={"metric": ",".join(INSIGHT_METRICS)}
+        )
+        found.raise_for_status()
+        for metric in found.json().get("data", []):
+            values = metric.get("values") or [{}]
+            row[metric.get("name", "")] = metric.get("total_value", {}).get("value", values[0].get("value"))
+    except httpx.HTTPError as e:
+        logger.warning("Threads insights unreadable for %s (%s)", post["id"], type(e).__name__)
+    return row

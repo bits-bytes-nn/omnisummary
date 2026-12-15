@@ -17,6 +17,8 @@ from .prompts import (
 from .rules import (
     DIGEST_LANGUAGE_RULES,
     KOREAN_STYLE_RULES,
+    RECENT_REMARKS_HEADING,
+    RECENT_VIEWS_HEADING,
     VISUAL_GUARDRAILS,
     VISUAL_MODERATION_SOFTENING,
     VISUAL_NARRATOR_NOTE,
@@ -25,6 +27,8 @@ from .rules import (
 )
 
 __all__ = [
+    "RECENT_REMARKS_HEADING",
+    "RECENT_VIEWS_HEADING",
     "AvailabilityMatchPrompt",
     "DIGEST_LANGUAGE_RULES",
     "KOREAN_STYLE_RULES",

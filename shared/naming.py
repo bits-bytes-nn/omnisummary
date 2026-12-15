@@ -78,6 +78,8 @@ PARK_FILES = (RSSHUB_PARK_FILE, YOUTUBE_PARK_FILE)
 
 # The account's reader counts per post, one file per day the AI/ML digest Lambda read them (digest_state/).
 THREADS_INSIGHTS_PREFIX = "threads_insights/"
+# The ids of each day's posts (root, replies, standalone replies), one file per post date, every publish appended.
+THREADS_POSTS_PREFIX = "threads_posts/"
 
 
 # The token refresh Lambda's heartbeat under the AI/ML edition's digest_state, written after each successful refresh
