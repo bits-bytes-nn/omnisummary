@@ -7,7 +7,14 @@ from langchain_core.output_parsers import StrOutputParser
 
 from application.evidence import gather_evidence
 from application.ports import LanguageModels, ResearchSources
-from application.prompts import DIGEST_LANGUAGE_RULES, DigestPrompt, EvidenceImplicationPrompt, GroundingCheckPrompt
+from application.prompts import (
+    DIGEST_LANGUAGE_RULES,
+    RECENT_REMARKS_HEADING,
+    RECENT_VIEWS_HEADING,
+    DigestPrompt,
+    EvidenceImplicationPrompt,
+    GroundingCheckPrompt,
+)
 from domain.aggregator import normalize_url
 from domain.formatting import (
     countdown_intro,
@@ -169,8 +176,7 @@ class DigestGenerator:
             lead_budget=self._lead_budget(intro),
             recent_remarks=_remarks_block(
                 recent_remarks,
-                "*Recent closing remarks (this edition)* — the conclusions the last few days closed on; give "
-                "each story's implication its own conclusion rather than one of these:",
+                RECENT_REMARKS_HEADING,
             ),
         )
 
@@ -465,8 +471,7 @@ class DigestGenerator:
                     ),
                     "recent_remarks": _remarks_block(
                         recent_remarks,
-                        "*Recent views (this edition)* — the conclusions the last few days closed on; give each "
-                        "story's view its own conclusion rather than one of these:",
+                        RECENT_VIEWS_HEADING,
                     ),
                 }
             )

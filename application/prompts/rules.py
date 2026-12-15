@@ -80,3 +80,14 @@ VISUAL_NARRATOR_OFFER = (
     "they can't."
 )
 VISUAL_NARRATOR_NOTE = "; the narrator is just 'the narrator', his look is fixed elsewhere"
+
+# The headings of the edition's recent closing remarks, in the editor's prompt and in the evidence step's (prompt text,
+# pinned in tests/test_prompt_rules.py).
+RECENT_REMARKS_HEADING = (
+    "*Recent closing remarks (this edition)* — the conclusions the last few days closed on; give "
+    "each story's implication its own conclusion rather than one of these:"
+)
+RECENT_VIEWS_HEADING = (
+    "*Recent views (this edition)* — the conclusions the last few days closed on; give each "
+    "story's view its own conclusion rather than one of these:"
+)

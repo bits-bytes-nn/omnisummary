@@ -9,6 +9,7 @@ from domain.models import DigestContent, ThreadsDelivery
 from domain.renderers import render_threads_posts, root_title
 from shared import get_correlation_id, logger
 from shared.config import Config
+from shared.naming import THREADS_POSTS_PREFIX
 
 
 class DigestPublisher:
@@ -28,9 +29,23 @@ class DigestPublisher:
         self.threads_outcome: ThreadsDelivery | None = None
         # None means "the caller tried to build the store and it failed": publish without the ledger.
         self.threads_ledger: ThreadsPostLedger | None = ThreadsPostLedger(store) if store is not None else None
+        self.store = store
         # Posts are (or may be) live but the ledger does not carry the date: a replay or a re-run would
         # post the day again. The caller alerts on it.
         self.unprotected = False
+
+    def _record_posts(self, post_date: date, outcome: ThreadsDelivery) -> None:
+        """The ids of every post the day put on the account (`threads_posts/<date>.json`, appended per publish): what
+        to delete before a re-post. Best-effort: a write failure is logged, never raised."""
+        if self.store is None or not (outcome.root_id or outcome.detached):
+            return
+        key = f"{THREADS_POSTS_PREFIX}{post_date.isoformat()}.json"
+        try:
+            earlier = self.store.read_json(key) or []
+            entry = {"root": outcome.root_id, "replies": list(outcome.reply_ids), "detached": list(outcome.detached)}
+            self.store.write_json(key, [*earlier, entry])
+        except Exception:
+            logger.warning("Could not record the %s post ids", post_date, exc_info=True)
 
     def has_a_destination(self, content: DigestContent | None, post_date: date, force_republish: bool) -> bool:
         """Whether anything can still be published for this date — checked BEFORE the visual is
@@ -129,6 +144,7 @@ class DigestPublisher:
         # Branch on .published explicitly — the outcome tuple itself is ALWAYS truthy, so `if
         # outcome:` would treat a 0-of-6 post as a success and skip the ledger rollback.
         self.threads_outcome = outcome
+        self._record_posts(post_date, outcome)
         # Released only when NOTHING went up. A root whose replies all failed is live on the account,
         # and so may be one whose publish step failed ambiguously: a re-run for the date would post a
         # second root next to it. The caller still alerts.

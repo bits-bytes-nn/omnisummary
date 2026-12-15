@@ -312,6 +312,9 @@ class ThreadsDelivery(NamedTuple):
     # Meta's error for a post set that failed ("code 190, subcode 463, OAuthException"): an expired or revoked
     # token reads the same as any failure otherwise, and its replay fails the same way every time.
     error: str = ""
+    # The replies that landed under the root: with root_id, every post the day put on the account (the operator
+    # deletes them all before a re-post; deleting the root alone leaves them on the profile).
+    reply_ids: tuple[str, ...] = ()
 
     @property
     def published(self) -> bool:

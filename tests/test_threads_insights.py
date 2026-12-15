@@ -21,14 +21,20 @@ async def test_each_recent_post_carries_its_reader_counts(monkeypatch):
         "/p1/insights": _response({}, status=500),
     }
 
+    sent = []
+
     async def get(url, params=None):
+        sent.append(params or {})
         return next(r for path, r in answers.items() if url.endswith(path))
 
     client = MagicMock(get=AsyncMock(side_effect=get))
     client.__aenter__ = AsyncMock(return_value=client)
     client.__aexit__ = AsyncMock(return_value=False)
-    with patch.object(threads.httpx, "AsyncClient", return_value=client):
+    with patch.object(threads.httpx, "AsyncClient", return_value=client) as factory:
         rows = await threads.recent_post_insights(7)
+    # The token is in the header, never a query parameter: an HTTP error's message carries the URL into the logs.
+    assert factory.call_args.kwargs["headers"] == {"Authorization": "Bearer token"}
+    assert all("access_token" not in p for p in sent)
     assert rows[0] == {
         "id": "r1",
         "kind": "root",
@@ -57,3 +63,25 @@ async def test_the_ai_lambda_saves_a_days_insights_and_never_fails_on_them():
     with patch.object(digest_handler.bootstrap, "threads_insights", new=AsyncMock(side_effect=RuntimeError("down"))):
         await digest_handler._record_insights(store, date(2026, 12, 17))
     assert store.read_json("threads_insights/2026-12-17.json") is None
+
+
+async def test_an_unreadable_list_keeps_the_other_lists_rows(monkeypatch):
+    monkeypatch.setattr(threads, "resolve_secret", lambda *_a, **_k: "token")
+
+    async def get(url, params=None):
+        if url.endswith("/me/threads"):
+            return _response(
+                {"data": [{"id": "r1"}], "paging": {"next": "https://graph.threads.net/v1.0/me/threads?page=2"}}
+            )
+        if "page=2" in url:
+            return _response({"data": [{"id": "r2"}]})
+        if url.endswith("/me/replies"):
+            return _response({}, status=429)
+        return _response({"data": [{"name": "views", "values": [{"value": 1}]}]})
+
+    client = MagicMock(get=AsyncMock(side_effect=get))
+    client.__aenter__ = AsyncMock(return_value=client)
+    client.__aexit__ = AsyncMock(return_value=False)
+    with patch.object(threads.httpx, "AsyncClient", return_value=client):
+        rows = await threads.recent_post_insights(7)
+    assert [r["id"] for r in rows] == ["r1", "r2"]

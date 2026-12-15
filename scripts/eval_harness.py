@@ -583,13 +583,14 @@ async def _remarks(source: str, label: str) -> None:
     """Replay ONLY the evidence step on another arm's stored editor draft and evidence: the story choice, lead,
     bodies and search results stay fixed, so a judge compares remarks rather than two whole regenerated digests."""
     from application.digest_generator import DigestGenerator
-    from application.digest_pipeline import POOLS_PREFIX
+    from application.digest_pipeline import POOLS_PREFIX, load_recent_history, recent_remarks
     from domain.aggregator import normalize_url
     from domain.models import DigestContent, RankedItem
 
     config = Config.load()
     models = bootstrap.language_models(config)
     store = bootstrap.state_store(config)
+    memory = bootstrap.memory_store(config)
     written: list[str] = []
     for path in sorted(_case_dir("digest", source).glob("*.json")):
         if path.name == "manifest.json":
@@ -606,7 +607,10 @@ async def _remarks(source: str, label: str) -> None:
             continue
         sources = [pool[normalize_url(item.url)] for item in content.items]
         generator = DigestGenerator(config.pipeline, models)
-        await generator._argue_from_evidence(content, sources, case.get("evidence") or {})
+        # The same recent views production's evidence step reads for that day.
+        history = load_recent_history(config, memory, date.fromisoformat(case["case"]))
+        remarks = recent_remarks(history.dedup, config.pipeline)
+        await generator._argue_from_evidence(content, sources, case.get("evidence") or {}, remarks)
         out = {**case, "artifact": _threads_view(content, config, date.fromisoformat(case["case"]))}
         (_case_dir("digest", label) / path.name).write_text(json.dumps(out, ensure_ascii=False, indent=1))
         written.append(case["case"])
@@ -836,7 +840,7 @@ def _messages(r: Rubric, context: str, first: Any, second: Any) -> list:
     # reads is unchanged.
     blocks: list[str | dict] = [{"type": "text", "text": f"<input>\n{context}\n</input>"}, _CACHE_POINT]
     if r.images:
-        blocks.append({"type": "text", "text": "OUTPUT 1 is the first image, OUTPUT 2 the second."})
+        blocks.append({"type": "text", "text": "\n\nOUTPUT 1 is the first image, OUTPUT 2 the second."})
         for image in (first, second):
             mime, data = _jpeg(image)
             blocks.append({"type": "image", "source_type": "base64", "mime_type": mime, "data": data})
@@ -845,7 +849,7 @@ def _messages(r: Rubric, context: str, first: Any, second: Any) -> list:
         blocks.append(
             {
                 "type": "text",
-                "text": f"<output_1>\n{first}\n</output_1>\n\n<output_2>\n{second}\n</output_2>\n\n{rubric_block}",
+                "text": f"\n\n<output_1>\n{first}\n</output_1>\n\n<output_2>\n{second}\n</output_2>\n\n{rubric_block}",
             }
         )
     return [SystemMessage(r.preamble), HumanMessage(content=blocks)]
