@@ -60,7 +60,7 @@ def judge(
         if expected.last:
             detail = f"last {expected.what} on {expected.last.isoformat()}, {age} days ago"
         else:
-            detail = f"no {expected.what} recorded since the check began on {since.isoformat()}"
+            detail = f"no {expected.what} in the last {age} days (the check began on {since.isoformat()})"
         detail += f" (allowed: {expected.max_age_days} days)"
         sources.append(SourceHealth(name=expected.name, status=SourceStatus.STALE, detail=detail))
     return HealthReport(sources=sources), watching
@@ -78,8 +78,9 @@ def last_token_refresh(store: StateStore, timezone: str) -> date | None:
 
 
 def last_digest_run(memory: MemoryStore, today: date, max_age_days: int) -> date | None:
-    """The newest date within `max_age_days` of today with a stored snapshot (an empty digest counts: the run
-    happened), or None. Raises MemoryReadError when a date could not be read."""
+    """The newest date within `max_age_days` of today with a stored snapshot, or None. A run that ends with no stories
+    stores no snapshot, so it reads as a run that did not happen (the EmptyDigest alarm names that case first). Raises MemoryReadError when a date could not be read.
+    """
     for offset in range(max_age_days + 1):
         day = today - timedelta(days=offset)
         if memory.get_raw(day.isoformat()):

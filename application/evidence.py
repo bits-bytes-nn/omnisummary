@@ -37,6 +37,9 @@ async def gather_evidence(
         entries = data.get("queries", []) if isinstance(data, dict) else []
         if not isinstance(entries, list):
             entries = []
+        if not entries:
+            # Otherwise a misshapen answer leaves every remark the editor's with nothing in the log saying why.
+            logger.warning("Evidence queries came back in an unusable shape; the remarks stay the editor's")
     except Exception:
         logger.warning("Evidence queries failed; the remarks stay the editor's", exc_info=True)
         return {}
@@ -46,6 +49,8 @@ async def gather_evidence(
             queries[int(entry["index"])] = entry
         except (KeyError, TypeError, ValueError, OverflowError):
             continue
+    if entries and not queries:
+        logger.warning("No evidence query named a story it belongs to; the remarks stay the editor's")
 
     async def one(i: int, item: CollectedItem) -> tuple[str, str]:
         q = queries.get(i + 1) or {}

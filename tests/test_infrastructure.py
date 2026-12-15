@@ -807,11 +807,11 @@ def test_the_sync_user_gets_put_object_on_the_state_prefix_only():
                         "Effect": "Allow",
                         # Only the park files: a key that could write the post ledger could make a day post again.
                         "Resource": [
-                            {"Fn::Join": ["", [{"Fn::GetAtt": [bucket_id, "Arn"]}, "/omnisummary/*rsshub_items.json"]]},
+                            {"Fn::Join": ["", [{"Fn::GetAtt": [bucket_id, "Arn"]}, "/omnisummary/rsshub_items.json"]]},
                             {
                                 "Fn::Join": [
                                     "",
-                                    [{"Fn::GetAtt": [bucket_id, "Arn"]}, "/omnisummary/*youtube_items.json"],
+                                    [{"Fn::GetAtt": [bucket_id, "Arn"]}, "/omnisummary/youtube_items.json"],
                                 ]
                             },
                         ],

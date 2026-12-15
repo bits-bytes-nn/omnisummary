@@ -268,7 +268,11 @@ class OmniSummaryFoundationStack(Stack):
                 statements=[
                     iam.PolicyStatement(
                         actions=["s3:PutObject"],
-                        resources=[self.state_bucket.arn_for_objects(f"{root}*{name}") for name in PARK_FILES],
+                        resources=[
+                            self.state_bucket.arn_for_objects(f"{r}{name}")
+                            for r in dict.fromkeys([root, *edition_roots.values()])
+                            for name in PARK_FILES
+                        ],
                     )
                 ],
                 users=[iam.User.from_user_name(self, "S3SyncUser", config.aws.s3_sync_user)],

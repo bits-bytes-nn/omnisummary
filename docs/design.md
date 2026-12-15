@@ -1619,7 +1619,7 @@ STALE과 DEGRADED는 실패가 아니니 `failed_sources`에 들어가지 않는
 
 - Threads 토큰 갱신: 하트비트(`threads_token_refreshed.json`)가 `aws.threads_token_refresh_days` + 2일(기본 9일) 이내다. 규칙이 꺼진 채 두면 60일째 토큰이 조용히 죽는다.
 - 판마다 다이제스트 실행: 이미지에 있는 판(AI판과 `local_editions()`)마다 가장 최근 스냅샷(AgentCore Memory, 그 판의 세션)이 그 판의 `days_between_runs` + 1일(매일 2일,
-  주간 8일) 이내다. 0건 다이제스트도 스냅샷은 남으니 '실행됨'으로 센다. 0건은 EmptyDigest 알람의 몫이다. 금요일 주간 실행이 빠지면 일요일 19:00 확인에서 알린다.
+  주간 8일) 이내다. 기사 0건으로 끝난 실행은 스냅샷을 남기지 않아 '실행 안 됨'으로 보인다. 그때는 EmptyDigest 알람이 먼저 울린다. 금요일 주간 실행이 빠지면 일요일 19:00 확인에서 알린다.
 - 기록이 없으면 감시가 그 이름을 처음 본 날에 기록이 생긴 것으로 친다. 첫 배포와 나중에 추가한 판이 방금 실행된 것과 같은 유예를 받고, 끝내 기록이 생기지 않으면 유예가
   끝난 날 알린다. 처음 본 날은 상태 파일의 `watching`에 남는다.
 - 메일은 Source Health와 같은 규칙(`domain/alerting.py`의 `decide`, 바뀔 때만, 진행 중이면 주 1회)으로 `Run Health`라는 이름으로 간다. 상태는
