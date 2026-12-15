@@ -98,7 +98,7 @@ aws logs filter-log-events --profile <profile> --region <region> --log-group-nam
 
 알림 메일 제목은 `[<project>/<stage>] <이벤트> — <상태>`이고, AI/ML판이 아닌 판은 스테이지 뒤에 판 이름이 붙는다(예:
 `[omnisummary/dev/invest] Threads Delivery — FAILED`). 본문 끝의 `Correlation id`로 그 실행의 로그를 찾는다. Source Health,
-Ranking Health, Grounding은 그 판의 digest Lambda, Threads Delivery는 visual Lambda의 로그 그룹에 있다.
+Ranking Health, Grounding은 그 판의 digest Lambda, Run Health는 AI/ML판 digest Lambda, Threads Delivery는 visual Lambda의 로그 그룹에 있다.
 
 ```bash
 aws logs filter-log-events --profile <profile> --region <region> --log-group-name /aws/lambda/<함수 이름> \
@@ -143,6 +143,18 @@ tail -1 digest_state/last_park_sync_rsshub.txt          # 정상 동기화의 �
 
 파일은 올라갔는데 `last_park_sync_rsshub.txt`에 새 줄이 없으면, 일부 입력만 응답한 비정상 동기화라 정상 동기화로 기록되지 않은 것이다. 쿠키와 계정 목록을 다시 본다.
 
+### Run Health
+
+예약 실행이 시작조차 되지 않았다는 뜻이다. 스케줄 규칙이 꺼졌거나 EventBridge가 건너뛴 실행은 실패한 호출이 없어 오류 알람이 울리지
+않으므로, AI/ML판 digest Lambda가 매일 실행 뒤에 각 실행이 남긴 기록을 확인한다. 메일은 Source Health처럼 상태가 바뀔 때만 오고(진행
+중이면 7일에 한 번 `Run Health reminder`), 회복하면 `OK`가 온다. 상태는 상태 버킷의 `<s3_prefix>/digest_state/run_health_state.json`에
+있다. 기록이 아예 없는 이름은 감시가 처음 본 날부터 유예를 센다(첫 배포, 새로 추가한 판).
+
+| 이름 | 뜻 | 할 일 |
+|------|----|-------|
+| `threads_token_refresh` | 토큰 갱신 하트비트(`<s3_prefix>/digest_state/threads_token_refreshed.json`)가 `aws.threads_token_refresh_days` + 2일(기본 9일)보다 오래됐다. 그대로 두면 마지막 갱신 60일 뒤 토큰이 만료돼 모든 판의 게시가 끊긴다 | 규칙이 켜져 있는지 본다: `aws events describe-rule --profile <profile> --region <region> --name <project>-<stage>-threads-refresh --query State --output text`가 `ENABLED`여야 한다. `DISABLED`면 `aws events enable-rule --profile <profile> --region <region> --name <project>-<stage>-threads-refresh`로 켠다. 켜져 있었으면 `/aws/lambda/<project>-<stage>-threads-refresh` 로그에서 최근 실행과 `heartbeat could not be written`을 본다. 그다음 [CloudWatch 알람](#cloudwatch-알람)의 `ThreadsRefreshErrorsAlarm` 행의 명령으로 한 번 갱신하고, 다음 날 `OK` 메일을 확인한다 |
+| `ai_digest_run`, `<edition>_digest_run`(예: `aws_digest_run`) | 그 판의 가장 최근 다이제스트 스냅샷이 실행 간격 + 1일(매일 판 2일, 주간 판 8일)보다 오래됐다. 그 판의 실행이 시작되지 않았거나, 시작했지만 기사 0건으로 끝나 스냅샷을 남기지 않았다 | 같은 기간에 그 판의 EmptyDigest 알람이나 digest 로그의 `No items collected`가 있으면 실행은 돈 것이니 그쪽을 본다. 없으면 그 판의 규칙이 켜져 있는지 본다: `aws events describe-rule --profile <profile> --region <region> --name <규칙 이름> --query State --output text`가 `ENABLED`여야 한다. 규칙 이름은 매일 판 `<project>-<stage>-daily-digest`(다른 판 `<project>-<stage>-<edition>-daily-digest`), 요일을 정한 판 `<project>-<stage>-<edition>-digest-<요일>`(예: `-aws-digest-fri`)이다. `DISABLED`면 `aws events enable-rule`로 같은 이름을 켠다. 빠진 실행은 저장된 스냅샷이 없으니 visual Lambda로는 다시 올릴 수 없다. 그 판의 digest 함수(AI/ML판 `<project>-<stage>-digest`, 다른 판 `<project>-<stage>-<edition>-digest`)를 빠진 날짜로 부른다: `aws lambda invoke --profile <profile> --region <region> --function-name <digest 함수 이름> --invocation-type Event --cli-binary-format raw-in-base64-out --payload '{"digest_date": "YYYY-MM-DD"}' /dev/null`. 게시 기록에 그 날짜가 있으면 아무것도 하지 않는다. 로컬에서는 [그날을 다시 올리기](#그날을-다시-올리기)의 `main.py --date <날짜> --force-republish`(AI/ML판이 아니면 앞에 `OMNISUMMARY_EDITION=<edition>`)다. 어느 쪽이든 먼저 Threads 앱에서 그날 글이 없는지 확인한다 |
+
 ### Ranking Health
 
 랭킹 배치가 재시도까지 실패해 후보 일부가 빠진 채 다이제스트가 나갔다는 뜻이다. 게시물 자체는 정상이다. 메일은 채점된 후보 비율이
@@ -164,7 +176,7 @@ tail -1 digest_state/last_park_sync_rsshub.txt          # 정상 동기화의 �
 
 | Detail | 뜻 | 할 일 |
 |--------|----|-------|
-| `published TEXT-ONLY` | 만화 없이 글만 올라갔다. 괄호 안에 원인이 붙는다 | 원인을 고친다. `organization_spend_limit_exceeded`면 OpenAI 플랫폼의 Organization > Limits에서 지출 한도를 올린다(조직 단위라 다른 판의 다음 실행도 막힌다). `OPENAI_API_KEY missing or unreadable`이면 SSM 값을, `ran past its deadline`이면 로그를 본다. 만화까지 다시 올리려면 Threads 앱에서 그날 글을 지운 뒤 visual Lambda에 `{"digest_date": "YYYY-MM-DD", "force_republish": true}`를 넘긴다. 만화를 새로 그리므로 이미지 비용이 다시 들고 그림도 달라진다. 지우지 않고 다시 올리면 그날 글이 둘이 된다. 편집기가 일부러 그리지 않은 날(`intentional`)은 고칠 것이 없다 |
+| `published TEXT-ONLY` | 만화 없이 글만 올라갔다. 괄호 안에 원인이 붙는다 | 원인을 고친다. `organization_spend_limit_exceeded`면 OpenAI 플랫폼의 Organization > Limits에서 지출 한도를 올린다(조직 단위라 다른 판의 다음 실행도 막힌다). `OPENAI_API_KEY missing or unreadable`이면 SSM 값을, `ran past its deadline`이면 로그를 본다. 만화까지 다시 올리려면 Threads 앱에서 그날 글을 지운 뒤 visual Lambda에 `{"digest_date": "YYYY-MM-DD", "force_republish": true}`를 넘긴다. 만화를 새로 그리므로 이미지 비용이 다시 들고 그림도 달라진다. 지우지 않고 다시 올리면 그날 글이 둘이 된다. 편집기가 일부러 그리지 않은 날은 알림이 오지 않는다(고칠 것이 없다) |
 | `reply chain incomplete` | 첫 글은 있고 답글 일부가 빠졌다 | Threads 앱에서 그날 첫 글과 답글을 지운 뒤 알림의 `force_republish: true` 명령으로 저장된 다이제스트를 다시 올린다 |
 | `Standalone posts` 항목이 있다 | 답글이 첫 글 아래가 아니라 별도 게시물로 올라갔다 | 첫 글을 지워도 이 게시물은 남으니 함께 지운 뒤 다시 올린다 |
 | `the root is live but no story reply landed under it` | 첫 글만 올라갔다(답글이 실패했거나 별도 게시물로 올라갔다) | 첫 글(과 별도 게시물)을 지운 뒤 알림의 `force_republish: true` 명령을 실행한다 |
@@ -198,7 +210,7 @@ threads-refresh의 둘, DLQ 하나다(세 판이면 18개). 아래 이름은 CDK
 | `ThreadsRefreshErrorsAlarm` | Threads 토큰 갱신이 실패했다 | `/aws/lambda/<project>-<stage>-threads-refresh`의 `HTTP …(code=…, type=…)`를 본다. `code=190`이면 [토큰을 새로 받는다](#threads-토큰이-무효가-됐을-때). 일시적인 오류면 다음 주기에 다시 시도되고, 바로 확인하려면 `aws lambda invoke --profile <profile> --region <region> --function-name <project>-<stage>-threads-refresh /dev/stdout`으로 한 번 부른다 |
 | 같은 이름의 `…TimeoutAlarm` | 실행 시간이 타임아웃(digest·visual 15분, threads-refresh 1분)의 90%에 닿았다 | 어느 단계가 느렸는지 로그를 본다 |
 | `EmptyDigestAlarm`, 매일 도는 판의 `<Edition>EmptyDigestAlarm` | 24시간 동안 게시할 기사가 0건이었거나 다이제스트가 돌지 않았다 | 그 판의 digest Lambda 로그를 본다. 첫 배포 뒤 첫 실행 전까지는 데이터가 없어 울린다 |
-| 매주 도는 판의 `<Edition>EmptyDigestAlarm`(예: `AwsEmptyDigestAlarm`) | 지난 7일 중 게시할 기사 0건으로 끝난 실행이 있다 | 그 판의 digest Lambda 로그를 본다. 데이터가 없는 날을 위반으로 세지 않으므로 쉬는 6일과 첫 실행 전에는 울리지 않고, 실행 자체가 빠진 주는 Lambda 오류 알람과 로그로만 보인다([결정 기록](decisions.md#2026-12-13-주간-판의-빈-다이제스트-알람은-0건만-잡는다)) |
+| 매주 도는 판의 `<Edition>EmptyDigestAlarm`(예: `AwsEmptyDigestAlarm`) | 지난 7일 중 게시할 기사 0건으로 끝난 실행이 있다 | 그 판의 digest Lambda 로그를 본다. 데이터가 없는 날을 위반으로 세지 않으므로 쉬는 6일과 첫 실행 전에는 울리지 않는다. 실행이 시작조차 안 된 주(스케줄 규칙이 꺼졌거나 EventBridge가 건너뜀)는 이 알람과 오류 알람이 잡지 못하고 [Run Health](#run-health) 메일이 온다([결정 기록](decisions.md#2026-12-15-돌지-않은-예약-실행은-매일-도는-코드가-확인한다)) |
 | `AsyncDLQAlarm` | 실패한 digest·visual 실행이 DLQ에 쌓였다 | 아래 '그날을 다시 올리기'를 따른다 |
 
 ## 그날을 다시 올리기

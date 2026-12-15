@@ -68,3 +68,15 @@ THREADS_IMAGE_PREFIX = "threads/"
 STATE_DIR = "digest_state/"
 SCORED_TEXTS_PREFIX = "scored_texts/"
 SCORED_TEXTS_DAYS = 30
+
+
+# The park files the local sync writes and the X/YouTube collectors read, one per source, under each edition's
+# s3_prefix; the sync user's write grant is scoped to exactly these.
+RSSHUB_PARK_FILE = "rsshub_items.json"
+YOUTUBE_PARK_FILE = "youtube_items.json"
+PARK_FILES = (RSSHUB_PARK_FILE, YOUTUBE_PARK_FILE)
+
+
+# The token refresh Lambda's heartbeat under the AI/ML edition's digest_state, written after each successful refresh
+# and read by the AI/ML digest Lambda's run-health check; the refresh role may write this one key and nothing else.
+THREADS_REFRESH_HEARTBEAT = "threads_token_refreshed.json"

@@ -83,6 +83,11 @@ jobs:
       # and a developer's venv cannot drift onto different minor versions.
       - name: Set up Python
         run: uv python install
+      # The CDK stack tests run Node (aws_cdk); pin the version the README states rather than the runner's.
+      - name: Set up Node
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "22"
       - name: Install dependencies
         run: uv sync --frozen --extra dev
       # Coverage scope and the fail-under threshold live in pyproject ([tool.coverage.*]) so the

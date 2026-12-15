@@ -20,10 +20,12 @@ from shared import Config
 from shared.constants import THREADS_TOKEN_SECRET, THREADS_USER_SECRET
 from shared.naming import (
     MEMORY_ID_KEY,
+    PARK_FILES,
     SCORED_TEXTS_DAYS,
     SCORED_TEXTS_PREFIX,
     STATE_DIR,
     THREADS_IMAGE_PREFIX,
+    THREADS_REFRESH_HEARTBEAT,
     TOKEN_REFRESH_ROLE_KEY,
     alerts_topic_name,
     async_dlq_name,
@@ -246,17 +248,31 @@ class OmniSummaryFoundationStack(Stack):
             )
         )
 
+        # And its heartbeat, one key under the AI/ML edition's digest_state, for the run-health check to read.
+        self.token_refresh_role.add_to_policy(
+            iam.PolicyStatement(
+                actions=["s3:PutObject"],
+                resources=[self.state_bucket.arn_for_objects(f"{root}{STATE_DIR}{THREADS_REFRESH_HEARTBEAT}")],
+            )
+        )
+
         self.alerts_topic = sns.Topic(self, "AlertsTopic", topic_name=alerts_topic_name(project_name, stage))
         if alert_email:
             self.alerts_topic.add_subscription(subs.EmailSubscription(alert_email))
         if config.aws.s3_sync_user:
-            # The local sync writes the park files (X, YouTube) under the project's prefix and nothing else.
+            # The local sync writes the park files (X, YouTube) of every edition under the project's prefix and
+            # nothing else: a key that could write the post ledger or the alert state could make a day post again.
             iam.Policy(
                 self,
                 "S3SyncPolicy",
                 statements=[
                     iam.PolicyStatement(
-                        actions=["s3:PutObject"], resources=[self.state_bucket.arn_for_objects(f"{root}*")]
+                        actions=["s3:PutObject"],
+                        resources=[
+                            self.state_bucket.arn_for_objects(f"{r}{name}")
+                            for r in dict.fromkeys([root, *edition_roots.values()])
+                            for name in PARK_FILES
+                        ],
                     )
                 ],
                 users=[iam.User.from_user_name(self, "S3SyncUser", config.aws.s3_sync_user)],

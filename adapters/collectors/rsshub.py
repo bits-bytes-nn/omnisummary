@@ -7,6 +7,7 @@ import httpx
 from domain.models import CollectedItem
 from shared import SourceType, is_running_in_aws, logger, retry_async
 from shared.config import RSSHubCollectorConfig
+from shared.naming import RSSHUB_PARK_FILE
 
 from .base import (
     BaseCollector,
@@ -34,7 +35,7 @@ class RSSHubCollector(BaseCollector):
     async def collect(self) -> list[CollectedItem]:
         parked = await asyncio.to_thread(
             load_items_from_s3,
-            "rsshub_items.json",
+            RSSHUB_PARK_FILE,
             max_age_hours=self.config.park_max_age_hours,
             timeout=self.config.request_timeout,
         )

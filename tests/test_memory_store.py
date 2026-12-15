@@ -119,7 +119,8 @@ class TestCreateMemoryStore:
             store = create_memory_store(get_config(), tmp_path)
         assert isinstance(store, LocalMemoryStore) and lookup.call_count == 0
 
-    def test_local_when_no_profile_is_configured_and_no_memory_is_deployed(self, monkeypatch):
+    def test_local_when_no_profile_is_configured_and_no_memory_is_deployed(self, monkeypatch, tmp_path):
+        monkeypatch.chdir(tmp_path)  # the local store's default directory is relative: keep it out of the repo
         monkeypatch.delenv("MEMORY_ID", raising=False)
         config = Config()
         with patch("adapters.memory._deployed_memory_id", return_value=""), patch("adapters.aws.boto3.Session"):

@@ -96,7 +96,13 @@ class OmniSummaryApplicationStack(Stack):
             # Threads refresh endpoint. One attempt + the alarm is what we want.
             retry_attempts=0,
             log_group=self._log_group("ThreadsRefreshLambdaLogGroup", f"{project_name}-{stage}-threads-refresh"),
-            environment={"PROJECT_NAME": project_name, "STAGE": stage},
+            # The heartbeat after each refresh goes under the AI/ML edition's digest_state (application.run_health).
+            environment={
+                "PROJECT_NAME": project_name,
+                "STAGE": stage,
+                "STATE_BUCKET": refs.state_bucket.bucket_name,
+                "S3_PREFIX": self._state_prefix(config),
+            },
         )
         events.Rule(
             self,
@@ -144,7 +150,7 @@ class OmniSummaryApplicationStack(Stack):
         ids = edition.capitalize()
         names = f"{project_name}-{stage}-{edition}" if edition else f"{project_name}-{stage}"
         edition_env = {EDITION_ENV: edition} if edition else {}
-        state_prefix = f"{config.aws.s3_prefix}/digest_state" if config.aws.s3_prefix else "digest_state"
+        state_prefix = self._state_prefix(config)
 
         # Daily-visual Lambda: invoked asynchronously by the digest Lambda so its
         # LLM editor + art director + gpt-image work (~2-4 min) stays off the digest's
@@ -237,6 +243,10 @@ class OmniSummaryApplicationStack(Stack):
         )
         return digest_lambda, visual_lambda
 
+    @staticmethod
+    def _state_prefix(config: Config) -> str:
+        return f"{config.aws.s3_prefix}/digest_state" if config.aws.s3_prefix else "digest_state"
+
     def _add_alarms(
         self,
         lambdas: dict[str, lambda_.Function],
@@ -278,8 +288,9 @@ class OmniSummaryApplicationStack(Stack):
         # A daily edition: the EMF metric lands once a run, so a 24h window with missing-data=BREACHING catches both
         # an empty digest and a skipped run. A weekly edition: missing data is NOT breaching (its six quiet days,
         # and the days before its first run, are not failures; a breaching window sat in ALARM from the deploy on
-        # 2026-12-13 until the first datapoint), and any 0 among its days alarms (datapoints_to_alarm=1). A skipped
-        # weekly run then shows only through the Lambda error alarms. CloudWatch caps period * evaluations at 7 days.
+        # 2026-12-13 until the first datapoint), and any 0 among its days alarms (datapoints_to_alarm=1). A weekly run
+        # that never starts (a disabled rule) raises none of these alarms: CloudWatch caps period * evaluations at 7
+        # days. The AI/ML digest Lambda's run-health check reports it instead (application/run_health.py).
         # One per edition, each on its own dimension map, so one edition's run cannot keep another's green.
         for edition, days in (editions or {"": 1}).items():
             empty_digest = cloudwatch.Metric(

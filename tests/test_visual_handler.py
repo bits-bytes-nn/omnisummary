@@ -165,6 +165,7 @@ class TestVisualRun:
         maker_instance.threads_outcome = ThreadsDelivery(6, 6, False)
         maker_instance.threads_unprotected = False
         maker_instance.visual_failure = "the image render failed: spend limit"
+        maker_instance.visual_declined = False
         sns = MagicMock()
         with patch("entrypoints.visual_handler.Config.load", return_value=config):
             with patch("entrypoints.visual_handler.bootstrap.memory_store", return_value=store):
@@ -172,6 +173,25 @@ class TestVisualRun:
                     with patch("adapters.alerts.boto3.client", return_value=sns):
                         await visual_handler._run({"digest_date": "2026-08-18"})
         assert "(the image render failed: spend limit)" in sns.publish.call_args.kwargs["Message"]
+
+    async def test_a_day_the_comic_editor_declined_sends_no_text_only_alert(self, monkeypatch):
+        # Text-only by the editor's choice is the intended result: an alert there has nothing to act on.
+        monkeypatch.setenv("ALERT_SNS_TOPIC_ARN", "arn:aws:sns:ap-northeast-2:1:alerts")
+        config = MagicMock()
+        config.aws.timezone = "Asia/Seoul"
+        maker_instance = MagicMock()
+        maker_instance.run = AsyncMock(return_value=True)
+        maker_instance.threads_outcome = ThreadsDelivery(6, 6, False)
+        maker_instance.threads_unprotected = False
+        maker_instance.visual_failure = "the comic editor chose not to illustrate the headline (intentional)"
+        maker_instance.visual_declined = True
+        sns = MagicMock()
+        with patch("entrypoints.visual_handler.Config.load", return_value=config):
+            with patch("entrypoints.visual_handler.bootstrap.memory_store", return_value=MagicMock()):
+                with patch("entrypoints.visual_handler.bootstrap.daily_visual_maker", return_value=maker_instance):
+                    with patch("adapters.alerts.boto3.client", return_value=sns):
+                        await visual_handler._run({"digest_date": "2026-08-18"})
+        sns.publish.assert_not_called()
 
     async def test_a_delivery_that_posted_nothing_raises_for_the_alarm_and_dlq(self):
         config = MagicMock()

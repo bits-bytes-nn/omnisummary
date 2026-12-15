@@ -136,6 +136,13 @@ def collectors(
     return built
 
 
+async def pinned_items(urls: list[str], config: Config) -> list[CollectedItem]:
+    """The operator's --pin-url pages as collected items (YouTube through the transcript path)."""
+    from adapters.collectors.web_search import fetch_pinned_items
+
+    return await fetch_pinned_items(urls, config.collectors.youtube)
+
+
 def threads(config: Config) -> ThreadsGateway:
     return ThreadsGateway(config)
 

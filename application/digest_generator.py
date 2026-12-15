@@ -199,7 +199,13 @@ class DigestGenerator:
                 # Bounded: the step is on the critical path of a Lambda with no retry, and a run that times out
                 # posts nothing that day.
                 async with asyncio.timeout(_EVIDENCE_TIMEOUT_SEC):
-                    evidence = await gather_evidence(self.config, self.models, research, shipped_sources)
+                    # The searches are written from the story as published (its title and body), not the raw source:
+                    # from the source's opening they found off-topic findings for what the post never says.
+                    written = [
+                        src.model_copy(update={"title": it.title, "text": it.body})
+                        for it, src in zip(content.items, shipped_sources, strict=True)
+                    ]
+                    evidence = await gather_evidence(self.config, self.models, research, written)
                     await self._argue_from_evidence(content, shipped_sources, evidence)
             except TimeoutError:
                 # The remarks change only after the step's last await, so a timeout leaves them all the editor's.
