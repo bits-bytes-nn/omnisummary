@@ -293,7 +293,8 @@ def test_two_ranking_replays_are_judged_on_every_candidate_either_editor_saw(har
 
     class _Recording(_FakeJudge):
         async def ainvoke(self, messages):
-            seen.append(messages[-1].content)
+            content = messages[-1].content
+            seen.append(content if isinstance(content, str) else "\n".join(b.get("text", "") for b in content))
             return await super().ainvoke(messages)
 
     names = _cases(harness, monkeypatch, tmp_path, _Recording(_prefer_good), n=1)
