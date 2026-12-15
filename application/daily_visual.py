@@ -91,6 +91,7 @@ class DailyVisualMaker:
         self.visual_failure = ""
         # The comic editor chose not to draw today: a text-only post is then the intended result, not a failure.
         self.visual_declined = False
+        self._plan_unusable = False
         # What the last few comics drew, shown to the editor so today's does not repeat their sets,
         # props and gags (docs/decisions.md).
         self.comic_log = RollingLog(store, RECENT_COMICS_KEY, config.pipeline.recent_leads_window) if store else None
@@ -215,6 +216,7 @@ class DailyVisualMaker:
         three, so a visual-only failure silently cost the whole day's digest."""
         self.visual_failure = ""
         self.visual_declined = False
+        self._plan_unusable = False
         if not self.config.pipeline.enable_comic:
             logger.info("Comics are off for this edition; publishing the digest text-only")
             return None, None
@@ -230,9 +232,14 @@ class DailyVisualMaker:
             self.visual_failure = f"the comic editor failed: {_brief_error(e)}"
             return None, None
         if not instruction:
-            logger.info("Daily visual: editor could not illustrate the headline; publishing the digest text-only")
-            self.visual_failure = "the comic editor chose not to illustrate the headline (intentional)"
-            self.visual_declined = True
+            if plan.skip and not self._plan_unusable:
+                logger.info("Daily visual: editor could not illustrate the headline; publishing the digest text-only")
+                self.visual_failure = "the comic editor chose not to illustrate the headline (intentional)"
+                self.visual_declined = True
+            else:
+                # An unreadable or empty plan is a failure, not a choice: it still alerts (a model that started
+                # answering in a broken shape would otherwise drop the comic silently every day).
+                self.visual_failure = "the comic editor returned no usable plan"
             return None, None
 
         image_bytes: bytes | None = None
@@ -347,6 +354,7 @@ class DailyVisualMaker:
             # generic fallback instruction and pay for a full gpt-image render off a plan nobody
             # could read; skipping costs nothing extra (no second LLM call either).
             logger.warning("Daily visual editor returned an unusable plan; skipping", exc_info=True)
+            self._plan_unusable = True
             return VisualPlan(skip=True)
 
 

@@ -940,6 +940,19 @@ class TestDailyVisualMaker:
         maker.generator.generate.assert_not_awaited()  # no wasted render
         assert len(calls) == 1  # and no retry LLM call
         assert maker.publisher.publish.await_args.kwargs["image_bytes"] is None
+        # A broken plan is a failure, not the editor's choice: the text-only day still alerts.
+        assert maker.visual_declined is False and maker.visual_failure == "the comic editor returned no usable plan"
+
+    @pytest.mark.asyncio
+    async def test_a_plan_that_skips_is_the_editors_choice(self):
+        from langchain_core.messages import AIMessage
+        from langchain_core.runnables import RunnableLambda
+
+        maker = _rendering_maker()
+        maker.llm = RunnableLambda(lambda _: AIMessage(content='{"skip": true}'))
+        maker.generator.generate = AsyncMock()
+        await maker.run(_items())
+        assert maker.visual_declined is True
 
 
 class TestCharacterInjection:
