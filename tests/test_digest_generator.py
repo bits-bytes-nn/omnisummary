@@ -1305,3 +1305,27 @@ def test_the_lead_budget_leaves_room_for_the_root_title():
     template = "AWS AI/ML 새소식 ({start}~{end})"
     gen = DigestGenerator(PipelineConfig(threads_root_title=template, countdown_date=""), MagicMock())
     assert gen._lead_budget("") == THREADS_MAX_POST_CHARS - footer_overhead(template)
+
+
+async def test_the_evidence_searches_are_written_from_the_published_story():
+    # From the raw source's opening the searches found findings for what the post never says; the post's own title
+    # and body won the blind judge (AI 7:1, 14 days, 2026-12-15).
+    from tests.fakes import FakeSources
+
+    editor = json.dumps(
+        {"items": [{"title": "쓴 제목", "url": "u", "body": "쓴 본문.", "implication": "원래."}], "lead": "리드."},
+        ensure_ascii=False,
+    )
+    factory = MagicMock()
+    factory.get_model.return_value = RunnableLambda(lambda _: AIMessage(content=editor))
+    factory.truncate_to_tokens.side_effect = lambda text, _n: text
+    gen = DigestGenerator(PipelineConfig(enable_grounding_check=False), factory)
+    seen = []
+
+    async def record(_config, _models, _sources, items):
+        seen.extend(items)
+        return {}
+
+    with patch("application.digest_generator.gather_evidence", record):
+        await gen.generate(_ranked(), today=date(2026, 11, 21), research=FakeSources())
+    assert [(it.title, it.text) for it in seen] == [("쓴 제목", "쓴 본문.")]

@@ -277,7 +277,7 @@ reddit은 서브레딧 전체를 요청 한 번으로 받으니([§4.5](#45-redd
 | 분야와 판 규칙 | `domain`(기본 "AI/ML"), `domain_rules`(기본 ""), `threads_footer`(기본 "") | 프롬프트가 읽는 분야 이름, 판의 규칙(리서치 프롬프트와 에디터의 목소리 지침이 읽는다), 첫 글과 리서치 마지막 게시물에 코드가 붙이는 고지 문구(자르지 않는다) |
 | 끝문장 라벨 | `implication_label`(코드 기본 "", AI·투자판 템플릿 `"내 생각: "`, 주간 AWS판은 끝문장이 없어 빈 값) | Threads 게시물에서 각 스토리의 끝문장 앞에 코드가 붙이는 라벨. 저장되는 콘텐츠에는 없고 렌더러만 붙인다. 길이는 에디터의 글자 예산(`threads_item_overhead_chars`)에서 뺀다 |
 | 그라운딩 | `enable_grounding_check`(기본 on) | 산문의 구체적 주장을 실린 스토리의 원문과 대조해 근거 없는 부분만 고친다([§5.4](#54-다이제스트-생성기-digest_generatorpy)) |
-| 근거 시사점 | `evidence_remarks`(코드 기본 off, 두 일간판 템플릿 on), `evidence_remark_chars`(기본 80) | 실린 스토리마다 이론·연구·사례·데이터를 검색해 implication을 그 근거로 다시 쓰는 단계와, 에디터가 게시물마다 남겨 두는 자리. 질의 작성기는 스토리 앞 500토큰만 읽는다([§5.4](#54-다이제스트-생성기-digest_generatorpy)) |
+| 근거 시사점 | `evidence_remarks`(코드 기본 off, 두 일간판 템플릿 on), `evidence_remark_chars`(기본 80) | 실린 스토리마다 이론·연구·사례·데이터를 검색해 implication을 그 근거로 다시 쓰는 단계와, 에디터가 게시물마다 남겨 두는 자리. 질의 작성기는 게시될 제목과 본문을 읽는다(앞 500토큰까지, [§5.4](#54-다이제스트-생성기-digest_generatorpy)) |
 | 제공 현황 | `availability`(기본 없음=끔): `region`, `region_name`, `language` | 에디터가 쓰기 전에 후보마다 그 리전의 AWS 제공 현황과 언어 지원 사실을 붙인다(주간 AWS판, [§3](#3-설정)). 모델은 `models.default`(`models.stages.availability`로 바꿀 수 있다) |
 | 다이제스트 재질의 | `digest_max_retries`(기본 3), `digest_retry_backoff_sec`(기본 5) | 에디터의 JSON이 깨졌을 때 다시 묻는 횟수와 간격 |
 | 랭킹 | `ranking_criteria`, `ranking_scoring_rubric`, `ranking_batch_size`(기본 40), `ranking_max_concurrency`(기본 4), `ranking_max_retries`(기본 3), `ranking_retry_backoff_sec`(기본 5), `item_text_max_tokens`(기본 10000), `ranking_text_max_chars`(기본 없음, 투자판 1500), `ranking_alert_min_coverage`(기본 0.8) | 채점 기준과 루브릭, 병렬 배치, Bedrock fan-out 상한, 배치 재시도, 항목 본문 상한, CountTokens 없이 글자 수로 자르는 랭킹 입력 상한([§6](#토큰-카운트)), 랭킹 헬스 알림 임계([§8](#알림)) |
@@ -928,7 +928,7 @@ items는 개별 검증해, url이나 body가 빠진 항목 하나는 그 항목�
 **시스템 오브 레코드.** `render_digest_text`가 구조화 콘텐츠를 평문 산문으로 렌더해 `digest_text`를 만들고, AgentCore 스냅샷이 그것을 쓴다.
 
 **근거 시사점(`evidence_remarks`, 두 일간판 템플릿 on).** 다이제스트를 쓴 뒤 실린 스토리마다 그 스토리가 닿는 확립된 이론, 연구, 과거 사례와 데이터를
-검색하고(`application/evidence.py`: `evidence-queries` 단계 모델이 스토리 앞 500토큰을 읽고 질의를 한 번에 쓰고, 스토리마다 Tavily 웹 검색 하나와 OpenAlex
+검색하고(`application/evidence.py`: `evidence-queries` 단계 모델이 원문이 아니라 에디터가 쓴 제목과 본문(앞 500토큰까지)을 읽고 질의를 한 번에 쓰고, 스토리마다 Tavily 웹 검색 하나와 OpenAlex
 논문 검색 하나), 별도 단계(`EvidenceImplicationPrompt`, `evidence-implication`)가 implication만 그 근거로 다시 쓴다. 에디터에게 같은 근거를 후보 옆에 주면
 implication을 바꾸지 않아 따로 떼었다([결정 기록](decisions.md#2026-11-21-근거-시사점-이론연구데이터로-쓰는-implication)).
 
