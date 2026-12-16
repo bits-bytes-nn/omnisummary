@@ -220,7 +220,8 @@ async def _run(event: dict[str, Any] | None = None) -> None:
         if not config.edition:
             today = datetime.now(ZoneInfo(config.aws.timezone)).date()
             _watch_runs(config, state_store, today)
-            await _record_insights(state_store, today)
+            if config.pipeline.enable_threads_post:
+                await _record_insights(state_store, today)
 
 
 async def _digest(config: Config, digest_date: date, reference_time: datetime, state_store: StateStore) -> None:
@@ -281,7 +282,10 @@ async def _record_insights(state_store: StateStore, today: date) -> None:
         rows = await bootstrap.threads_insights(INSIGHTS_DAYS)
         if rows:
             state_store.write_json(f"{THREADS_INSIGHTS_PREFIX}{today.isoformat()}.json", rows)
-        logger.info("Threads insights: %d post(s) recorded", len(rows))
+            logger.info("Threads insights: %d post(s) recorded", len(rows))
+        else:
+            # Research data, so no alert; but a token without the insights permission must not stay dark quietly.
+            logger.warning("Threads insights: no post was read; nothing recorded for %s", today)
     except Exception:
         logger.warning("Threads insights could not be recorded", exc_info=True)
 
@@ -296,14 +300,19 @@ def _watch_runs(config: Config, state_store: StateStore, today: date) -> None:
         previous = _run_health_state(state_store)
         editions = ["", *local_editions()]
         expectations: list[Expectation] = []
-        known = {TOKEN_REFRESH_CHECK, *(digest_check(edition) for edition in editions)}
-        try:
-            refreshed = last_token_refresh(state_store, config.aws.timezone)
-            expectations.append(
-                Expectation(TOKEN_REFRESH_CHECK, refreshed, config.aws.threads_token_refresh_days + 2, "token refresh")
-            )
-        except Exception:
-            logger.warning("Run health: could not read the token refresh heartbeat", exc_info=True)
+        # A deployment that never posts to Threads has no token to refresh, so no heartbeat to expect.
+        threads_on = config.pipeline.enable_threads_post
+        known = {*([TOKEN_REFRESH_CHECK] if threads_on else []), *(digest_check(edition) for edition in editions)}
+        if threads_on:
+            try:
+                refreshed = last_token_refresh(state_store, config.aws.timezone)
+                expectations.append(
+                    Expectation(
+                        TOKEN_REFRESH_CHECK, refreshed, config.aws.threads_token_refresh_days + 2, "token refresh"
+                    )
+                )
+            except Exception:
+                logger.warning("Run health: could not read the token refresh heartbeat", exc_info=True)
         for edition in editions:
             try:
                 edition_config = Config.load(edition) if edition else config

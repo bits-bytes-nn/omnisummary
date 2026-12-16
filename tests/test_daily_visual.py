@@ -1207,3 +1207,16 @@ class TestPostIdsAreRecorded:
             {"root": "r1", "replies": ["a", "b"], "detached": []},
             {"root": "r2", "replies": ["c", "d"], "detached": []},
         ]
+
+
+@pytest.mark.parametrize("record", ["{not json", "{}"])
+def test_an_unreadable_post_id_record_is_never_written_over(record):
+    from application.digest_publisher import DigestPublisher
+
+    store = MemoryStateStore()
+    store.write("threads_posts/2026-12-15.json", record)
+    publisher = DigestPublisher(Config(), store, FakeThreads())
+    publisher._record_posts(date(2026, 12, 15), ThreadsDelivery(1, 1, root_id="r1"))
+    assert store.read("threads_posts/2026-12-15.json") == record
+    kept = [k for k in store.blobs if k.startswith("threads_posts/2026-12-15.") and k.endswith(".json")]
+    assert len(kept) == 2

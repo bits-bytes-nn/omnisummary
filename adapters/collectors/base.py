@@ -686,7 +686,10 @@ def capped_before_window(feed: Any, *, lookback_hours: int, reference_time: date
     in the window were never offered (GeekNews lists 20 entries over about 11 hours against a 30-hour window).
     Reporting only; needs at least two dated entries, so a near-empty feed says nothing."""
     tz = reference_time.tzinfo if reference_time else None
-    dates = [d for d in (parse_feed_published_date(entry, tz) for entry in feed.entries) if d is not None]
+    end = _as_aware_utc(reference_time or datetime.now(UTC))
+    parsed = (parse_feed_published_date(entry, tz) for entry in feed.entries)
+    # Entries after the window's end say nothing about it: a backfill run's feed has moved on since.
+    dates = [d for d in parsed if d is not None and _as_aware_utc(d) <= end]
     if len(dates) < 2:
         return None
     oldest, newest = _as_aware_utc(min(dates)), _as_aware_utc(max(dates))

@@ -2,7 +2,7 @@
 """Live A/B of the web-search redesign (`web_search.full_text` + `web_search.story_queries`). Posts nothing.
 
     OMNISUMMARY_EDITION=<edition> uv run python scripts/web_ab.py [--date YYYY-MM-DD] [--story-queries 4]
-    OMNISUMMARY_EDITION=<edition> uv run python scripts/eval_harness.py judge digest webab-base webab-cand --repeats 2
+    OMNISUMMARY_EDITION=<edition> uv run python scripts/eval_harness.py judge digest webab-cand webab-base --repeats 2
 
 Every other source is collected ONCE; the web search then runs twice on the same day: as configured (base) and with
 the page text of each readable result plus story-derived queries (cand). Each arm is ranked and written by the real
@@ -32,8 +32,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from adapters.collectors.web_search import WebSearchCollector  # noqa: E402
 from application.digest_pipeline import (  # noqa: E402
+    editor_context,
     load_recent_history,
-    recent_angles,
     resolve_digest_window,
     run_collectors_with_health,
 )
@@ -126,9 +126,8 @@ async def main() -> int:
         for _, r in sorted(union.items())
     )
     history = load_recent_history(config, bootstrap.memory_store(config), day)
-    context = f"CANDIDATES:\n{sources}\n\nRECENT LEADS ON THIS THREADS ACCOUNT:\n" + "\n".join(
-        recent_angles(history.dedup, config.pipeline)
-    )
+    ran = editor_context(history, [], config.pipeline)
+    context = f"CANDIDATES:\n{sources}\n\nRECENT LEADS ON THIS THREADS ACCOUNT:\n" + "\n".join(ran.leads + ran.remarks)
     slot = config.pipeline.source_slots.get(SourceType.WEB.value, 0)
     row: dict = {"date": day.isoformat(), "edition": config.edition or "ai", "story_queries": args.story_queries}
     for arm, run in runs.items():

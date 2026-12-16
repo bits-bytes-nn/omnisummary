@@ -155,7 +155,7 @@
 - 안: `web_search.full_text`(페이지 확인을 통과한 결과만 Tavily extract로 본문을 붙인다. search의 `include_raw_content`는 확인 전에
   Tavily가 거부될 페이지까지 읽어 오므로 쓰지 않는다)와 `web_search.story_queries`(다른 소스의 제목에서 주요 사건의 원문·분석 쿼리).
   소스별 자리 보장은 하지 않는다.
-- 측정: `scripts/web_ab.py`로 1주일 동안 매일 두 판을 돌린다(게시 없음). 판정은 `eval_harness.py judge digest webab-base webab-cand
+- 측정: `scripts/web_ab.py`로 1주일 동안 매일 두 판을 돌린다(게시 없음). 판정은 `eval_harness.py judge digest webab-cand webab-base
   --repeats 2`. 반영 조건은 기준점 이상 웹 기사 수가 늘고 판정이 비기거나 이길 것이며, 운영자가 결정한다.
 
 ### 2026-12-13 투자판 본문 보강을 랭킹 뒤로: 반영하지 않음(다시 제안하지 말 것)

@@ -63,6 +63,9 @@ async def test_the_ai_lambda_saves_a_days_insights_and_never_fails_on_them():
     with patch.object(digest_handler.bootstrap, "threads_insights", new=AsyncMock(side_effect=RuntimeError("down"))):
         await digest_handler._record_insights(store, date(2026, 12, 17))
     assert store.read_json("threads_insights/2026-12-17.json") is None
+    with patch.object(digest_handler.bootstrap, "threads_insights", new=AsyncMock(return_value=[])):
+        await digest_handler._record_insights(store, date(2026, 12, 18))
+    assert store.read_json("threads_insights/2026-12-18.json") is None
 
 
 async def test_an_unreadable_list_keeps_the_other_lists_rows(monkeypatch):

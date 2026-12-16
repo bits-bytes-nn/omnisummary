@@ -427,7 +427,7 @@ def editor_context(history: RecentHistory, sibling: list[DigestSnapshot], config
     return EditorContext(
         titles=list(dict.fromkeys(_recent_story_titles(history.titles) + _recent_story_titles(sibling))),
         leads=recent_angles(history.dedup, config, with_implications=False) + recent_angles(sibling, config),
-        remarks=recent_remarks(history.dedup, config),
+        remarks=recent_remarks(history.titles, config),
     )
 
 
@@ -466,7 +466,8 @@ def recent_angles(
 ) -> list[str]:
     """The angles the next digest must not repeat (newest first): the last recent_leads_window leads (the
     editor is shown each one's thesis sentence, so the countdown gag never reaches the comparison) and
-    the implications of the last RECENT_IMPLICATION_SNAPSHOTS snapshots."""
+    the implications of the last RECENT_IMPLICATION_SNAPSHOTS snapshots (the other editions' angles; this
+    edition's own remarks reach the editor through recent_remarks instead)."""
     leads = [snap.content.lead for snap in snapshots if snap.content and snap.content.lead.strip()]
     if not with_implications:
         return leads[: config.recent_leads_window]
