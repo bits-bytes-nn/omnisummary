@@ -266,6 +266,10 @@ def _sha(text: str) -> str:
     return hashlib.sha256(text.encode()).hexdigest()
 
 
+def _sha_bytes(data: bytes) -> str:
+    return hashlib.sha256(data).hexdigest()
+
+
 # --- provenance: what made an arm, written next to its cases ---
 
 
@@ -362,12 +366,13 @@ def _write_digest_case(
 ) -> None:
     """One replayed day as the judge reads it: the candidates the editor saw, what the whole account ran, the
     rendered Threads posts, and the pool and stories a measurement can count."""
-    from application.digest_pipeline import recent_angles, sibling_snapshots
+    from application.digest_pipeline import editor_context, sibling_snapshots
 
     today = date.fromisoformat(day)
     # The judge always sees what the whole Threads account ran, the other editions included, whatever
     # the arm under test was given.
-    account = recent_angles(history.dedup, config.pipeline) + recent_angles(
+    ran = editor_context(
+        history,
         _posted_before(
             sibling_snapshots(
                 lambda: [bootstrap.memory_store(config, edition=e) for e in _other_editions(config)], today
@@ -376,6 +381,7 @@ def _write_digest_case(
         ),
         config.pipeline,
     )
+    account = ran.leads + ran.remarks
     # The editor's own view of each source (its token cap), not a shorter cut: at 1,500 characters the
     # judge marked figures from further down the source as invented (2026-11-06: Evercore's 7,750 and
     # Hana's 중립 sat at characters 1,981 and 2,297).
@@ -609,7 +615,7 @@ async def _remarks(source: str, label: str) -> None:
         generator = DigestGenerator(config.pipeline, models)
         # The same recent views production's evidence step reads for that day.
         history = load_recent_history(config, memory, date.fromisoformat(case["case"]))
-        remarks = recent_remarks(history.dedup, config.pipeline)
+        remarks = recent_remarks(history.titles, config.pipeline)
         await generator._argue_from_evidence(content, sources, case.get("evidence") or {}, remarks)
         out = {**case, "artifact": _threads_view(content, config, date.fromisoformat(case["case"]))}
         (_case_dir("digest", label) / path.name).write_text(json.dumps(out, ensure_ascii=False, indent=1))
@@ -896,7 +902,10 @@ async def judge_pair(
 ) -> dict:
     """Judge label_a against label_b on every shared case in BOTH orders (× repeats), with the rubric's guards and
     weights. Calls already in the judge file are reused, so a rerun or a control comparison pays only for what is
-    new. Holdout cases are left out until `final`."""
+    new; a call whose context or outputs changed since is judged again. Holdout cases are left out until `final`.
+    Cases written before 2026-12-16 carry the older account context (leads + 2 days of implications, not the
+    editor's leads + recent remarks), so a new arm judged against them is refused as a context mismatch: re-write
+    the base."""
     config = Config.load()
     r = rubric(output_type, config.edition)
     kind = TYPE_DIR[output_type]
@@ -952,10 +961,23 @@ async def judge_pair(
             else "REFERENCE MATERIAL (search results either output could draw on; a claim drawn from it is sourced)"
         )
         context = a.get("context", "") + (f"\n\n{heading}:\n{extra}" if extra else "")
+        # An image is fingerprinted by its bytes: a re-render under the same label keeps the same path.
+        inputs = _sha(
+            json.dumps(
+                [context, *(_sha_bytes(o.read_bytes()) if isinstance(o, Path) else o for o in (out_a, out_b))],
+                ensure_ascii=False,
+            )
+        )[:16]
         for repeat in range(repeats):
             for order in ("a_first", "b_first"):
-                if (case, order, repeat) in cached:
+                hit = cached.get((case, order, repeat))
+                if hit is not None and hit.get("inputs", inputs) == inputs:
+                    # A call from before the fingerprint is taken as judging today's outputs, and stamped.
+                    hit["inputs"] = inputs
                     continue
+                if hit is not None:
+                    # A case re-run under the same label: the old verdict judged other outputs.
+                    calls.remove(hit)
                 first, second = (out_a, out_b) if order == "a_first" else (out_b, out_a)
                 try:
                     answer: dict = await judge.ainvoke(_messages(r, context, first, second))  # type: ignore[assignment]
@@ -966,7 +988,7 @@ async def judge_pair(
                     skipped[f"{case}/{order}/{repeat}"] = f"{type(e).__name__}: {e}"[:300]
                     logger.warning("%s %s #%d: unreadable verdict (%s)", case, order, repeat, e)
                     continue
-                calls.append(_call_row(r, answer["parsed"], case, order, repeat))
+                calls.append({**_call_row(r, answer["parsed"], case, order, repeat), "inputs": inputs})
                 logger.info("%s %s #%d judged", case, order, repeat)
                 out.write_text(
                     json.dumps({"meta": {"rubric_sha": r.sha}, "calls": calls}, ensure_ascii=False, indent=1)

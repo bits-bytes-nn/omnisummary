@@ -1,7 +1,7 @@
 # OmniSummary Development Guidelines
 
 ## Project Overview
-Proactive AI/ML digests on Threads: collectors (RSS, Reddit, YouTube, X via RSSHub, Tavily web search; Naver 증권 broker research for investing; AWS What's New for the weekly AWS edition) feed a scored candidate pool, the editor LLM picks the strongest stories and writes a Korean digest, and it is published to Threads (the daily editions with a Korean comic of the headline). A deep-research agent on Amazon Bedrock AgentCore Runtime, called through `research_cli.py` (a JSON CLI any agent tool, script or terminal can wrap; Cognito client credentials, no AWS credentials on the caller), returns a persona-voiced, cited Markdown report as JSON on stdout and publishes only with `--publish threads`; `recall_cli.py` reads back past digests and trends for free.
+Proactive AI/ML digests on Threads: collectors (RSS, Reddit, YouTube, X via RSSHub, Tavily web search; Naver 증권 broker research for investing; AWS What's New for the weekly AWS edition) feed a scored candidate pool, the editor LLM picks the strongest stories and writes a Korean digest, and it is published to Threads (the daily editions with a Korean comic of the headline). A deep-research agent on Amazon Bedrock AgentCore Runtime, called through `research_cli.py` (a JSON CLI any agent tool, script or terminal can wrap; Cognito client credentials, no AWS credentials on the caller), returns a persona-voiced, cited Markdown report as JSON on stdout and publishes only with `--publish threads`; `recall_cli.py` reads back past digests and trends with no model call.
 
 ## Architecture
 ```

@@ -126,6 +126,9 @@ def test_a_result_is_called_only_past_the_control_and_the_veto(harness):
     assert harness.conclude(base, "c", "b", {"mean_diff": -0.6}) == "INCONCLUSIVE"
     assert harness.conclude({**base, "sign_p": 0.2}, "c", "b") == "INCONCLUSIVE"
     assert harness.conclude({**base, "guard_fail_cases": {"c": 2, "b": 1}}, "c", "b") == "VETOED"
+    assert harness.conclude({**base, "ci95": (-0.1, 0.8)}, "c", "b") == "INCONCLUSIVE"
+    assert harness.conclude(base, "c", "b", {"mean_diff": 0.2}) == "WIN"
+    assert harness.conclude({**base, "mean_diff": -0.5, "ci95": (-0.8, -0.2)}, "c", "b") == "LOSS"
 
 
 def test_both_orders_are_judged_and_the_better_artifact_wins_wherever_it_sits(harness, monkeypatch, tmp_path):
@@ -183,6 +186,16 @@ def test_a_rerun_reuses_the_calls_already_paid_for(harness, monkeypatch, tmp_pat
     _judged(harness)
     _judged(harness, repeats=2)
     assert judge.calls == 2 * len(names) * 2
+
+
+def test_a_case_rerun_under_the_same_label_is_judged_again(harness, monkeypatch, tmp_path):
+    judge = _FakeJudge(_prefer_good)
+    names = _cases(harness, monkeypatch, tmp_path, judge)
+    _judged(harness)
+    path = tmp_path / "digest" / "arm" / f"{names[0]}.json"
+    path.write_text(json.dumps({**json.loads(path.read_text()), "artifact": "GOOD rewritten"}))
+    summary = _judged(harness)
+    assert judge.calls == 2 * len(names) + 2 and summary["cases"] == len(names)
 
 
 def test_a_digest_replay_takes_the_editors_path_and_shows_the_judge_the_editors_cut(harness, monkeypatch, tmp_path):

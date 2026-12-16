@@ -169,8 +169,8 @@ uv run python research_cli.py "<주제>"                        # 리서치만, 
 uv run python research_cli.py "<주제>" --edition invest       # 시장, 주식, 가상자산
 uv run python research_cli.py "<주제>" --publish threads-preview   # 스레드를 쓰기만 하고 올리지 않는다
 uv run python research_cli.py "<주제>" --publish threads      # Threads 스레드도 올린다
-uv run python recall_cli.py digest 2026-10-26                 # 그날의 리드와 기사(무료)
-uv run python recall_cli.py trends                            # 추적 중인 트렌드, 강한 순(무료)
+uv run python recall_cli.py digest 2026-10-26                 # 그날의 리드와 기사(모델 호출 없음)
+uv run python recall_cli.py trends                            # 추적 중인 트렌드, 강한 순(모델 호출 없음)
 ```
 
 | 종료 코드 | 뜻 |

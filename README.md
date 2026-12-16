@@ -169,8 +169,8 @@ uv run python research_cli.py "<topic>"                        # research; publi
 uv run python research_cli.py "<topic>" --edition invest       # markets, stocks, crypto
 uv run python research_cli.py "<topic>" --publish threads-preview   # write the thread, post nothing
 uv run python research_cli.py "<topic>" --publish threads      # also post a Threads thread
-uv run python recall_cli.py digest 2026-10-26                  # that day's lead and stories (free)
-uv run python recall_cli.py trends                             # tracked trends, strongest first (free)
+uv run python recall_cli.py digest 2026-10-26                  # that day's lead and stories (no model call)
+uv run python recall_cli.py trends                             # tracked trends, strongest first (no model call)
 ```
 
 | Exit code | Meaning |

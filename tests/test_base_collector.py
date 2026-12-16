@@ -800,3 +800,10 @@ def test_a_feed_reaching_back_past_the_window_or_nearly_empty_is_not_capped():
     assert capped_before_window(feed, lookback_hours=30, reference_time=now) is None
     feed, now = _feed_with_entries_hours_ago(2)
     assert capped_before_window(feed, lookback_hours=30, reference_time=now) is None
+
+
+def test_a_backfill_run_does_not_read_a_feed_that_moved_on_as_capped():
+    from adapters.collectors.base import capped_before_window
+
+    feed, now = _feed_with_entries_hours_ago(1, 6, 11)
+    assert capped_before_window(feed, lookback_hours=30, reference_time=now - timedelta(days=100)) is None

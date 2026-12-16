@@ -982,6 +982,24 @@ class TestEvidenceRemarks:
         await gen._argue_from_evidence(content, _sources(), {normalize_url("u"): "- R\n  URL: https://e.com/r"})
         assert content.items[0].implication == "새 시사점."
 
+    async def test_the_evidence_step_sees_the_recent_remarks(self):
+        from application.prompts.rules import RECENT_VIEWS_HEADING
+        from tests.fakes import StructuredLambda
+
+        seen: list[str] = []
+
+        def answer(prompt):
+            seen.append("\n".join(m.content for m in prompt.to_messages()))
+            return AIMessage(content='{"remarks": []}')
+
+        factory = MagicMock()
+        factory.get_model.return_value = StructuredLambda(RunnableLambda(answer))
+        gen = DigestGenerator(PipelineConfig(), factory)
+        await gen._argue_from_evidence(
+            _content(), _sources(), {normalize_url("u"): "- R\n  URL: https://e.com/r"}, ["바닥을 말하기는 이르다."]
+        )
+        assert seen and RECENT_VIEWS_HEADING in seen[0] and "바닥을 말하기는 이르다." in seen[0]
+
     async def test_keeps_a_remark_over_its_budget(self):
         gen = self._gen(
             json.dumps(

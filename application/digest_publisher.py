@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import time
 from datetime import date, datetime
 from zoneinfo import ZoneInfo
 
@@ -41,7 +42,13 @@ class DigestPublisher:
             return
         key = f"{THREADS_POSTS_PREFIX}{post_date.isoformat()}.json"
         try:
-            earlier = self.store.read_json(key) or []
+            earlier = self.store.read_json(key)
+            if not isinstance(earlier, list) and self.store.read(key):
+                # Unreadable, not absent: those are the ids to delete before a re-post, so never write over them.
+                key = f"{THREADS_POSTS_PREFIX}{post_date.isoformat()}.{int(time.time())}.json"
+                logger.warning("The %s post-id record is unreadable; writing this publish to %s", post_date, key)
+                earlier = []
+            earlier = earlier or []
             entry = {"root": outcome.root_id, "replies": list(outcome.reply_ids), "detached": list(outcome.detached)}
             self.store.write_json(key, [*earlier, entry])
         except Exception:

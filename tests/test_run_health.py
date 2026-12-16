@@ -95,6 +95,7 @@ def _config() -> MagicMock:
     config.aws.timezone = "Asia/Seoul"
     config.aws.threads_token_refresh_days = 7
     config.aws.days_between_runs = 1
+    config.pipeline.enable_threads_post = True
     return config
 
 
@@ -188,6 +189,15 @@ class TestWatchRuns:
         assert sns.publish.call_count == 1  # no false recovery
         state = RunHealthState.model_validate_json(store.read(RUN_HEALTH_STATE_KEY) or "{}")
         assert TOKEN_REFRESH_CHECK in state.alerts.sources
+
+    def test_a_deployment_that_never_posts_expects_no_token_refresh(self, env):
+        store, _, sns = env
+        config = _config()
+        config.pipeline.enable_threads_post = False
+        digest_handler._watch_runs(config, store, TODAY + timedelta(days=30))
+        sns.publish.assert_not_called()
+        state = RunHealthState.model_validate_json(store.read(RUN_HEALTH_STATE_KEY) or "{}")
+        assert TOKEN_REFRESH_CHECK not in state.watching
 
     def test_an_unreadable_state_skips_the_check_and_keeps_the_state(self, env, monkeypatch):
         store, _, sns = env
