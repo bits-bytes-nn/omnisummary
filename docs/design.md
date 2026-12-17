@@ -1270,9 +1270,11 @@ inference profile이 있으면 그 ARN을 우선한다([비용 귀속](#비용-�
 **모델 ID와 단계별 선택.** 단계는 `shared/models.py`의 `ModelStage`이고, 유스케이스는 `get_model(ModelStage.X)`로 모델을 받을 뿐 모델 ID를 모른다. 어느 단계가 어느
 모델로 도는지는 설정의 `models:` 절이 정한다. `models.stages`에 적은 단계는 그 모델, 적지 않은 단계는 코드 기본값(`STAGE_DEFAULTS`: 리서치·평가 판정 Opus 5.5,
 CountTokens Sonnet 4.6) 또는 `models.default`(코드 기본 Sonnet 5.5)로 돈다. 내장 모델(`BUILTIN_MODELS`)은 Claude Sonnet 4.6과 5.5 계열(Sonnet, Opus, Haiku), GPT
-`openai.gpt-6.1-terra`와 `openai.gpt-6.1-sol`이다. GPT도 같은 Bedrock Converse API로 `global.` 프로필을 거쳐 호출하니 모델 클래스와 해석 경로가 그대로다. 새 모델은
+`openai.gpt-6.1-terra`, `openai.gpt-6.1-sol`, `openai.gpt-6.2-sol`, `openai.gpt-6.2-astra`다(6.2는 2026-12-17 확인). GPT도 같은 Bedrock Converse API로 `global.` 프로필을 거쳐 호출하니 모델 클래스와 해석 경로가 그대로다. 새 모델은
 Converse로 검증한 플래그(tool choice, effort, temperature, 출력 상한)와 가격을 `models.registry`에 적으면 코드 변경 없이 쓸 수 있다(같은 키로 내장 모델의 값도 덮는다).
-등록되지 않은 ID는 설정을 읽을 때 거부되니, 잘못 적은 모델이 게시 도중에야 드러나지 않는다. 설정은 이미지에 구워지므로 바꾼 뒤 배포해야 반영된다. 단계별 모델은
+등록되지 않은 ID는 설정을 읽을 때 거부되니, 잘못 적은 모델이 게시 도중에야 드러나지 않는다. 설정은 이미지에 구워지므로 바꾼 뒤 배포해야 반영된다. 한 번의 로컬 실행만 다른 모델로 돌릴 때는 설정 파일 대신
+환경변수 `OMNISUMMARY_MODELS`를 쓴다(`"<id>"`는 `models.default`, `"default=<id> ranking=<id> image=<id>"`는 여럿; `Config.load`가 파일과 같은
+검증을 거쳐 덮는다). `uv run python scripts/models.py`는 등록된 모델과 그 판의 단계별 모델을 보여 준다(호출 없음). 단계별 모델은
 다음과 같다. 이 표가 정본이고, README와 CLAUDE.md는 모델 id만 옮긴다.
 
 | 단계(`stage=`) | 설정 | 모델 | 이유 |
@@ -1284,8 +1286,9 @@ Converse로 검증한 플래그(tool choice, effort, temperature, 출력 상한)
 | CountTokens(`token-count`) | 코드 기본값 | Sonnet 4.6 | 5.5 계열은 CountTokens를 지원하지 않는다([토큰 카운트](#토큰-카운트)). CountTokens를 지원하지 않는 모델로 바꾸면 config 로드에서 거부한다 |
 | 이미지(`visual-render`) | `models.image` | `gpt-image-2.5-sunburst` | [§5.6](#56-데일리-비주얼-daily_visualpy) |
 
-Fable 5.1은 등록하지 않았다. Bedrock이 계정의 기본 데이터 보존 모드에서 이 모델을 거부하고("data retention mode 'default' is not available for this model"), 쓰려면
-계정 단위의 설정 변경이 필요하다.
+Fable 5.1과 5.2는 등록하지 않았다. Bedrock이 계정의 기본 데이터 보존 모드에서 이 모델들을 거부하고("data retention mode 'default' is not available for this model"),
+쓰려면 계정 단위의 설정 변경이 필요하다. GPT-6.3 Astra도 등록하지 않았다. 이 계정의 분당 토큰 할당량이 0이라 호출마다 ThrottlingException이 나서 플래그를 확인할 수
+없었다(2026-12-17). 할당량을 받은 뒤 같은 확인을 거쳐 더한다. GPT 모델의 가격은 Bedrock 가격 API에 없어 비워 두었고, 사용량 로그에는 `usd=unpriced`로 남는다.
 
 **GPT는 기본값이 아니다.** GPT-6.1 Sol은 다이제스트 블라인드 비교에서 Sonnet 5.5에 졌고, 근거 없는 주장을 덧붙인 것도 GPT뿐이었다. 딥 리서치는 GPT-6.1 Sol로도 끝까지
 돈다([결정 기록](decisions.md#2026-10-gpt-61-sol-기본값으로-쓰지-않음)).

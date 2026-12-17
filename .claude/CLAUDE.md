@@ -99,7 +99,7 @@ Ports and adapters (hexagonal). Dependencies point inward only, checked in CI by
 - `shared/` - the kernel: config, constants, models (stage names, built-in model flags and prices), logger, naming (names CDK and code share), utils (retry, LLM-JSON parsing)
 - `research_cli.py`, `recall_cli.py`, `main.py` - CLIs; they get their adapters from `entrypoints/bootstrap.py`. `research_cli.py` calls the research Runtime (`adapters/agentcore_runtime.py`) unless `--local`; the run itself is `entrypoints/research_run.py`, served on the Runtime by `entrypoints/research_runtime.py`
 - `infrastructure/` - CDK stacks (foundation + application + research: the AgentCore Runtime, its Cognito app client and role)
-- `scripts/` - release.sh, deploy, put_secrets, put_inference_profiles, ci_synth, sync_to_s3 + sync_all_to_s3.sh, sample_digest, sample_visual_brief, cost_report, eval_harness, web_ab, render_excalidraw.mjs
+- `scripts/` - release.sh, deploy, put_secrets, put_inference_profiles, ci_synth, sync_to_s3 + sync_all_to_s3.sh, sample_digest, sample_visual_brief, cost_report, models, eval_harness, web_ab, render_excalidraw.mjs
 - Tests hand the core fakes (`tests/fakes.py`: FakeThreads, FakeRenderer, FakeSources, MemoryStateStore) instead of patching clients. A new outside dependency goes behind a port in `application/ports.py`, an adapter, and one line in `bootstrap.py`.
 
 ## Config
@@ -123,6 +123,9 @@ Ports and adapters (hexagonal). Dependencies point inward only, checked in CI by
   under-filled the AI pool), Sonnet 5.5 for investing; every other pipeline stage Sonnet 5.5 (`models.default`);
   deep research and the eval judge Opus 5.5 and CountTokens Sonnet 4.6 by code default (the 5.5 models don't expose
   CountTokens, and its tokenizer counts English about 1.7x short).
+  Built-ins include GPT-6.2 Sol/Astra (verified 2026-12-17); Fable 5.x needs an account data-retention change and
+  GPT-6.3 Astra has a 0 TPM quota, so neither is registered. `OMNISUMMARY_MODELS` overrides models for one run
+  (validated like the file); `scripts/models.py` lists models and each stage's model.
   Schema-shaped answers use json_schema constrained output (an answer outside the schema raises
   OutputParserException; the ranker turns that into [] so the batch is split, not re-sent). The research fact
   check is logged as `stage=research-fact-check` and is NOT in the research CLI's `usage` JSON.
