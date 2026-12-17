@@ -678,6 +678,26 @@ class AWSConfig(_StrictModel):
 
 
 EDITION_ENV = "OMNISUMMARY_EDITION"
+# One process's model choice without editing a config file: "openai.gpt-6.2-sol" (models.default) or
+# "default=<id> ranking=<id> image=<id>", space- or comma-separated, stage names from shared.models.ModelStage.
+MODELS_ENV = "OMNISUMMARY_MODELS"
+
+
+def with_model_overrides(config: "Config", raw: str) -> "Config":
+    """`config` with OMNISUMMARY_MODELS applied; validated like the file (an unknown stage or an unregistered
+    id fails here, not when its stage first runs)."""
+    if not raw.strip():
+        return config
+    models = config.models.model_dump(mode="json")
+    for pair in raw.replace(",", " ").split():
+        key, sep, value = pair.partition("=")
+        key, value = (key.strip(), value.strip()) if sep else ("default", key.strip())
+        if key in ("default", "image"):
+            models[key] = value
+        else:
+            models["stages"][key] = value
+    logger.info("Models set by %s: %s", MODELS_ENV, raw.strip())
+    return config.model_copy(update={"models": ModelsConfig.model_validate(models)})
 
 
 def local_editions(config_dir: Path | None = None) -> list[str]:
@@ -780,11 +800,12 @@ class Config(_StrictModel):
         edition = (os.environ.get(EDITION_ENV, "") if edition is None else edition).strip()
         stem = edition or "config"
         config_path = config_dir / f"{stem}.yaml"
+        overrides = os.environ.get(MODELS_ENV, "")
         if config_path.exists():
             config = cls.from_yaml(str(config_path))
             if config.edition != edition:
                 raise ValueError(f"'{config_path}' declares edition '{config.edition}', but '{edition}' was asked for")
-            return config
+            return with_model_overrides(config, overrides)
         if is_running_in_aws():
             raise FileNotFoundError(
                 f"'{config_path}' is missing from the deployed image; rebuild it from a checkout that has it."
@@ -801,7 +822,7 @@ class Config(_StrictModel):
             config_path,
             template_path,
         )
-        return cls.from_yaml(str(template_path))
+        return with_model_overrides(cls.from_yaml(str(template_path)), overrides)
 
 
 @lru_cache(maxsize=1)

@@ -93,7 +93,7 @@ OMNISUMMARY_EDITION=invest uv run python main.py --dry-run
 
 ### 모델
 
-모든 LLM 단계는 Bedrock의 Converse API로 돈다. 단계별 모델은 `models:` 절에서 고른다. 따로 적지 않은 단계는 `models.default`, 한 단계만 바꿀 때는 `models.stages.<단계>`(단계 이름은 `shared/models.py`), 내장 목록에 없는 모델은 플래그·가격과 함께 `models.registry`에 더하고, 만화 이미지는 `models.image`다. 등록되지 않은 ID는 설정을 읽을 때 거부된다. 근거와 측정값은 [design.md §6](docs/design.md#모델-팩토리)에 있다.
+모든 LLM 단계는 Bedrock의 Converse API로 돈다. 단계별 모델은 `models:` 절에서 고른다. 따로 적지 않은 단계는 `models.default`, 한 단계만 바꿀 때는 `models.stages.<단계>`(단계 이름은 `shared/models.py`), 내장 목록에 없는 모델은 플래그·가격과 함께 `models.registry`에 더하고, 만화 이미지는 `models.image`다. 등록되지 않은 ID는 설정을 읽을 때 거부된다. 내장 모델은 Claude Opus 5.5, Sonnet 5.5, Haiku 5.5, Sonnet 4.6(토큰 수 세기)과 GPT-6.1 Sol/Terra, GPT-6.2 Sol/Astra다. `uv run python scripts/models.py`가 이 목록과 그 판의 단계별 모델을 보여 준다. 설정 파일을 고치지 않고 로컬 실행 한 번만 다른 모델로 돌리려면 `OMNISUMMARY_MODELS`를 쓴다(`"openai.gpt-6.2-sol"`은 기본 모델, `"default=<id> ranking=<id> image=<id>"`는 여럿). 예: `OMNISUMMARY_MODELS=openai.gpt-6.2-sol uv run python main.py --dry-run`. 근거와 측정값은 [design.md §6](docs/design.md#모델-팩토리)에 있다.
 
 | 단계 | 기본값 |
 |------|--------|

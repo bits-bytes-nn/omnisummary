@@ -93,7 +93,7 @@ When you deploy the investing edition too, add `"invest"` to `pipeline.sibling_e
 
 ### Models
 
-Every LLM stage runs on Bedrock through the Converse API. The `models:` section picks the model per stage: `models.default` for every stage not listed, `models.stages.<stage>` to override one (stage names in `shared/models.py`), `models.registry` to add a model the built-ins lack with its flags and price, and `models.image` for the comic. An unregistered id fails at config load. [design.md §6](docs/design.md#모델-팩토리) has the reasons and measurements.
+Every LLM stage runs on Bedrock through the Converse API. The `models:` section picks the model per stage: `models.default` for every stage not listed, `models.stages.<stage>` to override one (stage names in `shared/models.py`), `models.registry` to add a model the built-ins lack with its flags and price, and `models.image` for the comic. An unregistered id fails at config load. Built in: Claude Opus 5.5, Sonnet 5.5, Haiku 5.5, Sonnet 4.6 (token counting) and GPT-6.1 Sol/Terra, GPT-6.2 Sol/Astra. `uv run python scripts/models.py` lists them and what each stage of an edition runs on; to try another model for one local run without editing the config, set `OMNISUMMARY_MODELS` (`"openai.gpt-6.2-sol"` sets the default; `"default=<id> ranking=<id> image=<id>"` sets several), e.g. `OMNISUMMARY_MODELS=openai.gpt-6.2-sol uv run python main.py --dry-run`. [design.md §6](docs/design.md#모델-팩토리) has the reasons and measurements.
 
 | Stage | Default |
 |-------|---------|

@@ -36,6 +36,8 @@ CLAUDE_SONNET_5_5 = "anthropic.claude-sonnet-5-5"
 CLAUDE_OPUS_5_5 = "anthropic.claude-opus-5-5"
 GPT_6_1_TERRA = "openai.gpt-6.1-terra"
 GPT_6_1_SOL = "openai.gpt-6.1-sol"
+GPT_6_2_SOL = "openai.gpt-6.2-sol"
+GPT_6_2_ASTRA = "openai.gpt-6.2-astra"
 
 DEFAULT_MODEL = CLAUDE_SONNET_5_5
 
@@ -92,9 +94,12 @@ class LanguageModelInfo(BaseModel):
       application-inference-profile ARN, so the factory states the flag instead of inheriting either.
     - Opus 5.5 and Haiku 5.5 default to effort "medium" where every other model defaults to "high";
       `effort` pins it so swapping a stage's model does not silently lower its reasoning depth.
-    - Fable 5.1 is not registered: Bedrock rejects it under an account's default data-retention mode
-      ("data retention mode 'default' is not available for this model").
-    - The GPT-6.1 models run on the same Converse API through their global profiles. They accept a
+    - Fable 5.1 and 5.2 are not registered: Bedrock rejects them under an account's default data-retention
+      mode ("data retention mode 'default' is not available for this model"; 5.2 checked 2026-12-17).
+    - GPT-6.3 Astra is not registered: its flags could not be checked, the account's tokens-per-minute
+      quota for it is 0 (every call ThrottlingException, 2026-12-17).
+    - GPT-6.2 Sol and Astra (checked 2026-12-17) behave like GPT-6.1 on every flag below.
+    - The GPT models run on the same Converse API through their global profiles. They accept a
       forced tool_choice, but langchain-aws infers () for any non-Claude id, and with_structured_output
       then got plain prose back and parsed it as None. They take effort as `reasoning.effort` (they
       reject `output_config`) and default to a lower effort than "high". They reject a Converse
@@ -141,4 +146,6 @@ BUILTIN_MODELS: dict[str, LanguageModelInfo] = {
     ),
     GPT_6_1_TERRA: LanguageModelInfo(provider="openai", max_output_tokens=64000, effort="high"),
     GPT_6_1_SOL: LanguageModelInfo(provider="openai", max_output_tokens=64000, effort="high"),
+    GPT_6_2_SOL: LanguageModelInfo(provider="openai", max_output_tokens=64000, effort="high"),
+    GPT_6_2_ASTRA: LanguageModelInfo(provider="openai", max_output_tokens=64000, effort="high"),
 }

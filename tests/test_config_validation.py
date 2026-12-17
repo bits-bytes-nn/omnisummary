@@ -472,3 +472,31 @@ def test_a_default_bucket_name_too_long_for_s3_is_refused():
     with pytest.raises(ValidationError, match="too long for the default bucket name"):
         AWSConfig(project_name="a-very-long-project-name-here", stage="staging-two", region="ap-southeast-5")
     AWSConfig(project_name="a-very-long-project-name-here", stage="staging-two", state_bucket_name="mine")
+
+
+class TestModelOverrides:
+    """OMNISUMMARY_MODELS picks a run's models without editing a config file, validated like the file."""
+
+    def test_a_bare_id_sets_the_default_and_pairs_set_stages(self):
+        from shared.config import Config, with_model_overrides
+        from shared.models import ModelStage
+
+        config = with_model_overrides(Config(), "openai.gpt-6.2-sol, ranking=anthropic.claude-opus-5-5")
+        assert config.models.default == "openai.gpt-6.2-sol"
+        assert config.models.for_stage(ModelStage.RANKING) == "anthropic.claude-opus-5-5"
+        assert config.models.for_stage(ModelStage.TOKEN_COUNT) == "anthropic.claude-sonnet-4-6"
+        assert with_model_overrides(Config(), "  ") == Config()
+
+    def test_an_unknown_stage_or_unregistered_model_fails_at_load(self):
+        from shared.config import Config, with_model_overrides
+
+        with pytest.raises(ValueError):
+            with_model_overrides(Config(), "bogus=openai.gpt-6.2-sol")
+        with pytest.raises(ValueError, match="not registered"):
+            with_model_overrides(Config(), "openai.gpt-6.3-astra")
+
+    def test_load_applies_the_environment(self, monkeypatch):
+        from shared.config import MODELS_ENV, Config
+
+        monkeypatch.setenv(MODELS_ENV, "digest=openai.gpt-6.2-astra")
+        assert Config.load().models.stages["digest"] == "openai.gpt-6.2-astra"
