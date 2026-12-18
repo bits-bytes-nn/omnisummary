@@ -285,30 +285,28 @@ class OmniSummaryApplicationStack(Stack):
                 )
                 duration.add_alarm_action(alarm_action)
 
-        # A daily edition: the EMF metric lands once a run, so a 24h window with missing-data=BREACHING catches both
-        # an empty digest and a skipped run. A weekly edition: missing data is NOT breaching (its six quiet days,
-        # and the days before its first run, are not failures; a breaching window sat in ALARM from the deploy on
-        # 2026-12-13 until the first datapoint), and any 0 among its days alarms (datapoints_to_alarm=1). A weekly run
-        # that never starts (a disabled rule) raises none of these alarms: CloudWatch caps period * evaluations at 7
-        # days. The AI/ML digest Lambda's run-health check reports it instead (application/run_health.py).
-        # One per edition, each on its own dimension map, so one edition's run cannot keep another's green.
+        # One window per run interval (a day, or a week for a weekly edition) with missing data BREACHING: the EMF
+        # metric lands once a run, so the window holds the latest run's count and both an empty digest and a run
+        # that never started alarm. A window longer than a day is evaluated hourly on data up to the top of the hour
+        # (the CloudWatch limit is 7 days, the weekly interval): a run's datapoint lands a minute or two after its
+        # scheduled hour, so it is in the window before the previous one leaves it, and a missed Friday run alarms
+        # at the next hour. A new weekly edition sits in ALARM from its deploy until its first run
+        # (docs/operations.md). One per edition, each on its own dimension map, so one edition's run cannot keep
+        # another's green.
         for edition, days in (editions or {"": 1}).items():
             empty_digest = cloudwatch.Metric(
                 namespace=METRIC_NAMESPACE,
                 metric_name=DIGEST_ITEMS_METRIC,
                 dimensions_map=metric_dimensions(project_name, stage, edition),
-                period=Duration.hours(24),
+                period=Duration.days(days),
                 statistic="Maximum",
             ).create_alarm(
                 self,
                 f"{edition.capitalize()}EmptyDigestAlarm",
                 threshold=1,
                 comparison_operator=cloudwatch.ComparisonOperator.LESS_THAN_THRESHOLD,
-                evaluation_periods=days,
-                datapoints_to_alarm=1 if days > 1 else None,
-                treat_missing_data=(
-                    cloudwatch.TreatMissingData.NOT_BREACHING if days > 1 else cloudwatch.TreatMissingData.BREACHING
-                ),
+                evaluation_periods=1,
+                treat_missing_data=cloudwatch.TreatMissingData.BREACHING,
             )
             empty_digest.add_alarm_action(alarm_action)
 

@@ -1627,7 +1627,7 @@ STALE과 DEGRADED는 실패가 아니니 `failed_sources`에 들어가지 않는
 
 - Threads 토큰 갱신: 하트비트(`threads_token_refreshed.json`)가 `aws.threads_token_refresh_days` + 2일(기본 9일) 이내다. 규칙이 꺼진 채 두면 60일째 토큰이 조용히 죽는다. `pipeline.enable_threads_post`가 꺼진 배포는 갱신할 토큰이 없으니 이 항목을 보지 않는다.
 - 판마다 다이제스트 실행: 이미지에 있는 판(AI판과 `local_editions()`)마다 가장 최근 스냅샷(AgentCore Memory, 그 판의 세션)이 그 판의 `days_between_runs` + 1일(매일 2일,
-  주간 8일) 이내다. 기사 0건으로 끝난 실행은 스냅샷을 남기지 않아 '실행 안 됨'으로 보인다. 그때는 EmptyDigest 알람이 먼저 울린다. 금요일 주간 실행이 빠지면 일요일 19:00 확인에서 알린다.
+  주간 8일) 이내다. 기사 0건으로 끝난 실행은 스냅샷을 남기지 않아 '실행 안 됨'으로 보인다. 그때는 EmptyDigest 알람이 먼저 울린다. 금요일 주간 실행이 빠지면 EmptyDigest 알람이 그날 14:00에, 이 확인이 일요일 19:00에 알린다.
 - 기록이 없으면 감시가 그 이름을 처음 본 날에 기록이 생긴 것으로 친다. 첫 배포와 나중에 추가한 판이 방금 실행된 것과 같은 유예를 받고, 끝내 기록이 생기지 않으면 유예가
   끝난 날 알린다. 처음 본 날은 상태 파일의 `watching`에 남는다.
 - 메일은 Source Health와 같은 규칙(`domain/alerting.py`의 `decide`, 바뀔 때만, 진행 중이면 주 1회)으로 `Run Health`라는 이름으로 간다. 상태는
@@ -1640,9 +1640,8 @@ STALE과 DEGRADED는 실패가 아니니 `failed_sources`에 들어가지 않는
   이어 붙인다(`DigestPublisher._record_posts`). 첫 글만 지우면 답글이 프로필에 남으니, 다시 올리기 전에 지울 목록이다. 저장 실패는 경고만 남긴다.
 - 읽지 못한 확인(S3·Memory 오류, 판 설정 로드 실패)은 그날 보고에서 빼고 로그만 남긴다. 그러면 그 이름의 이전 상태가 그대로 이어져 거짓 회복 메일이 가지 않는다. 상태 파일
   자체를 읽지 못하면 그날 감시를 통째로 건너뛴다(덮어쓰면 모든 유예가 다시 시작된다). 감시의 어떤 실패도 다이제스트 실행을 실패시키지 않는다.
-- CloudWatch 알람으로 두지 않은 이유는 기간 × 평가 횟수가 7일로 막혀 주간 간격이 그 경계에 걸리기 때문이다
-  ([결정 기록](decisions.md#2026-12-15-돌지-않은-예약-실행은-매일-도는-코드가-확인한다)). AI판 자기 실행이 빠진 날은 감시도 돌지 않지만, 매일 판의 EmptyDigest 알람이
-  데이터 없음을 위반으로 세어 잡는다.
+- 토큰 갱신에는 데이터 지점(메트릭)이 없어 CloudWatch 알람으로 둘 수 없다([결정 기록](decisions.md#2026-12-15-돌지-않은-예약-실행은-매일-도는-코드가-확인한다)).
+  판마다 실행은 EmptyDigest 알람도 잡는다. AI판 자기 실행이 빠진 날은 감시도 돌지 않지만, 그 판의 EmptyDigest 알람이 잡는다.
 
 **랭킹 헬스 알림(`_maybe_alert_ranking`, 파이프라인 이후).** 수집기 알림은 파이프라인 이전 호출을 그대로 두고, 랭킹 판정은 별도로 게시한다. 파이프라인 예외가 수집기 알림을
 삼켜서는 안 된다. 랭킹이 DEGRADED여도 커버리지가 `pipeline.ranking_alert_min_coverage`(기본 0.8) 이상이면 로그만 남기고, 그 아래일 때만 알린다. 그 위의 실패는 대개
@@ -2082,12 +2081,13 @@ CloudWatch 알람이 모두 SNS 알림 토픽으로, 그리고 이메일로 라�
 Timeout, 판마다 EmptyDigest, DLQ 하나.
 
 - **Lambda별 Errors와 Timeout** — 예외(Errors)와 타임아웃 임박(max Duration이 설정 타임아웃의 90% 이상) 알람을 둔다. 타임아웃은 Errors로 집계되지 않으니 별도가 필요하다.
-- **EmptyDigestAlarm**(판마다 하나, `Edition` 차원) — EMF `OmniSummary/DigestItemsPublished`(실행당 한 번)에 대한 알람이다. 기간은 24시간이고 평가 기간 수는 그 판의 실행
-  간격(`aws.days_between_runs`, 매일 1, 주간 7)이다. CloudWatch는 1시간 이상 기간에서 `evaluation_periods × period ≤ 604800s`(7일)로 제한한다.
-  - 매일 판: 데이터 없음도 위반으로 센다(missing-data=BREACHING). 0건 게시와 돌지 않은 날을 모두 잡는다.
-  - 주간 판: 데이터 없음을 위반으로 세지 않고(NOT_BREACHING), 7일 중 0건인 날이 하나라도 있으면 울린다(`datapoints_to_alarm=1`). 실행 없는 엿새와 첫 실행 전이 실패가 아니기
-    때문이다([결정 기록](decisions.md#2026-12-13-주간-판의-빈-다이제스트-알람은-0건만-잡는다)). 주간 실행이 통째로 빠진 주는 이 알람이 잡지 못하고 AI판 다이제스트
-    Lambda의 Run Health 알림이 잡는다([§8](#알림)).
+- **EmptyDigestAlarm**(판마다 하나, `Edition` 차원) — EMF `OmniSummary/DigestItemsPublished`(실행당 한 번)에 대한 알람이다. 기간은 그 판의 실행
+  간격(`aws.days_between_runs`, 매일 1일, 주간 7일) 하나이고, 데이터 없음도 위반으로 센다(missing-data=BREACHING). 창에는 가장 최근 실행의
+  기사 수가 들어 있으니, 0건 게시와 돌지 않은 실행을 모두 잡는다.
+  - 하루보다 긴 창은 한 시간마다, 그 정시까지의 데이터로 평가된다. 실행의 데이터 지점은 예정 시각 1~2분 뒤에 들어오므로(AWS판 12-18 13:01)
+    지난주 지점이 창을 떠나기 전에 새 지점이 들어온다. 금요일 실행이 빠지면 다음 정시(14:00)에 울린다. CloudWatch의 상한이 7일이라 주간
+    간격이 상한이다([결정 기록](decisions.md#2026-12-18-주간-판의-빈-다이제스트-알람은-7일-창-하나로-빠진-실행도-잡는다)).
+  - 새 주간 판은 배포부터 첫 실행까지 데이터가 없어 ALARM에 있다.
 - **AsyncDLQAlarm** — async DLQ에 메시지가 쌓이면 알린다. 실패한 digest나 visual 실행이 대기 중이라는 뜻이다.
 
 딥 리서치 Runtime에는 CloudWatch 알람이 없다. 호출이 동기라 실패는 클라이언트의 종료 코드와 `error` 필드로 호출자에게 바로 돌아가고, Runtime 로그 그룹
