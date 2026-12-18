@@ -209,8 +209,7 @@ threads-refresh의 둘, DLQ 하나다(세 판이면 18개). 아래 이름은 CDK
 | `DigestErrorsAlarm`, `VisualErrorsAlarm`, `<Edition>DigestErrorsAlarm`, `<Edition>VisualErrorsAlarm` | 그 Lambda가 예외로 끝났다 | 그 함수의 로그 그룹을 본다. 실패한 실행은 DLQ에도 쌓이니 아래 '그날을 다시 올리기'를 따른다 |
 | `ThreadsRefreshErrorsAlarm` | Threads 토큰 갱신이 실패했다 | `/aws/lambda/<project>-<stage>-threads-refresh`의 `HTTP …(code=…, type=…)`를 본다. `code=190`이면 [토큰을 새로 받는다](#threads-토큰이-무효가-됐을-때). 일시적인 오류면 다음 주기에 다시 시도되고, 바로 확인하려면 `aws lambda invoke --profile <profile> --region <region> --function-name <project>-<stage>-threads-refresh /dev/stdout`으로 한 번 부른다 |
 | 같은 이름의 `…TimeoutAlarm` | 실행 시간이 타임아웃(digest·visual 15분, threads-refresh 1분)의 90%에 닿았다 | 어느 단계가 느렸는지 로그를 본다 |
-| `EmptyDigestAlarm`, 매일 도는 판의 `<Edition>EmptyDigestAlarm` | 24시간 동안 게시할 기사가 0건이었거나 다이제스트가 돌지 않았다 | 그 판의 digest Lambda 로그를 본다. 첫 배포 뒤 첫 실행 전까지는 데이터가 없어 울린다 |
-| 매주 도는 판의 `<Edition>EmptyDigestAlarm`(예: `AwsEmptyDigestAlarm`) | 지난 7일 중 게시할 기사 0건으로 끝난 실행이 있다 | 그 판의 digest Lambda 로그를 본다. 데이터가 없는 날을 위반으로 세지 않으므로 쉬는 6일과 첫 실행 전에는 울리지 않는다. 실행이 시작조차 안 된 주(스케줄 규칙이 꺼졌거나 EventBridge가 건너뜀)는 이 알람과 오류 알람이 잡지 못하고 [Run Health](#run-health) 메일이 온다([결정 기록](decisions.md#2026-12-15-돌지-않은-예약-실행은-매일-도는-코드가-확인한다)) |
+| `EmptyDigestAlarm`, 판마다 `<Edition>EmptyDigestAlarm`(예: `AwsEmptyDigestAlarm`) | 그 판의 실행 간격(매일 판 24시간, 주간 판 7일) 동안 게시할 기사가 0건이었거나 다이제스트가 돌지 않았다 | 그 판의 digest Lambda 로그를 본다. 로그에 그 시각 실행이 없으면 [Run Health](#run-health)의 `<edition>_digest_run` 행대로 규칙이 켜져 있는지 보고 빠진 날짜로 digest 함수를 부른다. 주간 판은 예정 시각 다음 정시에 울린다(금요일 13:00 실행이면 14:00). 첫 배포 뒤 첫 실행 전까지는 데이터가 없어 울린다 |
 | `AsyncDLQAlarm` | 실패한 digest·visual 실행이 DLQ에 쌓였다 | 아래 '그날을 다시 올리기'를 따른다 |
 
 ## 그날을 다시 올리기

@@ -666,13 +666,12 @@ class TestAWeeklyEdition:
             if a.get("MetricName") == DIGEST_ITEMS_METRIC
         }
         weekly_alarm = empty[edition.edition]
-        # Any empty run in the week alarms; the quiet days and the days before the first run do not.
-        assert (weekly_alarm["EvaluationPeriods"], weekly_alarm["DatapointsToAlarm"]) == (7, 1)
-        assert weekly_alarm["TreatMissingData"] == "notBreaching"
-        assert weekly_alarm["Period"] * 7 <= 604_800
         daily = next(a for key, a in empty.items() if key != edition.edition)
-        assert daily["EvaluationPeriods"] == 1 and "DatapointsToAlarm" not in daily
-        assert daily["TreatMissingData"] == "breaching"
+        # One window per run interval, missing data breaching: an empty run and a run that never started both alarm.
+        assert (weekly_alarm["Period"], weekly_alarm["EvaluationPeriods"]) == (604_800, 1)
+        assert (daily["Period"], daily["EvaluationPeriods"]) == (86_400, 1)
+        for alarm in (weekly_alarm, daily):
+            assert alarm["TreatMissingData"] == "breaching" and "DatapointsToAlarm" not in alarm
 
     def test_only_its_role_may_list_the_regions_bedrock_models(self, weekly):
         _, edition, foundation = weekly
