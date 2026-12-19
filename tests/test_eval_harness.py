@@ -357,3 +357,35 @@ def test_the_judge_input_carries_a_cache_point_after_the_shared_sources():
     assert content[0] == {"type": "text", "text": "<input>\nSOURCES\n</input>"}
     assert content[1] == {"cachePoint": {"type": "default"}}
     assert "<output_1>\nA\n</output_1>" in content[2]["text"]
+
+
+def test_the_summary_counts_only_the_calls_this_run_checked(harness, monkeypatch, tmp_path):
+    # Every call in the judge file used to enter the summary: a holdout case after a --final run, a case
+    # refused since, a case outside --cases and a repeat above --repeats all kept counting with old verdicts.
+    judge = _FakeJudge(_prefer_good)
+    names = _cases(harness, monkeypatch, tmp_path, judge)
+    holdout = frozenset(names[-2:])
+    _judged(harness, holdout=holdout, final=True, repeats=2)
+    dev = _judged(harness, holdout=holdout)
+    assert dev["cases"] == len(names) - 2
+    assert _judged(harness, only=frozenset(names[:1]))["cases"] == 1
+    path = tmp_path / "digest" / "arm" / f"{names[0]}.json"
+    path.write_text(json.dumps({**json.loads(path.read_text()), "context": "other"}))
+    refused = _judged(harness)
+    assert refused["refused_context_mismatch"] == [names[0]] and refused["cases"] == len(names) - 1
+    calls_before = judge.calls
+    _judged(harness, repeats=1)
+    assert judge.calls == calls_before
+    saved = json.loads((tmp_path / "digest" / "judge-digest-base-vs-arm.json").read_text())
+    assert len(saved["calls"]) == 2 * 2 * len(names)  # every paid call is kept for reuse
+
+
+def test_a_new_judge_model_judges_again(harness, monkeypatch, tmp_path):
+    judge = _FakeJudge(_prefer_good)
+    names = _cases(harness, monkeypatch, tmp_path, judge)
+    _judged(harness)
+    path = tmp_path / "digest" / "judge-digest-base-vs-arm.json"
+    saved = json.loads(path.read_text())
+    path.write_text(json.dumps({**saved, "meta": {**saved["meta"], "judge_model": "another.model"}}))
+    _judged(harness)
+    assert judge.calls == 2 * 2 * len(names)

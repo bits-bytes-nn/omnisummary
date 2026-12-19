@@ -298,6 +298,12 @@ class WebSearchCollector(BaseCollector):
             f" (dropped: {', '.join(f'{reason} {n}' for reason, n in sorted(dropped.items()))})" if dropped else "",
             query,
         )
+        unusable = dropped["no date"] + dropped["unparseable date"]
+        if not items and unusable and unusable == sum(dropped.values()):
+            # Results came back but none carried a usable date (Tavily's news index answered undated results for
+            # every query at ~08:00 KST). That is the provider failing its contract, not a quiet query: counted as a
+            # failed query, it reaches the run health (DEGRADED, or FAILED when every query is hit) with its reason.
+            raise RuntimeError(f"Tavily returned {unusable} result(s) for '{trend_name}' with no usable published date")
         return items
 
     def _date_only_tz(self) -> tzinfo:

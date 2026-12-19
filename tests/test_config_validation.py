@@ -500,3 +500,10 @@ class TestModelOverrides:
 
         monkeypatch.setenv(MODELS_ENV, "digest=openai.gpt-6.2-astra")
         assert Config.load().models.stages["digest"] == "openai.gpt-6.2-astra"
+
+
+def test_an_edition_name_is_checked_before_it_names_a_file():
+    from shared.config import Config
+
+    with pytest.raises(ValueError, match="lowercase letters and digits"):
+        Config.load("../outside")

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 from datetime import date
 
 from application.ports import StateReadError, StateStore
@@ -42,16 +43,24 @@ class ThreadsPostLedger:
         self.store = store
 
     def _marks(self) -> dict[str, str] | None:
-        """Return {iso_date: owner_run_id}. None when the store could not be READ — the caller must
-        then treat the ledger as unknown and write nothing (a blind write would erase every date)."""
+        """Return {iso_date: owner_run_id}. None when the ledger could not be READ or is present but not a JSON
+        object (a hand edit, a partial write) — the caller must then treat it as unknown and write nothing: a
+        blind write would keep only today and a replay of an older date would post it again."""
         try:
-            data = self.store.read_json(THREADS_POSTED_KEY, default={})
+            raw = self.store.read(THREADS_POSTED_KEY)
         except StateReadError as e:
             logger.error("Threads post ledger unreadable (%s); treating post history as unknown", e)
             return None
-        if isinstance(data, dict):
-            return {k: v for k, v in data.items() if isinstance(k, str) and isinstance(v, str)}
-        return {}
+        if not raw:
+            return {}
+        try:
+            data = json.loads(raw)
+        except ValueError:
+            data = None
+        if not isinstance(data, dict):
+            logger.error("Threads post ledger is not a JSON object; treating post history as unknown")
+            return None
+        return {k: v for k, v in data.items() if isinstance(k, str) and isinstance(v, str)}
 
     def _write(self, marks: dict[str, str]) -> None:
         # Cap to the MAX_DATES most recently MARKED dates (the stored order is the marking order), not

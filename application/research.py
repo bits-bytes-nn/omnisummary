@@ -641,6 +641,8 @@ async def check_thread_facts(report: str, delivery: DeliveryContext) -> list[Fac
     keys = (citation_key(url, delivery.seen_urls) for url in extract_urls(report))
     cited = [delivery.source_texts[key] for key in dict.fromkeys(keys) if key in delivery.source_texts]
     if not cited:
+        # Nothing it cites has text to check against: the thread posts unchecked, and the caller is told so.
+        delivery.fact_check_skipped = True
         return []
     if delivery.ports.models is None:
         logger.warning("No model is configured for the thread fact check; posting without it")

@@ -496,7 +496,7 @@ class DigestGenerator:
             if (source := returned.get(normalize_citation_url(url))) is None:
                 unsourced += 1
                 continue
-            if not view or len(cited) + 1 + len(view) > limits[index]:
+            if not view or threads_len(f"{cited} {view}") > limits[index]:
                 over_budget += 1
                 continue
             item = content.items[index - 1]

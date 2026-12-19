@@ -342,7 +342,7 @@ reddit은 서브레딧 전체를 요청 한 번으로 받으니([§4.5](#45-redd
 |------|------|
 | `region`(기본 `ap-northeast-2`), `bedrock_region`(기본 `us-west-2`), `profile`, `project_name`, `stage` | 리소스 리전과 모델 호출 리전, 로컬 실행의 프로파일, 프로젝트와 스테이지 |
 | `timezone` | 다이제스트 날짜의 기준 TZ(기본 `Asia/Seoul`) |
-| `digest_cron_hour` / `digest_cron_minute` | EventBridge 크론(UTC 기준) |
+| `digest_cron_hour` / `digest_cron_minute` | EventBridge 크론(UTC 기준). 주간 판은 분을 0에 가깝게 둔다: 빈 다이제스트 알람의 7일 창은 실행의 데이터 지점이 예정 시각 다음 정시 전에 들어와야 거짓으로 울리지 않는다(실행이 15분 걸리면 44분까지) |
 | `digest_cron_weekday` | 크론의 요일(UTC 기준). `*`(기본)는 매일, `FRI`는 주 1회다. `*`나 요일 하나(이름 또는 번호)만 받고, 목록·범위와 `?`, `L`, `#`은 config 로드에서 거부한다. 매일 도는 판의 규칙 이름은 `-daily-digest`이고 요일을 정한 판은 `-digest-fri`처럼 요일이 붙는다. 여기서 나오는 실행 간격(`days_between_runs`, 매일 1, 주간 7)이 수집 창의 최소 길이(`24 × 간격 + 24 - 실행 시각`), URL 장부 보존 기간(간격보다 길어야 한다), 빈 다이제스트 알람의 평가 기간을 정한다 |
 | `threads_token_refresh_days` | Threads 장기 토큰(60일 만료, 발급 하루 뒤부터 갱신 가능)의 갱신 주기(기본 7일, 59 이하). 주기가 길면 한 번 실패했을 때 다음 시도 전에 토큰이 만료된다. 마지막 갱신이 이 주기 + 2일보다 오래되면 Run Health 알림이 간다([§8](#알림)) |
 | `state_bucket_name`, `s3_prefix` | 상태 버킷(비우면 계정과 리전마다 겹치지 않는 `<project>-<stage>-state-<account>-<region>`, `shared/naming.py`의 `state_bucket_name`. 첫 배포 뒤에는 바꾸지 않는다. 로컬 X/YouTube 동기화는 이름을 직접 읽으므로 그때는 명시한다)과 키 접두사. 다른 판의 설정은 AI판과 같은 `state_bucket_name`을 써야 한다(`deploy.py`가 확인한다) |
@@ -695,6 +695,12 @@ RFC 2822 폴백에서 `-0000`처럼 시간대가 없는 값은 호스트 로컬 
 **쿼리 재시도는 결과가 바뀔 수 있는 실패만 대상으로 한다.** 타임아웃(`asyncio`와 Tavily 양쪽)과 전송 계층 오류(`httpx.HTTPError`)다. 폐기된 키나
 401, 사용량 초과는 판정이라 첫 응답에서 끝낸다. `retry_on`을 `(Exception,)`으로 두면 그런 판정에도 쿼리마다 세 번씩 시도해 시간을 태우고, 헬스가
 DEGRADED를 보고하는 시점이 그만큼 늦어진다. RSS와 YouTube의 재시도 조건이 좁은 것도 같은 이유다.
+
+**결과가 모두 날짜 없이 온 쿼리는 실패로 센다.** `topic="news"`를 쓰는 이유가 결과마다 붙는 `published_date`다. 결과가 왔는데 하나도
+쓸 수 있는 날짜가 없으면(창 밖이라 버린 결과는 제외) 조용한 쿼리가 아니라 제공자가 계약을 어긴 것이라, 그 쿼리를 실패로 올린다.
+그러면 넓은 단계의 실패율로 헬스가 DEGRADED가 되고, 모든 쿼리가 그러면 FAILED가 되며, 사유가 알림에 실린다. 08:00 KST 무렵 Tavily
+뉴스 색인이 모든 쿼리에 날짜 없는 결과를 돌려준 적이 있다(2026-12-15~18 아침 A/B). 날짜 없는 결과를 받아들이지는 않는다. Tavily의
+날짜 필터를 통과했다는 보장이 없어 오래된 기사가 섞일 수 있다. 요청하는 날짜(`collection_window_dates`)는 UTC 날짜다.
 
 ### 4.9 동시 실행과 헬스
 

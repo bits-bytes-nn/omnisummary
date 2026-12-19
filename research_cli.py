@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import json
 import logging
+import os
 import sys
 from typing import Any
 
@@ -31,6 +32,7 @@ from adapters.agentcore_runtime import (  # noqa: E402
 )
 from entrypoints import research_contract  # noqa: E402
 from shared import logger  # noqa: E402
+from shared.config import MODELS_ENV  # noqa: E402
 
 LOCAL = "--local"
 
@@ -70,6 +72,9 @@ def run_remote(argv: list[str]) -> tuple[dict[str, Any], int]:
         failed = research_contract.empty_result(args.topic.strip())
         failed["error"] = f"The research Runtime could not be reached: {e}"
         return failed, research_contract.EXIT_FAILED
+    if os.environ.get(MODELS_ENV, "").strip():
+        # The Runtime runs on its deployed config: the one-run model switch reaches only a --local run.
+        result.setdefault("warnings", []).append(f"{MODELS_ENV} is ignored on the Runtime; use --local to run with it")
     if result.get("markdown"):
         try:
             result["markdown_path"] = str(

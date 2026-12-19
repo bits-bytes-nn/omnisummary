@@ -392,6 +392,13 @@ class TestUpstreamRecencyDerivation:
         start, end = collection_window_dates(1, datetime(2026, 6, 3, 12, tzinfo=UTC))
         assert (start, end) == ("2026-06-03", "2026-06-03")
 
+    def test_the_dates_are_utc_dates_whatever_the_reference_timezone(self):
+        # The reference is midnight in the edition's timezone (KST): its local date ran a day ahead of UTC.
+        from zoneinfo import ZoneInfo
+
+        reference = datetime(2026, 12, 20, tzinfo=ZoneInfo("Asia/Seoul"))
+        assert collection_window_dates(30, reference) == ("2026-12-18", "2026-12-19")
+
 
 class TestParseFeedEntries:
     """RSS, RSSHub and Reddit carried byte-for-byte identical entry loops, so a fix to one silently

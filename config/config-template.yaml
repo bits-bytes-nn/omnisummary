@@ -179,7 +179,8 @@ agent:
 
 models:
   # Which model each stage runs on. An id is a built-in (shared/models.py: Claude "anthropic.claude-...",
-  # GPT "openai.gpt-6.1-sol" / "openai.gpt-6.1-terra", all on Bedrock) or one added under `registry` with
+  # GPT "openai.gpt-6.2-sol" / "openai.gpt-6.2-astra" / "openai.gpt-6.1-sol" / "openai.gpt-6.1-terra", all on Bedrock;
+  # `uv run python scripts/models.py` lists them) or one added under `registry` with
   # its flags verified against Converse. A stage not under `stages` runs on its code default (research and
   # eval-judge on Opus 5.5, token-count on Sonnet 4.6) or else on `default`. Stage names: shared/models.py.
   default: "anthropic.claude-sonnet-5-5"

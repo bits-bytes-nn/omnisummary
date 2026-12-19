@@ -588,7 +588,7 @@ class ModelsConfig(_StrictModel):
     registry: dict[str, LanguageModelInfo] = Field(default_factory=dict)
     # The comic's image model (OpenAI Images API). Sunburst over flare: the same token price, and it draws
     # brand logos correctly (docs/design.md).
-    image: str = "gpt-image-2.5-sunburst"
+    image: str = Field(default="gpt-image-2.5-sunburst", min_length=1)
 
     @model_validator(mode="after")
     def _every_model_is_registered(self) -> "ModelsConfig":
@@ -678,6 +678,8 @@ class AWSConfig(_StrictModel):
 
 
 EDITION_ENV = "OMNISUMMARY_EDITION"
+# An edition name: it names the config file, the S3 prefix and the Lambdas.
+EDITION_NAME = r"[a-z][a-z0-9]*"
 # One process's model choice without editing a config file: "openai.gpt-6.2-sol" (models.default) or
 # "default=<id> ranking=<id> image=<id>", space- or comma-separated, stage names from shared.models.ModelStage.
 MODELS_ENV = "OMNISUMMARY_MODELS"
@@ -713,7 +715,7 @@ def local_editions(config_dir: Path | None = None) -> list[str]:
 class Config(_StrictModel):
     # Which edition this config is ("" is the AI/ML digest). One codebase runs several editions, each
     # from its own config/<edition>.yaml with its own state prefix and memory sessions.
-    edition: str = Field(default="", pattern=r"^([a-z][a-z0-9]*)?$")
+    edition: str = Field(default="", pattern=rf"^({EDITION_NAME})?$")
     collectors: CollectorsConfig = Field(default_factory=CollectorsConfig)
     pipeline: PipelineConfig = Field(default_factory=PipelineConfig)
     agent: AgentConfig = Field(default_factory=AgentConfig)
@@ -798,6 +800,9 @@ class Config(_StrictModel):
         load_dotenv()
         config_dir = Path(__file__).parent.parent / "config"
         edition = (os.environ.get(EDITION_ENV, "") if edition is None else edition).strip()
+        # Checked before it names a file: the research Runtime takes the edition from the request.
+        if edition and not re.fullmatch(EDITION_NAME, edition):
+            raise ValueError(f"Edition name {edition!r} is not lowercase letters and digits")
         stem = edition or "config"
         config_path = config_dir / f"{stem}.yaml"
         overrides = os.environ.get(MODELS_ENV, "")
