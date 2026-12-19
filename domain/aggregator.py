@@ -90,7 +90,6 @@ def strip_tracking_params(url: str) -> str:
 
 
 class ContentAggregator:
-
     def aggregate(self, items: list[CollectedItem], exclude_urls: set[str] | None = None) -> list[CollectedItem]:
         # Drop anything already published on a recent day (cross-day dedup): the caller
         # passes normalized URLs from the published-URL ledger so the same article isn't

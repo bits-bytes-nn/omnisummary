@@ -43,7 +43,6 @@ dev = [
     "pytest-cov>=4.1.0",
     "aws-cdk-lib>=2.180.0",
     "constructs>=10.0.0",
-    "black>=26.3.0",
     "mypy>=1.7.0",
     "ruff>=0.1.9",
     "types-PyYAML>=6.0",
@@ -61,33 +60,17 @@ where = ["."]
 include = ["shared*", "domain*", "application*", "adapters*", "entrypoints*"]
 exclude = ["tests*", "references*", "config*"]
 
-[tool.black]
-line-length = 120
-target-version = ["py312"]
-# force-exclude also applies when paths are passed explicitly (e.g. `black .`), so the pinned
-# CDK CLI's Python init-templates under node_modules (invalid '%name%' placeholder syntax) don't
-# fail formatting.
-force-exclude = '''
-/(
-    \.git
-  | \.mypy_cache
-  | \.venv
-  | venv
-  | build
-  | dist
-  | references
-  | node_modules
-)/
-'''
-
 [tool.ruff]
 line-length = 120
 target-version = "py312"
 exclude = [".git", ".mypy_cache", ".venv", "venv", "build", "dist", "references", "node_modules"]
+# Also when paths are passed explicitly (the pre-commit hooks pass them), so the pinned CDK CLI's Python
+# init-templates under node_modules (invalid '%name%' placeholder syntax) never fail formatting.
+force-exclude = true
 
 [tool.ruff.lint]
 select = ["E", "W", "F", "I", "B", "C4", "UP"]
-# E501: line length handled by black. B008: CDK default-arg pattern.
+# E501: line length handled by ruff format. B008: CDK default-arg pattern.
 # C901: complexity. UP042: codebase uses (str, Enum) intentionally for JSON-serializable enums.
 # UP046: PEP 695 generic syntax not adopted (py312 baseline).
 ignore = ["E501", "B008", "C901", "UP042", "UP046"]

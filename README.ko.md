@@ -311,13 +311,13 @@ crontab -e
 uv sync --extra dev                 # pytest, mypy, pre-commit, import-linter, CDK library, the research extra
 uv run python -m pytest tests/      # hermetic: no network, AWS or real secrets
 uv run lint-imports                 # ports-and-adapters dependency direction
-uv run pre-commit install           # ruff, black, file checks, uv lock --check on every commit
+uv run pre-commit install           # ruff (lint + format), file checks, gitleaks, uv lock --check on every commit
 uv run pre-commit run --all-files
 uv run mypy .
 npx cdk synth -a "uv run python scripts/ci_synth.py"
 ```
 
-잠금 파일은 `uvx --from uv==0.6.14 uv lock`으로 다시 만든다. CI와 Dockerfile이 uv 0.6.14를 고정하고 있어서, 더 새 uv로 만들면 잠금 파일의 revision이 바뀌고 0.6.14의 `uv lock --check`가 실패한다.
+잠금 파일은 `uvx --from uv==0.13.15 uv lock`으로 다시 만든다. CI와 Dockerfile이 uv 0.13.15를 고정하고 있어서, 더 새 uv로 만들면 잠금 파일의 revision이 바뀌고 0.13.15의 `uv lock --check`가 실패한다.
 
 코드는 포트와 어댑터 구조다. 의존성은 안쪽으로만 향하고 CI가 이를 검사한다.
 

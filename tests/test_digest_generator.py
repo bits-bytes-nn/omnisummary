@@ -175,7 +175,7 @@ class TestParseContent:
         # exist, so it comments on them instead of re-narrating the headline (measured: the
         # lead/headline-reply word overlap fell from ~0.34 to ~0.11 across five sampled days).
         # Parsing must not depend on key order.
-        raw = '{"items": [{"title": "T0", "url": "u0", "body": "b0", "implication": "i0"}], ' '"lead": "오늘의 논평."}'
+        raw = '{"items": [{"title": "T0", "url": "u0", "body": "b0", "implication": "i0"}], "lead": "오늘의 논평."}'
         content = _generator("")._parse_content(raw)
         assert content.lead == "오늘의 논평."
         assert [it.url for it in content.items] == ["u0"]

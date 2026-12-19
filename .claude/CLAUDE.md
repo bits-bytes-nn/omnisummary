@@ -53,13 +53,13 @@ uv run python scripts/sync_to_s3.py rsshub      # One source
 uv sync --extra dev                             # once — the dev extra carries pytest, mypy, pre-commit, CDK
 uv run python -m pytest tests/ -v               # Tests (no Node.js: the CDK stack tests skip locally, fail in CI)
 uv run lint-imports                             # Ports-and-adapters dependency direction
-uv run pre-commit install                       # once — ruff, black, file checks, uv lock --check before commit
+uv run pre-commit install                       # once — ruff (lint + format), lint-imports, file checks, gitleaks, uv lock --check before commit
 
 scripts/release.sh                              # Deploy the pushed, CI-green HEAD of main (docs/operations.md §배포)
 uv run python scripts/put_secrets.py            # Write the SSM secrets after a stack creates their placeholders
 uv run python scripts/put_inference_profiles.py # Tagged Bedrock profiles for cost attribution, again after a stage model changes
-# Lockfile: regenerate with `uvx --from uv==0.6.14 uv lock` (CI and the Dockerfile pin uv 0.6.14; a newer
-# uv rewrites the lock revision and 0.6.14's `uv lock --check` then fails).
+# Lockfile: regenerate with `uvx --from uv==0.13.15 uv lock` (CI and the Dockerfile pin uv 0.13.15; a newer
+# uv rewrites the lock revision and 0.13.15's `uv lock --check` then fails).
 ```
 
 ## Editions
@@ -99,7 +99,7 @@ Ports and adapters (hexagonal). Dependencies point inward only, checked in CI by
 - `shared/` - the kernel: config, constants, models (stage names, built-in model flags and prices), logger, naming (names CDK and code share), utils (retry, LLM-JSON parsing)
 - `research_cli.py`, `recall_cli.py`, `main.py` - CLIs; they get their adapters from `entrypoints/bootstrap.py`. `research_cli.py` calls the research Runtime (`adapters/agentcore_runtime.py`) unless `--local`; the run itself is `entrypoints/research_run.py`, served on the Runtime by `entrypoints/research_runtime.py`
 - `infrastructure/` - CDK stacks (foundation + application + research: the AgentCore Runtime, its Cognito app client and role)
-- `scripts/` - release.sh, deploy, put_secrets, put_inference_profiles, ci_synth, sync_to_s3 + sync_all_to_s3.sh, sample_digest, sample_visual_brief, cost_report, models, eval_harness, web_ab, render_excalidraw.mjs
+- `scripts/` - release.sh, deploy, put_secrets, put_inference_profiles, ci_synth, sync_to_s3 + sync_all_to_s3.sh, sample_digest, sample_visual_brief, cost_report, models, eval_harness, web_ab
 - Tests hand the core fakes (`tests/fakes.py`: FakeThreads, FakeRenderer, FakeSources, MemoryStateStore) instead of patching clients. A new outside dependency goes behind a port in `application/ports.py`, an adapter, and one line in `bootstrap.py`.
 
 ## Config

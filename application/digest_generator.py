@@ -102,7 +102,6 @@ def digest_prompt_vars(
 
 
 class DigestGenerator:
-
     def __init__(self, config: PipelineConfig, models: LanguageModels) -> None:
         self.config = config
         self.models = models

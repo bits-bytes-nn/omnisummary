@@ -4,11 +4,10 @@
 # hook: it needs the full dependency set resolved and takes long enough that people start passing
 # --no-verify, which costs more than it saves.
 repos:
-  # ruff and black run through `uv run`, i.e. the versions uv.lock pins and CI installs with
-  # `uv sync --frozen` — literally the same binaries as the gate. Pinned `rev:`s drifted instead: the
-  # hooks held black 25.9.0 / ruff v0.14.4 while the lock resolved black 26.5.1 / ruff 0.16.3, so a
-  # file the hook had just formatted could be rejected by `uv run black --check .` seconds later. A
-  # rev bump only postpones that to the next lock update; there is no version here to drift.
+  # ruff runs through `uv run`, i.e. the version uv.lock pins and CI installs with `uv sync --frozen` —
+  # literally the same binary as the gate. Pinned `rev:`s drifted instead: the hooks once held an older
+  # formatter than the lock, so a file the hook had just formatted was rejected by CI's check seconds
+  # later. A rev bump only postpones that to the next lock update; there is no version here to drift.
   - repo: local
     hooks:
       - id: ruff
@@ -17,10 +16,9 @@ repos:
         language: system
         types_or: [python, pyi]
         require_serial: true
-      # black owns formatting in this repo (line-length 120 in pyproject), so ruff-format never runs.
-      - id: black
-        name: black (uv.lock version)
-        entry: uv run black
+      - id: ruff-format
+        name: ruff format (uv.lock version)
+        entry: uv run ruff format --force-exclude
         language: system
         types_or: [python, pyi]
         require_serial: true
@@ -54,7 +52,13 @@ repos:
       # set nobody tested. CI checks this too — this just fails it before the push.
       - id: uv-lock-current
         name: uv.lock is current with pyproject.toml
-        entry: uvx --from uv==0.6.14 uv lock --check
+        entry: uvx --from uv==0.13.15 uv lock --check
         language: system
         files: ^(pyproject\.toml|uv\.lock)$
         pass_filenames: false
+
+  # Secrets before they reach a commit; CI's gitleaks job scans the full history as the gate.
+  - repo: https://github.com/gitleaks/gitleaks
+    rev: v8.30.1
+    hooks:
+      - id: gitleaks
