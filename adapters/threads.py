@@ -77,7 +77,7 @@ async def _publish_container(client: httpx.AsyncClient, user_id: str, token: str
 
 
 async def _await_container(client: httpx.AsyncClient, token: str, creation_id: str) -> httpx.Response | None:
-    """Until the container's status (GET /{container-id}?fields=status) leaves IN_PROGRESS, at most
+    """Until the container's status (GET /{container-id}?fields=status,error_message) leaves IN_PROGRESS, at most
     THREADS_MEDIA_PROCESS_WAIT_SEC. A container not visible yet answers 400;
     that is IN_PROGRESS too. The check only times the publish: when it cannot be read at all, the publish
     goes ahead as it used to. Returns the last status answer read (None when unreadable)."""
@@ -427,7 +427,8 @@ async def post_to_threads(
 
 
 def _root_may_be_live(exc: Exception) -> bool:
-    """False when the root is known to have posted nothing: it failed at CONTAINER creation, or the
+    """False when the root is known to have posted nothing: it failed at CONTAINER creation or its container
+    read ERROR/EXPIRED (`_raise_if_container_failed`, raised on the status read), or the
     publish step was rate-limited (429) or answered code 24, which names the container being published
     as not found: the replies' code 24 retries never doubled a post (docs/decisions.md, rules from
     incidents). The root is held to that evidence and no further, deliberately stricter than the replies'

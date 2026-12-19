@@ -696,10 +696,6 @@ RFC 2822 폴백에서 `-0000`처럼 시간대가 없는 값은 호스트 로컬 
 401, 사용량 초과는 판정이라 첫 응답에서 끝낸다. `retry_on`을 `(Exception,)`으로 두면 그런 판정에도 쿼리마다 세 번씩 시도해 시간을 태우고, 헬스가
 DEGRADED를 보고하는 시점이 그만큼 늦어진다. RSS와 YouTube의 재시도 조건이 좁은 것도 같은 이유다.
 
-**요청하는 날짜는 UTC 날짜다.** `collection_window_dates`는 창의 두 끝을 UTC로 바꿔 날짜만 보낸다. Tavily의 `start_date`/`end_date`는 UTC
-날짜로 읽히고 양 끝을 포함한다고 본다. 기준 시각이 판 시간대의 자정이라 현지 날짜로 보내면 끝 날짜가 하루 앞섰다. 날짜 없이 온 결과는
-받지 않는다(Tavily의 날짜 필터를 통과했다는 보장이 없다). 쿼리마다 버린 사유가 INFO 줄에 남는다.
-
 ### 4.9 동시 실행과 헬스
 
 `gather_collector_results(tasks, labels, raise_if_all_failed=False)`가 작업을 동시 실행하고 작업별 예외를 로깅한 뒤 건너뛴다. 반환값이 평탄한
@@ -1200,9 +1196,11 @@ D-day 당일과 이후에는 `countdown_after`로 카운트업한다. 코드 기
 **이미지 호스팅.** Threads는 바이트 업로드를 받지 않고 공개 URL만 fetch하니, PNG를 S3에 올리고 단기 presigned URL(`THREADS_IMAGE_URL_TTL_SEC`, 900초)을 Meta에 한 번
 넘긴다(`_upload_image_for_hosting`).
 
-**컨테이너는 처리가 끝난 뒤에 게시한다(`_await_container`).** 텍스트든 이미지든 만든 컨테이너의 상태(`GET /{container-id}?fields=status`)를
+**컨테이너는 처리가 끝난 뒤에 게시한다(`_await_container`).** 텍스트든 이미지든 만든 컨테이너의 상태(`GET /{container-id}?fields=status,error_message`)를
 `THREADS_CONTAINER_POLL_SEC`(3초) 간격으로, 최대 `THREADS_MEDIA_PROCESS_WAIT_SEC`(30초) 확인해 `IN_PROGRESS`를 벗어나면 게시한다. 아직 보이지 않는 컨테이너가 답하는
-400도 진행 중으로 보고, 상태를 읽지 못하면 기다리지 않고 게시한다. code 24 / subcode 4279009("media not found")가 지목하는 id는 root가 아니라 reply 자신의
+400도 진행 중으로 보고, 상태를 읽지 못하면 기다리지 않고 게시한다. 상태가 `ERROR`나 `EXPIRED`면 게시하지 않는다. 그런 컨테이너는
+올라갈 수 없으니 컨테이너 자체가 거절된 것으로 올린다. 이미지 root는 글만으로 다시 올리고(TEXT-ONLY 알림, 사유 `error_message`는 로그에),
+reply는 새 컨테이너로 다시 시도한다. 게시해 보면 `/threads_publish`의 4xx가 '올라갔을 수 있음'으로 읽혀 그날이 통째로 멈췄다. code 24 / subcode 4279009("media not found")가 지목하는 id는 root가 아니라 reply 자신의
 컨테이너다. 만들자마자 게시하면 재시도가 새 컨테이너를 또 곧바로 게시해서 같은 경쟁을 반복한다([결정 기록](decisions.md#장애에서-나온-규칙)). 그래도 code 24가 오면
 다른 일시 오류(400·429·5xx)처럼 `THREADS_REPLY_RETRY_ATTEMPTS`(3)번까지 다시 시도한다.
 

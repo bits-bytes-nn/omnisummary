@@ -1,4 +1,5 @@
 import time
+from datetime import UTC, datetime
 from unittest.mock import AsyncMock, MagicMock, patch
 from urllib.parse import parse_qs
 
@@ -1153,3 +1154,23 @@ def test_a_failed_post_set_carries_metas_error_code_not_its_message():
     )
     error = meta_error(httpx.HTTPStatusError("x", request=request, response=response))
     assert error == "HTTP 400, code 190, subcode 463, OAuthException"
+
+
+@pytest.mark.asyncio
+async def test_insights_skip_a_post_without_an_id():
+    # One id-less post raised KeyError out of the loop and the run lost every row.
+    def handle(request: httpx.Request) -> httpx.Response:
+        if request.url.path.endswith("/insights"):
+            return httpx.Response(200, json={"data": [{"name": "views", "values": [{"value": 7}]}]})
+        if request.url.path.endswith("/threads") or request.url.path.endswith("/replies"):
+            return httpx.Response(
+                200, json={"data": [{"text": "no id"}, {"id": "p1", "timestamp": "2026-12-19T10:00:00+0000"}]}
+            )
+        return httpx.Response(404, json={})
+
+    transport = httpx.MockTransport(handle)
+    real_client = httpx.AsyncClient
+    with patch.object(threads_handler, "resolve_secret", return_value="tok"):
+        with patch.object(threads_handler.httpx, "AsyncClient", new=lambda *a, **kw: real_client(transport=transport)):
+            rows = await threads_handler.recent_post_insights(7, now=datetime(2026, 12, 19, 12, tzinfo=UTC))
+    assert rows and all(r["id"] == "p1" for r in rows)

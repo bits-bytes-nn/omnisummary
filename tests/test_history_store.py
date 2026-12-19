@@ -108,7 +108,7 @@ class TestPublishedUrlsFromSnapshots:
 
 
 class TestThreadsPostLedger:
-    def test_a_ledger_that_is_not_a_json_object_is_unknown_not_empty(self):
+    def test_a_corrupt_ledger_is_copied_aside_before_it_starts_fresh(self):
         # A corrupt ledger read as empty: the next mark kept only today and a replay of an older date posted again.
         from application.history import THREADS_POSTED_KEY
 
@@ -116,7 +116,9 @@ class TestThreadsPostLedger:
         store.blobs[THREADS_POSTED_KEY] = '{"2026-06-01": "r1", trunc'
         ledger = ThreadsPostLedger(store)
         ledger.mark(date(2026, 6, 10))
-        assert store.blobs[THREADS_POSTED_KEY].endswith("trunc")
+        aside = [k for k in store.blobs if ".corrupt." in k]
+        assert len(aside) == 1 and store.blobs[aside[0]].endswith("trunc")
+        assert ledger.already_posted(date(2026, 6, 10))
 
     def test_mark_then_already_posted(self):
         ledger = ThreadsPostLedger(_MemStore())

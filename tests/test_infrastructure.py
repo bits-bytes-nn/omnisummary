@@ -354,7 +354,9 @@ class TestApplicationStack:
         for logical_id, alarm in app.find_resources("AWS::CloudWatch::Alarm").items():
             props = alarm["Properties"]
             window = int(props["Period"]) * int(props["EvaluationPeriods"])
-            assert window <= _CLOUDWATCH_MAX_ALARM_WINDOW_SEC, f"{logical_id} evaluates {window}s"
+            # 7 days only for periods of an hour or more; a shorter period is still held to one day.
+            limit = _CLOUDWATCH_MAX_ALARM_WINDOW_SEC if int(props["Period"]) >= 3600 else 86400
+            assert window <= limit, f"{logical_id} evaluates {window}s"
 
     def test_each_timeout_alarm_tracks_its_own_functions_timeout(self, templates):
         # A timeout alarm whose threshold drifts from the function's configured Timeout either fires

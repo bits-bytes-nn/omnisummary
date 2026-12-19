@@ -355,10 +355,8 @@ def collection_window_dates(lookback_hours: int, reference_time: datetime | None
     per-item filter still decides what is kept — but the request is now anchored to the run's
     reference time, so a `--date` backfill asks about the day it is rebuilding rather than about
     today."""
-    # UTC dates, inclusive at both ends as Tavily reads them: the reference is midnight in the edition's timezone,
-    # whose local date ran a day ahead of UTC.
-    start = _as_aware_utc(cutoff_datetime(lookback_hours, reference_time)).astimezone(UTC)
-    end = (_as_aware_utc(reference_time) if reference_time is not None else datetime.now(UTC)).astimezone(UTC)
+    start = _as_aware_utc(cutoff_datetime(lookback_hours, reference_time))
+    end = _as_aware_utc(reference_time) if reference_time is not None else datetime.now(UTC)
     return start.date().isoformat(), end.date().isoformat()
 
 

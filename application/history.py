@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import time
 from datetime import date
 
 from application.ports import StateReadError, StateStore
@@ -43,9 +44,10 @@ class ThreadsPostLedger:
         self.store = store
 
     def _marks(self) -> dict[str, str] | None:
-        """Return {iso_date: owner_run_id}. None when the ledger could not be READ or is present but not a JSON
-        object (a hand edit, a partial write) — the caller must then treat it as unknown and write nothing: a
-        blind write would keep only today and a replay of an older date would post it again."""
+        """Return {iso_date: owner_run_id}. None when the store could not be READ — the caller must then treat
+        the ledger as unknown and write nothing (a blind write would erase every date). A ledger that reads but is
+        not a JSON object (a hand edit, a partial write) is copied aside first, then started fresh: left in place
+        it would never be written again and every later run would post unprotected."""
         try:
             raw = self.store.read(THREADS_POSTED_KEY)
         except StateReadError as e:
@@ -57,10 +59,16 @@ class ThreadsPostLedger:
             data = json.loads(raw)
         except ValueError:
             data = None
-        if not isinstance(data, dict):
-            logger.error("Threads post ledger is not a JSON object; treating post history as unknown")
+        if isinstance(data, dict):
+            return {k: v for k, v in data.items() if isinstance(k, str) and isinstance(v, str)}
+        aside = f"{THREADS_POSTED_KEY.removesuffix('.json')}.corrupt.{int(time.time())}.json"
+        try:
+            self.store.write(aside, raw)
+        except Exception as e:
+            logger.error("Threads post ledger is corrupt and could not be copied aside (%s); not touching it", e)
             return None
-        return {k: v for k, v in data.items() if isinstance(k, str) and isinstance(v, str)}
+        logger.error("Threads post ledger was not a JSON object; copied to %s and started fresh", aside)
+        return {}
 
     def _write(self, marks: dict[str, str]) -> None:
         # Cap to the MAX_DATES most recently MARKED dates (the stored order is the marking order), not
