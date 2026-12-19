@@ -121,7 +121,9 @@ async def main() -> int:
             runs[arm] = await bootstrap.digest_run(config, models, items, day, state_store=store, dry_run=True)
 
     pools = {arm: (run.ranked_items if run else []) for arm, run in runs.items()}
-    union = {r.item.url: r for pool in pools.values() for r in pool}
+    union = harness.richest_by_url(
+        [r for pool in pools.values() for r in pool], lambda r: r.item.url, lambda r: r.item.text
+    )
     sources = "\n\n".join(
         f"[{r.item.title}] {r.item.url}\n{models.truncate_to_tokens(r.item.text, config.pipeline.item_text_max_tokens)}"
         for _, r in sorted(union.items())
