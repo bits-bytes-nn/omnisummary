@@ -352,6 +352,19 @@ def _slug(text: str) -> str:
     return re.sub(r"\W+", "-", text).strip("-")[:40] + "-" + hashlib.sha256(text.encode()).hexdigest()[:6]
 
 
+def richest_by_url(entries: list, url_of, text_of) -> dict:
+    """One entry per URL, the one with the most text. Two arms can hold different copies of one candidate: the pool
+    fills a primary research note with its PDF only in the arm whose pool made it primary, and keeping the other copy
+    showed the judge a summary, so facts the writer took from the PDF read as invented (investing web A/B 12-15/17/18:
+    the base arm marked fidelity FAIL on 11 calls for figures that are in the note's PDF)."""
+    out: dict = {}
+    for entry in entries:
+        key = url_of(entry)
+        if key not in out or len(text_of(entry) or "") > len(text_of(out[key]) or ""):
+            out[key] = entry
+    return out
+
+
 def _digest_context(sources: list[dict], account: list[str]) -> str:
     return (
         "CANDIDATES:\n"
@@ -950,7 +963,7 @@ async def judge_pair(
         if _sha(a.get("context", "")) != _sha(b.get("context", "")) and _mergeable(a, b):
             # Two ranking replays of one day: each arm's pool differs by design, so the judge reads every
             # candidate either editor saw, in an order neither arm set.
-            merged = {s["url"]: s for s in a["sources"] + b["sources"]}
+            merged = richest_by_url(a["sources"] + b["sources"], lambda s: s["url"], lambda s: s.get("text"))
             a = {**a, "context": _digest_context([merged[u] for u in sorted(merged)], a["account"])}
         elif _sha(a.get("context", "")) != _sha(b.get("context", "")) and not allow_context_mismatch:
             # Two arms judged on different inputs measure the inputs, not the change under test.

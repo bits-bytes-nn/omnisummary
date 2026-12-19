@@ -389,3 +389,11 @@ def test_a_new_judge_model_judges_again(harness, monkeypatch, tmp_path):
     path.write_text(json.dumps({**saved, "meta": {**saved["meta"], "judge_model": "another.model"}}))
     _judged(harness)
     assert judge.calls == 2 * 2 * len(names)
+
+
+def test_the_merged_context_keeps_the_copy_with_the_most_text(harness):
+    # A primary research note carries its PDF only in the arm whose pool made it primary; the summary copy hid it.
+    summary = {"url": "u", "text": "short"}
+    with_pdf = {"url": "u", "text": "short + the PDF body with the figures"}
+    for order in ([with_pdf, summary], [summary, with_pdf]):
+        assert harness.richest_by_url(order, lambda s: s["url"], lambda s: s["text"]) == {"u": with_pdf}
