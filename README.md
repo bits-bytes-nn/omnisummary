@@ -19,23 +19,28 @@ Runs on AWS · Amazon Bedrock (Claude, GPT) · Bedrock AgentCore Memory and Runt
 
 ## What it does
 
-OmniSummary collects AI/ML news from RSS and Substack, Reddit, YouTube, X and web search, scores every item with a model on Amazon Bedrock, and has an editor model pick the five strongest stories and write a Korean digest. On AWS it runs on a schedule, draws the headline as a Korean comic and posts one Threads thread: the comic, the lead and the other titles in the root, then one reply per story. The same codebase runs more editions from their own config files (an investing edition and a weekly AWS AI/ML edition ship as templates). Beside the digest, a deep-research agent on Bedrock AgentCore Runtime turns a topic into a cited Korean report, and two JSON command-line tools let any script or agent run research or read back what the digest published.
+- **Digest.** Collects AI/ML news from RSS and Substack, Reddit, YouTube, X and web search. A model on Amazon Bedrock scores every item, and an editor model picks the five strongest stories and writes a Korean digest.
+- **Threads post.** On AWS it runs on a schedule, draws the headline as a Korean comic and posts one thread: the comic, the lead and the other titles in the root, then one reply per story.
+- **Editions.** The same code runs more editions from their own config files. An investing edition and a weekly AWS AI/ML edition ship as templates.
+- **Deep research.** An agent on Bedrock AgentCore Runtime turns a topic into a cited Korean report.
+- **CLIs.** Two JSON command-line tools let any script or agent run research or read back what the digest published.
 
 ## Prerequisites
 
 | Need | For |
 |------|-----|
-| Python 3.12 (`.python-version`; `requires-python >=3.12`) and [uv](https://docs.astral.sh/uv/) | Everything |
-| An AWS account with Amazon Bedrock model access to Claude Sonnet 5.5, Claude Opus 5.5 and Claude Sonnet 4.6 in `aws.bedrock_region` (default `us-west-2`) | Every model call, including a dry run |
-| A [Tavily](https://tavily.com/) API key | Web search and the research agent's searches (the only required key) |
-| An OpenAI API key | The daily comic (`gpt-image-2.5-sunburst`); optional |
-| A YouTube Data API key | YouTube metadata and transcripts; optional (channel RSS otherwise) |
-| A Threads app with a long-lived access token and the user ID | Posting; optional until you turn posting on (see below) |
-| Docker with buildx, Node.js 22 or 24 LTS (for the pinned `npx cdk`; CI uses 22, a newer version prints a jsii warning), the AWS CLI and the GitHub CLI (`gh`) | Deploying |
-| Node.js (same versions) | The full test suite: without it the CDK stack tests skip locally; in CI (`CI` set) they fail instead |
-| A local [RSSHub](https://docs.rsshub.app/) container and a logged-in x.com session | X posts; optional |
+| Python 3.12 and [uv](https://docs.astral.sh/uv/) | Everything |
+| An AWS account with Bedrock access to Claude Sonnet 5.5, Opus 5.5 and Sonnet 4.6 in `aws.bedrock_region` (default `us-west-2`) | Every model call, a dry run included |
+| A [Tavily](https://tavily.com/) API key | Web search and the research agent (the only required key) |
+| An OpenAI API key | The daily comic (optional) |
+| A YouTube Data API key | YouTube metadata and transcripts (optional; channel RSS otherwise) |
+| A Threads app: a long-lived access token and the user ID | Posting (optional until you turn it on) |
+| Docker with buildx, Node.js 22 or 24 LTS, the AWS CLI, the GitHub CLI (`gh`) | Deploying |
+| A local [RSSHub](https://docs.rsshub.app/) container and a logged-in x.com session | X posts (optional) |
 
-Threads credentials come from a Meta Threads app: create the app, grant it the Threads publishing permissions, and get a long-lived access token and the account's user ID ([Threads API documentation](https://developers.facebook.com/docs/threads)).
+- Node.js also runs the CDK stack tests. Without it they skip locally; in CI (`CI` set) they fail.
+- CI uses Node 22. A newer version prints a jsii warning.
+- Threads credentials: create a Meta Threads app, grant it the publishing permissions, then get a long-lived token and the account's user ID ([Threads API documentation](https://developers.facebook.com/docs/threads)).
 
 ## Quick start
 
@@ -48,35 +53,44 @@ cp .env.template .env      # set TAVILY_API_KEY
 uv run python main.py --dry-run --sources web_search   # prints a digest; saves and posts nothing
 ```
 
-AWS credentials come from `aws.profile` in the config when it names a profile on your machine, otherwise from the environment. Web search is the only source that works out of the box. Turn on the rest one at a time:
+AWS credentials come from `aws.profile` when it names a profile on your machine, otherwise from the environment.
+
+Only web search works out of the box. Turn on the rest one at a time:
 
 | To get | Set |
 |--------|-----|
-| RSS, Reddit, YouTube | `collectors.rss.feeds`, `collectors.reddit.subreddits`, `collectors.youtube.channels` in `config.yaml` |
+| RSS, Reddit, YouTube | `collectors.rss.feeds`, `collectors.reddit.subreddits`, `collectors.youtube.channels` |
 | X posts, YouTube transcripts | The [local sync](#local-sync-for-x-and-youtube) (both block datacenter IPs) |
 | The daily comic | `OPENAI_API_KEY` |
 | Threads posting | `THREADS_ACCESS_TOKEN`, `THREADS_USER_ID`, `pipeline.enable_threads_post: true` |
 
 | `main.py` flag | Effect |
 |----------------|--------|
-| `--sources ...` | Collect only from `rss reddit youtube web_search rsshub naver_research aws_whats_new` (`rsshub` is X; `naver_research` is the investing edition's Korean broker research; `aws_whats_new` the weekly AWS edition's announcements) |
+| `--sources ...` | Collect only from these (see below) |
 | `--dry-run` | Print the digest; save and post nothing |
 | `--top-n 5` | Number of stories |
 | `--date YYYY-MM-DD` | Digest date (default: today in `aws.timezone`) |
 | `--pin-url <url> [...]` | Force these URLs into the stories |
 | `--force-republish` | Post again for a date that already went out |
 
-`main.py` exits 1 when it collected nothing, produced no digest, or the post did not fully land.
+- Source names: `rss`, `reddit`, `youtube`, `web_search`, `rsshub` (X), `naver_research` (the investing edition's Korean broker research), `aws_whats_new` (the AWS edition's announcements).
+- `main.py` exits 1 when it collected nothing, produced no digest, or the post did not fully land.
 
-> **A full local run (no `--dry-run`) writes where production does once you have deployed.** It finds the stack's AgentCore Memory by name and saves its snapshot there, and it posts inline when posting is on. Set `aws.state_bucket_name` to the stack's bucket so local runs share its ledgers; without it they can't see what production posted, and a day may go out twice. Before the first deploy, with `aws.profile` set, a full run fails at the end when it saves the snapshot (no Memory exists yet), after the paid steps; use `--dry-run` until you have deployed.
+> **Once you have deployed, a full local run (no `--dry-run`) writes where production does.**
+> - It saves its snapshot to the stack's AgentCore Memory and posts inline when posting is on.
+> - Set `aws.state_bucket_name` to the stack's bucket, or local runs can't see what production posted and a day may go out twice.
+> - Before the first deploy, a full run with `aws.profile` set fails at the very end, after the paid steps: there is no Memory yet. Use `--dry-run` until you deploy.
 
 ## Configuration
 
-Everything that isn't a secret lives in `config/<edition>.yaml`. Every section rejects unknown keys, so drop a key from your file when the code drops it. [design.md §3](docs/design.md#3-설정) (Korean) describes every field.
+Everything that isn't a secret lives in `config/<edition>.yaml`.
+
+- Every section rejects unknown keys. When the code drops a key, drop it from your file too.
+- [design.md §3](docs/design.md#3-설정) (Korean) describes every field.
 
 ### Editions
 
-Each edition is one config file copied from its template under `config/`, and `OMNISUMMARY_EDITION` selects it (unset means the AI/ML edition):
+Each edition is one config file copied from its template. `OMNISUMMARY_EDITION` selects it; unset means the AI/ML edition.
 
 | Edition | File | Template | Schedule in the template |
 |---------|------|----------|--------------------------|
@@ -89,11 +103,32 @@ cp config/invest-template.yaml config/invest.yaml
 OMNISUMMARY_EDITION=invest uv run python main.py --dry-run
 ```
 
-When you deploy the investing edition too, add `"invest"` to `pipeline.sibling_editions` in `config.yaml` (the template ships `[]`; the investing template already lists `""`, the AI/ML edition), so each editor sees the other's recent stories and the account does not repeat one. `research_cli.py` and `recall_cli.py` take `--edition invest` as well (`main.py` reads `OMNISUMMARY_EDITION`). Every edition posts to the same Threads account but keeps its own S3 prefix (`aws.s3_prefix`, under the AI/ML edition's), its own Lambdas and alarms. Schedules are `aws.digest_cron_hour`, `digest_cron_minute` and `digest_cron_weekday` in UTC. The weekly AWS edition reads only AWS What's New, adds each launch's Seoul-Region status and Korean-language support from AWS's own lists before the editor writes, and needs no local sync. All config files of one deployment must share `aws.project_name`, `stage`, `region` and `state_bucket_name`; `scripts/deploy.py` refuses a mismatch.
+- **Shared account, separate everything else.** Every edition posts to the same Threads account. Each keeps its own S3 prefix (`aws.s3_prefix`, under the AI/ML edition's), Lambdas and alarms.
+- **Avoid repeats across editions.** When you also deploy the investing edition, add `"invest"` to `pipeline.sibling_editions` in `config.yaml`. The template ships `[]`; the investing template already lists `""` (the AI/ML edition). Each editor then sees the other's recent stories.
+- **Schedule.** `aws.digest_cron_hour`, `digest_cron_minute` and `digest_cron_weekday`, in UTC.
+- **AWS edition.** Reads only AWS What's New and needs no local sync. Before the editor writes, it adds each launch's Seoul-Region status and Korean-language support from AWS's own lists.
+- **Other tools.** `research_cli.py` and `recall_cli.py` take `--edition invest`; `main.py` reads `OMNISUMMARY_EDITION`.
+- **One deployment, one setting.** All config files of a deployment must share `aws.project_name`, `stage`, `region` and `state_bucket_name`. `scripts/deploy.py` refuses a mismatch.
 
 ### Models
 
-Every LLM stage runs on Bedrock through the Converse API. The `models:` section picks the model per stage: `models.default` for every stage not listed, `models.stages.<stage>` to override one (stage names in `shared/models.py`), `models.registry` to add a model the built-ins lack with its flags and price, and `models.image` for the comic. An unregistered id fails at config load. Built in: Claude Opus 5.5, Sonnet 5.5, Haiku 5.5, Sonnet 4.6 (token counting) and GPT-6.1 Sol/Terra, GPT-6.2 Sol/Astra. `uv run python scripts/models.py` lists them and what each stage of an edition runs on; to try another model for one local run without editing the config, set `OMNISUMMARY_MODELS` (`"openai.gpt-6.2-sol"` sets the default; `"default=<id> ranking=<id> image=<id>"` sets several), e.g. `OMNISUMMARY_MODELS=openai.gpt-6.2-sol uv run python main.py --dry-run`. [design.md §6](docs/design.md#모델-팩토리) has the reasons and measurements.
+Every LLM stage runs on Bedrock through the Converse API. The `models:` section picks the model per stage:
+
+| Key | Sets |
+|-----|------|
+| `models.default` | Every stage not listed |
+| `models.stages.<stage>` | One stage (stage names in `shared/models.py`) |
+| `models.registry` | A model the built-ins lack, with its flags and price |
+| `models.image` | The comic |
+
+- **Built in:** Claude Opus 5.5, Sonnet 5.5, Haiku 5.5, Sonnet 4.6 (token counting), GPT-6.1 Sol/Terra and GPT-6.2 Sol/Astra.
+- **Validation:** an unregistered id fails at config load.
+- **See what runs:** `uv run python scripts/models.py` lists the models and each stage's model for an edition.
+- **Try a model for one local run** without editing the config: set `OMNISUMMARY_MODELS`.
+  - `"openai.gpt-6.2-sol"` sets the default.
+  - `"default=<id> ranking=<id> image=<id>"` sets several.
+  - Example: `OMNISUMMARY_MODELS=openai.gpt-6.2-sol uv run python main.py --dry-run`
+- [design.md §6](docs/design.md#모델-팩토리) has the reasons and measurements.
 
 | Stage | Default |
 |-------|---------|
@@ -105,22 +140,38 @@ Every LLM stage runs on Bedrock through the Converse API. The `models:` section 
 
 ### Persona
 
-The narrator's voice, the countdown line, the topic tag and the comic's mascot are config, not code. The code defaults are neutral: no narrator voice, no countdown, no topic tag, no mascot and no extra research voice notes. The tracked templates carry the original account's persona as a worked example; replace it with your own or turn it off.
+The narrator's voice, the countdown line, the topic tag and the comic's mascot are config, not code.
+
+- **Code defaults are neutral:** no voice, no countdown, no topic tag, no mascot, no research voice notes.
+- **The templates** carry the original account's persona as a worked example. Replace it with your own or turn it off.
 
 | Key | Code default | In the templates |
 |-----|--------------|------------------|
-| `pipeline.digest_voice_guidance` | Empty (no persona) | AI/ML and investing: the original account's narrator (a friendly technologist who expects AGI soon and asks who captures its upside), an example a fork should replace; AWS: its own plain-news voice. The research agent writes in this voice too |
-| `pipeline.countdown_date`, `countdown_template`, `countdown_after` | Empty (off). A date needs `countdown_template` | AI/ML: "AGI 등장까지 {days}일 남았다." to 2027-12-31; investing: its own; AWS: off |
-| `pipeline.threads_topic_tag` | Empty (no tag) | `AI`, `투자`, `AWS` |
-| `pipeline.visual_character_enabled`, `visual_character_reference`, `visual_character_brief`, `visual_character_reference_note` | Off. Turning it on needs a reference sheet and a brief | The mascot: the sheet `assets/persona.jpg`, the description appended to the art director's brief, and the note prepended to the image prompt when the sheet rides along |
-| `pipeline.visual_style_aesthetic` | A clean Korean webtoon style with rules for physically plausible staging | Not set (code default) |
-| `agent.research_voice_notes` | Empty | One note on how much wit a long report carries (clear it too if you clear the voice: notes need a persona) |
+| `pipeline.digest_voice_guidance` | Empty (no persona) | AI/ML and investing: the original account's narrator. AWS: plain news |
+| `pipeline.countdown_date`, `countdown_template`, `countdown_after` | Off | AI/ML: "AGI 등장까지 {days}일 남았다." to 2027-12-31. Investing: its own. AWS: off |
+| `pipeline.threads_topic_tag` | Empty | `AI`, `투자`, `AWS` |
+| `pipeline.visual_character_enabled`, `_reference`, `_brief`, `_reference_note` | Off | The mascot sheet `assets/persona.jpg` with its description and note |
+| `pipeline.visual_style_aesthetic` | A clean Korean webtoon style | Not set |
+| `agent.research_voice_notes` | Empty | One note on how much wit a long report carries |
 
-The comic editor is offered the narrator as a cast member only when `visual_character_enabled` is on; otherwise its prompt never mentions one (an edition without a mascot got a stranger whenever a synopsis said "the narrator"). `entrypoints/image_check.py` checks the sheet file only when both `pipeline.enable_comic` and `visual_character_enabled` are on. The templates' rendered prompts are sha-pinned in `tests/test_edition_prompt_renders.py`, so a template edit there shows up as a test failure to update on purpose.
+- **The voice.** The original narrator is a friendly technologist who expects AGI soon and asks who captures its upside. A fork should write its own. The research agent writes in this voice too.
+- **Countdown.** A `countdown_date` needs a `countdown_template`.
+- **Mascot.** Turning it on needs a reference sheet and a brief.
+  - The brief is appended to the art director's brief. The note is prepended to the image prompt when the sheet rides along.
+  - The comic editor is offered the narrator as a cast member only when the mascot is on. Otherwise the prompt never mentions one: an edition without a mascot got a stranger whenever a synopsis said "the narrator".
+  - `entrypoints/image_check.py` checks the sheet file only when both `pipeline.enable_comic` and `visual_character_enabled` are on.
+- **Research notes** need a persona. Clear them if you clear the voice.
+- **Pinned prompts.** `tests/test_edition_prompt_renders.py` sha-pins each template's rendered prompts. A template edit shows up as a test failure; update the pin on purpose.
 
 ### Secrets
 
-Locally in `.env` (copied from `.env.template`); on AWS in SSM Parameter Store as SecureStrings, written by `scripts/put_secrets.py` after a deploy. Off AWS a key missing from `.env` is read from SSM with `aws.profile`, or without a profile in `aws.region` (not the shell's `AWS_REGION`). Only Tavily is required; a missing optional key skips its feature with a log line.
+| Where | How |
+|-------|-----|
+| Locally | `.env`, copied from `.env.template` |
+| On AWS | SSM Parameter Store SecureStrings, written by `scripts/put_secrets.py` after a deploy |
+
+- Off AWS, a key missing from `.env` is read from SSM with `aws.profile`. Without a profile it is read in `aws.region`, not the shell's `AWS_REGION`.
+- Only Tavily is required. A missing optional key skips its feature with a log line.
 
 | Variable | Turns on |
 |----------|----------|
@@ -128,14 +179,14 @@ Locally in `.env` (copied from `.env.template`); on AWS in SSM Parameter Store a
 | `YOUTUBE_API_KEY` | The YouTube Data API (channel RSS otherwise) |
 | `OPENAI_API_KEY` | The daily comic |
 | `THREADS_ACCESS_TOKEN`, `THREADS_USER_ID` | Threads posting (refreshed weekly on AWS) |
-| `OPENALEX_API_KEY` | OpenAlex paper search with its own quota (keyless calls share a small daily budget per IP and answer 429) |
+| `OPENALEX_API_KEY` | OpenAlex paper search with its own quota (keyless calls share a small per-IP budget and answer 429) |
 | `ALERT_EMAIL` | Email alerts; required to deploy |
-| `S3_SYNC_ACCESS_KEY_ID`, `S3_SYNC_SECRET_ACCESS_KEY` | Optional IAM user keys for an unattended local sync |
-| `OMNISUMMARY_RESEARCH_RUNTIME_ARN`, `_TOKEN_URL`, `_CLIENT_ID`, `_SCOPE`, `_CLIENT_SECRET` | `research_cli.py` and `recall_cli.py` through the research Runtime, filled in after a deploy ([below](#deep-research-and-recall-clis)) |
+| `S3_SYNC_ACCESS_KEY_ID`, `S3_SYNC_SECRET_ACCESS_KEY` | IAM user keys for an unattended local sync (optional) |
+| `OMNISUMMARY_RESEARCH_RUNTIME_ARN`, `_TOKEN_URL`, `_CLIENT_ID`, `_SCOPE`, `_CLIENT_SECRET` | The CLIs through the research Runtime; filled in after a deploy ([below](#deep-research-and-recall-clis)) |
 
 ### X through RSSHub
 
-X is read through a local RSSHub container with the `auth_token` and `ct0` cookies of a logged-in x.com session. Without them the feeds come back empty. Then set `collectors.rsshub.enabled: true` and its `accounts`.
+X is read through a local RSSHub container with the `auth_token` and `ct0` cookies of a logged-in x.com session. Without them the feeds come back empty.
 
 ```bash
 docker run -d --name rsshub --restart unless-stopped -p 1200:1200 \
@@ -144,6 +195,8 @@ docker run -d --name rsshub --restart unless-stopped -p 1200:1200 \
   diygod/rsshub:latest
 ```
 
+Then set `collectors.rsshub.enabled: true` and its `accounts`.
+
 ## How the digest is made
 
 ![How the digest works](docs/diagrams/concept-pipeline.png)
@@ -151,18 +204,23 @@ docker run -d --name rsshub --restart unless-stopped -p 1200:1200 \
 1. **Collect.** Collectors run in parallel and report their health (`OK`, `EMPTY`, `FAILED`, `STALE`, `DEGRADED`). X and YouTube transcripts are collected locally and parked in S3 for the Lambda.
 2. **Deduplicate** by normalized URL and title, keeping the better copy.
 3. **Rank.** The ranking model scores each item and drops promos and thin posts. The candidate pool holds `top_n + digest_candidate_buffer` items, at most `max_per_origin` per channel, author or site.
-4. **Write.** The editor picks the `top_n` strongest stories and writes a lead plus a title, body and takeaway for each. With `pipeline.evidence_remarks`, a separate step searches the theory, research, past cases and data each story touches and rewrites its takeaway from them. A grounding pass checks the claims against the sources.
-5. **Track trends.** After the write (not on a dry run), the model sorts the day's stories into cross-day trends kept in `trends.json`.
+4. **Write.** The editor picks the `top_n` strongest stories and writes a lead plus a title, body and takeaway for each.
+   - With `pipeline.evidence_remarks`, a separate step searches the theory, research, past cases and data each story touches, and rewrites its takeaway from them.
+   - A grounding pass checks the claims against the sources.
+5. **Track trends.** After the write (not on a dry run), the model sorts the day's stories into cross-day trends in `trends.json`.
 6. **Render.** Code, not the prompt, lays out the posts within Threads' 500-character limit.
-7. **Draw and post.** On AWS a separate Lambda draws the headline as a Korean comic and posts the thread; a failed render still ships the text.
+7. **Draw and post.** On AWS a separate Lambda draws the headline as a Korean comic and posts the thread. A failed render still ships the text.
 
 [design.md](docs/design.md) explains each step and why it is shaped that way.
 
 ## Deep research and recall CLIs
 
-Two command-line tools print exactly one JSON object on stdout, so a shell script, a cron job or an AI agent's tool can call them and parse the result. Every log line goes to stderr. Neither prints usage text: `--help` is an unknown flag and comes back as a `rejected` result; the commands below are the whole interface.
+Both tools print exactly one JSON object on stdout, so a shell script, a cron job or an agent's tool can parse the result.
 
-By default both call the deep-research AgentCore Runtime over HTTPS with an OAuth client-credentials token from the stack's Cognito app client, so the caller needs the five `OMNISUMMARY_RESEARCH_*` values in `.env` and no AWS credentials. `--local` runs the same code in-process on your AWS credentials instead (the research path then needs the `research` extra, which `--extra dev` includes).
+- Every log line goes to stderr.
+- There is no usage text: `--help` is an unknown flag and comes back `rejected`. The commands below are the whole interface.
+- **Default path:** they call the research AgentCore Runtime over HTTPS with an OAuth client-credentials token from the stack's Cognito app client. The caller needs only the five `OMNISUMMARY_RESEARCH_*` values in `.env`, no AWS credentials.
+- **`--local`** runs the same code in-process on your AWS credentials. Research then needs the `research` extra (`--extra dev` includes it).
 
 ```bash
 uv run python research_cli.py "<topic>"                        # research; publishes nothing
@@ -173,13 +231,17 @@ uv run python recall_cli.py digest 2026-10-26                  # that day's lead
 uv run python recall_cli.py trends                             # tracked trends, strongest first (no model call)
 ```
 
+- `--edition` defaults to `OMNISUMMARY_EDITION`.
+- `research_cli.py --output-dir` sets where the Markdown copy is saved (default `reports/`). A Runtime run's copy is stamped in your machine's time zone, a `--local` run's in `aws.timezone`.
+
 | Exit code | Meaning |
 |-----------|---------|
 | `0` | Succeeded (`recall_cli.py` also when nothing is stored: `found: false`) |
-| `1` | Failed; `error` says why. Without the `OMNISUMMARY_RESEARCH_*` settings every call that is not `--local` exits 1, except a `research_cli.py` input error |
-| `2` | Input rejected; `status: "rejected"`. `research_cli.py` checks its arguments (unknown flag, empty topic) before calling the Runtime; `recall_cli.py` passes them through, so its argument errors (unknown flag, bad date) come back from the Runtime or a `--local` run |
+| `1` | Failed; `error` says why |
+| `2` | Input rejected; `status: "rejected"` |
 
-`--edition` defaults to `OMNISUMMARY_EDITION`. `research_cli.py` also takes `--output-dir` (where the Markdown copy is saved; default `reports/`). A Runtime run's copy is stamped in your machine's local time zone, a `--local` run's in `aws.timezone`.
+- Without the `OMNISUMMARY_RESEARCH_*` settings, every call that is not `--local` exits 1, except a `research_cli.py` input error.
+- `research_cli.py` checks its arguments (unknown flag, empty topic) before calling the Runtime. `recall_cli.py` passes them through, so its argument errors (unknown flag, bad date) come back from the Runtime or the `--local` run.
 
 **`research_cli.py` result**
 
@@ -195,21 +257,50 @@ uv run python recall_cli.py trends                             # tracked trends,
 | `usage` | Tokens, `usd`, agent `cycles`, `tool_calls` per tool, `refused_hosts` |
 | `warnings`, `error` | Non-fatal notes; the failure reason or `null` |
 
-**`recall_cli.py` result:** `status`, `kind` (`digest` or `trends`), `error`; for `digest` also `date`, `found`, `lead` and `stories` (`title`, `url`, `body`, `implication`, `evidence`, `evidence_url`); for `trends` a `trends` list (`title`, `first_seen`, `last_seen`, `latest`). Recall makes no model call.
+**`recall_cli.py` result**
 
-**Publishing rules.** Nothing is posted without `--publish threads`. Before a thread goes public, the agent's `deliver_report` tool checks that every cited URL came from a tool call, that a separate model finds each claim supported by its source, and that the thread fits Threads' limits; a failed check sends it back to be rewritten. A run stops at `agent.research_max_seconds` (780 s by default, under the Runtime's 15-minute synchronous limit) and only starts a thread with enough time left to finish it.
+| Field | Content |
+|-------|---------|
+| `status`, `kind`, `error` | Always; `kind` is `digest` or `trends` |
+| `date`, `found`, `lead`, `stories` | `digest` only; each story has `title`, `url`, `body`, `implication`, `evidence`, `evidence_url` |
+| `trends` | `trends` only; each has `title`, `first_seen`, `last_seen`, `latest` |
 
-> **Never re-run a `--publish threads` call that got no answer.** When the Runtime times out, drops the connection or answers 424, 408 or 5xx, the run may still be finishing and may still post. The `error` says so and names where the report will land in the state bucket. Check the Threads account first; re-running, or running it with `--local`, posts the thread twice. A recall call is safe to repeat.
+**Publishing rules**
 
-The agent is a [Strands](https://strandsagents.com/) agent on Claude Opus 5.5 with `web_search`, `community_search` (Reddit, X, HN, Substack), `search_papers` (OpenAlex), `read_url`, `recall_trends`, `recall_digest`, `attach_image` and `deliver_report`; the investing edition adds `market_quote`, `analyst_ratings` and `search_reports`.
+- Nothing is posted without `--publish threads`.
+- Before a thread goes public, the agent's `deliver_report` tool checks three things, and a failed check sends the thread back to be rewritten:
+  - every cited URL came from a tool call;
+  - a separate model finds each claim supported by its source;
+  - the thread fits Threads' limits.
+- A run stops at `agent.research_max_seconds` (780 s by default, under the Runtime's 15-minute synchronous limit). It starts a thread only with enough time left to finish it.
+
+> **Never re-run a `--publish threads` call that got no answer.**
+> - When the Runtime times out, drops the connection or answers 424, 408 or 5xx, the run may still be finishing and may still post.
+> - The `error` says so and names where the report will land in the state bucket.
+> - Check the Threads account first. Re-running it, or running it with `--local`, posts the thread twice.
+> - A recall call is safe to repeat.
+
+**The agent** is a [Strands](https://strandsagents.com/) agent on Claude Opus 5.5.
+- Tools: `web_search`, `community_search` (Reddit, X, HN, Substack), `search_papers` (OpenAlex), `read_url`, `recall_trends`, `recall_digest`, `attach_image`, `deliver_report`.
+- The investing edition adds `market_quote`, `analyst_ratings` and `search_reports`.
 
 ## Deploying to AWS
 
-Three CDK stacks, named `<project_name>-<stage>-foundation`, `-application` and `-research` from `aws.project_name` and `aws.stage`, deploy to `aws.region` (default `ap-northeast-2`). Each `config/<edition>.yaml` beside `config.yaml` (templates excluded) adds an edition with its own Lambdas.
+- Three CDK stacks: `<project_name>-<stage>-foundation`, `-application` and `-research`, named from `aws.project_name` and `aws.stage`, in `aws.region` (default `ap-northeast-2`).
+- Each `config/<edition>.yaml` beside `config.yaml` (templates excluded) adds an edition with its own Lambdas.
 
 ### First deploy
 
-You need `config/config.yaml` and `ALERT_EMAIL` in `.env`. The image bakes in `config/*.yaml`, so a later config edit takes effect only after a redeploy. Decide `aws.state_bucket_name` before the first deploy and never change it afterwards (writing in the name the stack already uses, its output `StateBucket`, is not a change). Empty means `<project_name>-<stage>-state-<account-id>-<region>`, unique per account and Region; set the name explicitly anyway if you use the local X/YouTube sync, which needs it. Use the repo's pinned CDK CLI (`npx cdk`), not a global `cdk`. The foundation stack goes first because it owns the ECR repository.
+Before you start:
+
+- You need `config/config.yaml` and `ALERT_EMAIL` in `.env`.
+- The image bakes in `config/*.yaml`. A later config edit takes effect only after a redeploy.
+- **Decide `aws.state_bucket_name` now and never change it.**
+  - Empty means `<project_name>-<stage>-state-<account-id>-<region>`, unique per account and Region.
+  - Set it explicitly anyway if you use the local X/YouTube sync, which needs the name.
+  - Writing in the name the stack already uses (its `StateBucket` output) is not a change.
+- Use the repo's pinned CDK CLI (`npx cdk`), not a global `cdk`.
+- The foundation stack goes first: it owns the ECR repository.
 
 ```bash
 npm ci
@@ -248,7 +339,14 @@ uv run python scripts/put_secrets.py              # --dry-run or --verify for a 
 uv run python scripts/put_inference_profiles.py   # optional; again after changing a stage's model
 ```
 
-Confirm the SNS subscription email AWS sends to `ALERT_EMAIL`; until you do, no alert arrives. Then fill in the research client's `.env` values from the research stack's outputs: `ResearchRuntimeArn`, `ResearchTokenUrl`, `ResearchClientId` and `ResearchScope`, plus the Cognito app client's secret, read with `aws cognito-idp describe-user-pool-client` (user pool `ResearchUserPoolId`) and written straight into `.env` without printing it. [docs/operations.md](docs/operations.md) has the exact commands; a short `research_cli.py "<topic>"` ending in `"status": "succeeded"` confirms it.
+After the deploy:
+
+1. Confirm the SNS subscription email AWS sends to `ALERT_EMAIL`. Until you do, no alert arrives.
+2. Fill in the research client's `.env` values from the research stack's outputs: `ResearchRuntimeArn`, `ResearchTokenUrl`, `ResearchClientId`, `ResearchScope`.
+3. Read the Cognito app client's secret with `aws cognito-idp describe-user-pool-client` (user pool `ResearchUserPoolId`) and write it straight into `.env` without printing it.
+4. Run a short `research_cli.py "<topic>"`. `"status": "succeeded"` confirms it.
+
+[docs/operations.md](docs/operations.md) has the exact commands.
 
 ### Later deploys
 
@@ -256,7 +354,11 @@ Confirm the SNS subscription email AWS sends to `ALERT_EMAIL`; until you do, no 
 scripts/release.sh
 ```
 
-It builds, checks, pushes and deploys the pushed, CI-green HEAD of `main`, and refuses a dirty tree, a HEAD that is not `origin/main` or a commit whose GitHub Actions `CI` run did not succeed (it asks `gh run list -R [HOST/]OWNER/REPO` for the clone's `origin`, keeping a GitHub Enterprise host, so it works from a fork, which needs GitHub Actions enabled). It takes the account and region from `aws.profile` and `aws.region` in the config, not from the shell's `AWS_PROFILE`, and stops when `aws.profile` is empty.
+It builds, checks, pushes and deploys the pushed, CI-green HEAD of `main`.
+
+- It refuses a dirty tree, a HEAD that is not `origin/main`, or a commit whose GitHub Actions `CI` run did not succeed.
+- It asks `gh run list -R [HOST/]OWNER/REPO` about the clone's `origin`, keeping a GitHub Enterprise host, so it works from a fork (with GitHub Actions enabled).
+- It takes the account and region from `aws.profile` and `aws.region`, not the shell's `AWS_PROFILE`, and stops when `aws.profile` is empty.
 
 Upgrading a deployment that ran an older version: pin the old state bucket name and copy the persona keys into your configs first ([operations.md](docs/operations.md#이전-버전에서-올릴-때만-상태-버킷-이름-고정), Korean).
 
@@ -272,26 +374,38 @@ Upgrading a deployment that ran an older version: pin the old state bucket name 
 | S3, SSM Parameter Store, SQS, SNS, CloudWatch, ECR | State, secrets, dead-letter queue, email alerts and alarms, the images |
 | AWS Budgets, Cost Anomaly Detection | Only when `aws.monthly_budget_usd` is above 0 |
 
-Every Lambda runs with `retry_attempts=0`, because Threads has no idempotency key and a retry could post twice. Spend is logged as a `usd=` line per call; `uv run python scripts/cost_report.py --days 7 [--by stage]` totals it from the deployed logs.
+- Every Lambda runs with `retry_attempts=0`: Threads has no idempotency key, so a retry could post twice.
+- Spend is logged as one `usd=` line per call. `uv run python scripts/cost_report.py --days 7 [--by stage]` totals it from the deployed logs.
 
 > **Never add or change template properties on the SSM secret parameters.** CloudFormation would write the placeholder back over the live secret.
 
 ### Running your own copy
 
 - **Bedrock model access.** Enable every model your `models:` section uses in `aws.bedrock_region`.
-- **Region.** AgentCore Memory and Runtime must be available in `aws.region`; check the [AWS services by Region](https://aws.amazon.com/about-aws/global-infrastructure/regional-product-services/) list and the Bedrock AgentCore documentation.
-- **Budget.** Activate the `Project` cost-allocation tag in the Billing console, or the budget and anomaly monitor filtered on it see $0.
-- **Sync user.** `aws.s3_sync_user` must name an IAM user that already exists: create it and its access keys before the deploy if you use the `S3_SYNC_*` keys.
-- **arm64 image.** Building the research image on an amd64 Linux host needs QEMU and binfmt emulation (`docker run --privileged --rm tonistiigi/binfmt --install arm64`); Docker Desktop has it.
-- **CI on a fork.** The arm64 job runs on GitHub's hosted `ubuntu-24.04-arm` runners, which may be unavailable on a private repository; without a green `CI` run `scripts/release.sh` refuses to deploy. `gitleaks-action` may need a `GITLEAKS_LICENSE` secret in an organization repository.
-- **Editions you deploy.** `scripts/deploy.py` deploys every local `config/<edition>.yaml` (besides `config.yaml` and the templates) that sets `edition` as its own scheduled edition with its own Lambdas. Remove a trial copy before you deploy.
-- **Language.** The output is Korean by design: the prompts, style rules and renderers are written for Korean readers, and other languages are out of scope.
-- **User-Agent.** Server-side fetches of third-party pages and feeds send the browser string `BROWSER_USER_AGENT` in `shared/constants.py`; an operator can change it there.
-- **Source policy.** The investing template collects X with your own logged-in session cookies, Reddit, and Korean press whose robots.txt or terms may restrict automated or AI use (the AI/ML template leaves its X, Reddit and feed lists empty for you to fill). That was the original operator's call ([design.md, 수집 원칙](docs/design.md#수집-원칙), Korean), not a requirement of the code. Review it for your account and jurisdiction and drop the sources you don't accept.
+- **Region.** AgentCore Memory and Runtime must be available in `aws.region`. Check [AWS services by Region](https://aws.amazon.com/about-aws/global-infrastructure/regional-product-services/) and the Bedrock AgentCore documentation.
+- **Budget.** Activate the `Project` cost-allocation tag in the Billing console. Otherwise the budget and anomaly monitor filtered on it see $0.
+- **Sync user.** `aws.s3_sync_user` must name an existing IAM user. Create it and its access keys before the deploy if you use the `S3_SYNC_*` keys.
+- **arm64 image.** On an amd64 Linux host the research image needs QEMU and binfmt (`docker run --privileged --rm tonistiigi/binfmt --install arm64`). Docker Desktop has it.
+- **CI on a fork.**
+  - The arm64 job runs on GitHub's hosted `ubuntu-24.04-arm` runners, which may be unavailable on a private repository. Without a green `CI` run, `scripts/release.sh` refuses to deploy.
+  - `gitleaks-action` may need a `GITLEAKS_LICENSE` secret in an organization repository.
+- **Editions you deploy.** `scripts/deploy.py` deploys every local `config/<edition>.yaml` that sets `edition` (besides `config.yaml` and the templates) as its own scheduled edition. Remove a trial copy before you deploy.
+- **Language.** The output is Korean by design. The prompts, style rules and renderers are written for Korean readers; other languages are out of scope.
+- **User-Agent.** Server-side fetches send the browser string `BROWSER_USER_AGENT` from `shared/constants.py`. Change it there.
+- **Source policy.**
+  - The investing template collects X with your own session cookies, Reddit, and Korean press whose robots.txt or terms may restrict automated or AI use. The AI/ML template leaves its X, Reddit and feed lists empty for you to fill.
+  - That was the original operator's call ([design.md, 수집 원칙](docs/design.md#수집-원칙), Korean), not a requirement of the code. Review it for your account and jurisdiction, and drop the sources you don't accept.
 
 ## Local sync for X and YouTube
 
-X (through RSSHub) and YouTube transcripts block datacenter IPs, so a machine on a residential connection collects them and parks them in the state bucket shortly before each digest run. `scripts/sync_all_to_s3.sh` runs both syncs and starts the RSSHub container if `collectors.rsshub.base_url` does not answer (container name `RSSHUB_CONTAINER`, default `rsshub`). It needs `aws.state_bucket_name` set, and writes with the `S3_SYNC_*` keys when present (set `aws.s3_sync_user` to that IAM user so the stack grants it access), otherwise with `aws.profile`, or the ambient credentials (such as `AWS_PROFILE`) when that is empty.
+X (through RSSHub) and YouTube transcripts block datacenter IPs. A machine on a residential connection collects them shortly before each digest run and parks them in the state bucket.
+
+- `scripts/sync_all_to_s3.sh` runs both syncs. If `collectors.rsshub.base_url` does not answer, it starts the RSSHub container (name `RSSHUB_CONTAINER`, default `rsshub`).
+- It needs `aws.state_bucket_name` set.
+- **Credentials, in order:**
+  1. the `S3_SYNC_*` keys (set `aws.s3_sync_user` to that IAM user so the stack grants it access);
+  2. `aws.profile`;
+  3. the ambient credentials, such as `AWS_PROFILE`.
 
 ```bash
 mkdir -p /path/to/omnisummary/logs
@@ -303,7 +417,8 @@ crontab -e
 30 6 * * * OMNISUMMARY_EDITION=invest AWS_PROFILE=<profile> /path/to/omnisummary/scripts/sync_all_to_s3.sh >> /path/to/omnisummary/logs/sync.log 2>&1
 ```
 
-One source is `uv run python scripts/sync_to_s3.py rsshub` (or `youtube`). A park file older than `park_max_age_hours` (12 by default) reports `STALE`, so a stopped cron can't look healthy.
+- One source: `uv run python scripts/sync_to_s3.py rsshub` (or `youtube`).
+- A park file older than `park_max_age_hours` (12 by default) reports `STALE`, so a stopped cron can't look healthy.
 
 ## Development
 
@@ -317,7 +432,7 @@ uv run mypy .
 npx cdk synth -a "uv run python scripts/ci_synth.py"
 ```
 
-Regenerate the lockfile with `uvx --from uv==0.13.15 uv lock`. CI and the Dockerfile pin uv 0.13.15; a newer uv rewrites the lock's revision, and 0.13.15's `uv lock --check` then fails.
+Regenerate the lockfile with `uvx --from uv==0.13.15 uv lock`. CI and the Dockerfile pin uv 0.13.15; another uv version can rewrite the lock's revision, and CI's `uv lock --check` then fails.
 
 The code follows ports and adapters. Dependencies point inward only, and CI checks it:
 
@@ -333,7 +448,7 @@ scripts/        Deploy, secrets, sync, cost report, samplers, eval harness
 
 ## Documentation
 
-- [docs/operations.md](docs/operations.md) (Korean): the operator's guide; the daily schedule, what each alert means, re-posting a failed day from its stored snapshot, deploys and rollbacks, and what never to do.
+- [docs/operations.md](docs/operations.md) (Korean): the operator's guide. The daily schedule, what each alert means, re-posting a failed day from its stored snapshot, deploys and rollbacks, and what never to do.
 - [docs/design.md](docs/design.md) (Korean): the line-by-line design reference.
 - [docs/decisions.md](docs/decisions.md) (Korean): measured decisions and the experiments behind them.
 
