@@ -26,6 +26,7 @@ import re
 import sys
 from collections import defaultdict
 from contextlib import contextmanager
+from datetime import UTC, datetime
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
@@ -120,7 +121,9 @@ async def main() -> int:
             runs[arm] = await bootstrap.digest_run(config, models, items, day, state_store=store, dry_run=True)
 
     pools = {arm: (run.ranked_items if run else []) for arm, run in runs.items()}
-    union = {r.item.url: r for pool in pools.values() for r in pool}
+    union = harness.richest_by_url(
+        [r for pool in pools.values() for r in pool], lambda r: r.item.url, lambda r: r.item.text
+    )
     sources = "\n\n".join(
         f"[{r.item.title}] {r.item.url}\n{models.truncate_to_tokens(r.item.text, config.pipeline.item_text_max_tokens)}"
         for _, r in sorted(union.items())
@@ -129,7 +132,15 @@ async def main() -> int:
     ran = editor_context(history, [], config.pipeline)
     context = f"CANDIDATES:\n{sources}\n\nRECENT LEADS ON THIS THREADS ACCOUNT:\n" + "\n".join(ran.leads + ran.remarks)
     slot = config.pipeline.source_slots.get(SourceType.WEB.value, 0)
-    row: dict = {"date": day.isoformat(), "edition": config.edition or "ai", "story_queries": args.story_queries}
+    # A re-run of a date appends a new row and overwrites the case files: the LAST row per date is the one the cases
+    # hold, and run_at/commit say which run it was.
+    row: dict = {
+        "date": day.isoformat(),
+        "edition": config.edition or "ai",
+        "story_queries": args.story_queries,
+        "run_at": datetime.now(UTC).isoformat(timespec="seconds"),
+        "commit": harness._git("rev-parse", "--short", "HEAD").strip(),
+    }
     for arm, run in runs.items():
         digest = run.digest if run else None
         content = digest.content if digest else None
@@ -161,7 +172,15 @@ async def main() -> int:
         (harness._case_dir("digest", label) / f"{day.isoformat()}.json").write_text(
             json.dumps(out, ensure_ascii=False, indent=1)
         )
-        harness.write_manifest("digest", label, config, [day.isoformat()])
+        # Each arm's manifest records the web config that arm ran with, not the live (base) one.
+        arm_config = config.model_copy(
+            update={
+                "collectors": config.collectors.model_copy(
+                    update={"web_search": base_cfg if arm == "base" else cand_cfg}
+                )
+            }
+        )
+        harness.write_manifest("digest", label, arm_config, [day.isoformat()])
     row["shared_tavily_credits"] = meter.credits["shared"]
     row["shared_llm_usd"] = round(meter.usd["shared"], 4)
     log = ROOT / "evals" / "webab" / f"{config.edition or 'ai'}.jsonl"

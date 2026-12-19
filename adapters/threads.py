@@ -76,26 +76,48 @@ async def _publish_container(client: httpx.AsyncClient, user_id: str, token: str
     return resp.json()["id"]
 
 
-async def _await_container(client: httpx.AsyncClient, token: str, creation_id: str) -> None:
-    """Until the container's status (GET /{container-id}?fields=status) leaves IN_PROGRESS, at most
+async def _await_container(client: httpx.AsyncClient, token: str, creation_id: str) -> httpx.Response | None:
+    """Until the container's status (GET /{container-id}?fields=status,error_message) leaves IN_PROGRESS, at most
     THREADS_MEDIA_PROCESS_WAIT_SEC. A container not visible yet answers 400;
     that is IN_PROGRESS too. The check only times the publish: when it cannot be read at all, the publish
-    goes ahead as it used to."""
+    goes ahead as it used to. Returns the last status answer read (None when unreadable)."""
     deadline = time.monotonic() + THREADS_MEDIA_PROCESS_WAIT_SEC
     while True:
         try:
             resp = await client.get(
                 f"{THREADS_API_BASE}/{creation_id}",
-                params={"fields": "status"},
+                params={"fields": "status,error_message"},
                 headers={"Authorization": f"Bearer {token}"},
             )
             ready = resp.status_code == 200 and resp.json().get("status") != "IN_PROGRESS"
         except (httpx.HTTPError, ValueError, AttributeError) as e:
             logger.info("Container status unreadable (%s); publishing", type(e).__name__)
-            return
+            return None
         if ready or time.monotonic() >= deadline:
-            return
+            return resp
         await asyncio.sleep(THREADS_CONTAINER_POLL_SEC)
+
+
+def _raise_if_container_failed(status_answer: httpx.Response | None) -> None:
+    """A container Threads marked ERROR or EXPIRED can never publish, so nothing went live: raise it as a
+    rejection of the container itself (the status read, not the publish step), which the root's text-only
+    fallback and the replies' retry already handle. Publishing it anyway answered a 4xx from /threads_publish,
+    which reads as 'may be live' and stopped the whole day with no post."""
+    if status_answer is None or status_answer.status_code != 200:
+        return
+    try:
+        answer = status_answer.json()
+        status = answer.get("status")
+    except (ValueError, AttributeError):
+        return
+    if status in ("ERROR", "EXPIRED"):
+        # error_message is Threads' reason (e.g. the image could not be fetched); error_detail logs this body.
+        reason = f"container status {status}: {answer.get('error_message') or 'no reason given'}"
+        raise httpx.HTTPStatusError(
+            f"Threads {reason}",
+            request=status_answer.request,
+            response=httpx.Response(400, json={"error": {"message": reason}}, request=status_answer.request),
+        )
 
 
 async def _publish_post(
@@ -121,7 +143,7 @@ async def _publish_post(
     if reply_to_id:
         params["reply_to_id"] = reply_to_id
     creation_id = await _create_container(client, user_id, token, **params)
-    await _await_container(client, token, creation_id)
+    _raise_if_container_failed(await _await_container(client, token, creation_id))
     return await _publish_container(client, user_id, token, creation_id)
 
 
@@ -405,7 +427,8 @@ async def post_to_threads(
 
 
 def _root_may_be_live(exc: Exception) -> bool:
-    """False when the root is known to have posted nothing: it failed at CONTAINER creation, or the
+    """False when the root is known to have posted nothing: it failed at CONTAINER creation or its container
+    read ERROR/EXPIRED (`_raise_if_container_failed`, raised on the status read), or the
     publish step was rate-limited (429) or answered code 24, which names the container being published
     as not found: the replies' code 24 retries never doubled a post (docs/decisions.md, rules from
     incidents). The root is held to that evidence and no further, deliberately stricter than the replies'
@@ -524,6 +547,8 @@ async def recent_post_insights(days: int, *, now: datetime | None = None) -> lis
                 for post in page.get("data", []):
                     if time.monotonic() - started >= INSIGHTS_BUDGET_SEC:
                         break
+                    if not isinstance(post, dict) or not post.get("id"):
+                        continue
                     rows.append(await _post_insights(client, post, kind))
                 # Graph paging URLs can carry the access token: strip it, the header authenticates.
                 url, params = _without_token((page.get("paging") or {}).get("next")), None

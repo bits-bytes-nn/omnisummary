@@ -1,4 +1,5 @@
 import time
+from datetime import UTC, datetime
 from unittest.mock import AsyncMock, MagicMock, patch
 from urllib.parse import parse_qs
 
@@ -574,6 +575,48 @@ class TestWireProtocol:
         assert "image_url" not in reply_create
 
     @pytest.mark.asyncio
+    async def test_an_image_container_marked_error_posts_the_root_text_only(self):
+        # Threads usually fails an image AFTER creating its container: the status turns ERROR. Publishing
+        # it anyway answered a 4xx from threads_publish, read as "may be live", and the day posted nothing.
+        recorded: list[httpx.Request] = []
+
+        def handle(request: httpx.Request) -> httpx.Response:
+            recorded.append(request)
+            if request.method == "GET":
+                return httpx.Response(200, json={"status": "ERROR" if request.url.path.endswith("/c1") else "FINISHED"})
+            if request.url.path.endswith("/threads_publish"):
+                return httpx.Response(200, json={"id": f"p{len(recorded)}"})
+            return httpx.Response(200, json={"id": f"c{sum(r.method == 'POST' for r in recorded)}"})
+
+        transport = httpx.MockTransport(handle)
+        real_client = httpx.AsyncClient
+        with patch.object(threads_handler, "resolve_secret", side_effect=["tok", "user1"]):
+            with patch.object(threads_handler, "_upload_image_for_hosting", return_value="https://s3/i.png"):
+                with patch.object(threads_handler.asyncio, "sleep", new=AsyncMock()):
+                    with patch.object(
+                        threads_handler.httpx, "AsyncClient", new=lambda *a, **kw: real_client(transport=transport)
+                    ):
+                        outcome = await post_to_threads(
+                            config=MagicMock(),
+                            root_text="LEAD",
+                            replies=["STORY"],
+                            image_bytes=b"PNG",
+                            image_bucket="b",
+                            image_key="k.png",
+                        )
+        assert outcome.published is True and outcome.with_image is False and not outcome.uncertain
+        posts = [r for r in recorded if r.method == "POST"]
+        # the ERROR container c1 is never published; the text root and the reply are
+        assert [r.url.path for r in posts] == [
+            "/v1.0/user1/threads",
+            "/v1.0/user1/threads",
+            "/v1.0/user1/threads_publish",
+            "/v1.0/user1/threads",
+            "/v1.0/user1/threads_publish",
+        ]
+        assert "image_url" not in self._form(posts[1])
+
+    @pytest.mark.asyncio
     async def test_overlong_reply_is_capped_before_it_reaches_the_api(self):
         # Threads rejects >500 chars outright; the cap has to be applied on the request, not just in
         # the renderer, or one long story 400s the whole reply.
@@ -1111,3 +1154,23 @@ def test_a_failed_post_set_carries_metas_error_code_not_its_message():
     )
     error = meta_error(httpx.HTTPStatusError("x", request=request, response=response))
     assert error == "HTTP 400, code 190, subcode 463, OAuthException"
+
+
+@pytest.mark.asyncio
+async def test_insights_skip_a_post_without_an_id():
+    # One id-less post raised KeyError out of the loop and the run lost every row.
+    def handle(request: httpx.Request) -> httpx.Response:
+        if request.url.path.endswith("/insights"):
+            return httpx.Response(200, json={"data": [{"name": "views", "values": [{"value": 7}]}]})
+        if request.url.path.endswith("/threads") or request.url.path.endswith("/replies"):
+            return httpx.Response(
+                200, json={"data": [{"text": "no id"}, {"id": "p1", "timestamp": "2026-12-19T10:00:00+0000"}]}
+            )
+        return httpx.Response(404, json={})
+
+    transport = httpx.MockTransport(handle)
+    real_client = httpx.AsyncClient
+    with patch.object(threads_handler, "resolve_secret", return_value="tok"):
+        with patch.object(threads_handler.httpx, "AsyncClient", new=lambda *a, **kw: real_client(transport=transport)):
+            rows = await threads_handler.recent_post_insights(7, now=datetime(2026, 12, 19, 12, tzinfo=UTC))
+    assert rows and all(r["id"] == "p1" for r in rows)

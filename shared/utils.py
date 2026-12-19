@@ -82,6 +82,8 @@ async def retry_async(
     (anything stable and per-caller, e.g. a feed URL) when many callers retry the same upstream at
     once, so their retries don't resynchronise into one burst.
     """
+    if max_retries < 1:
+        raise ValueError(f"max_retries must be at least 1, got {max_retries}")
     last_error: BaseException | None = None
     for attempt in range(1, max_retries + 1):
         try:

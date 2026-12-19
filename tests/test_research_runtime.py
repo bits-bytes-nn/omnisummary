@@ -295,3 +295,10 @@ def test_a_non_http_request_logs_one_short_warning_without_its_bytes(caplog, mon
     handler.requestline = "POST /invocations HTTP/1.1"
     handler.log_message('"%s" %s %s', handler.requestline, "200", "-")
     assert [r.levelno for r in caplog.records] == [logging.INFO]
+
+
+def test_the_one_run_model_switch_is_reported_as_ignored_on_the_runtime(tmp_path, monkeypatch):
+    monkeypatch.setenv("OMNISUMMARY_MODELS", "openai.gpt-6.2-sol")
+    with patch.object(research_cli, "invoke_research_runtime", return_value=({"markdown": "", "warnings": []}, 0)):
+        result, _ = research_cli.run(["주제", "--output-dir", str(tmp_path)])
+    assert any("OMNISUMMARY_MODELS is ignored" in w for w in result["warnings"])
