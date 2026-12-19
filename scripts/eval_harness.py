@@ -912,17 +912,25 @@ async def judge_pair(
     folder_a, folder_b = _case_dir(kind, label_a), _case_dir(kind, label_b)
     out = folder_a.parent / f"judge-{output_type}-{label_a}-vs-{label_b}.json"
     previous = json.loads(out.read_text()) if out.exists() else {}
+    judge_model = config.models.for_stage(ModelStage.EVAL_JUDGE)
+    previous_meta = previous.get("meta", {})
+    # A verdict is reused only under the same rubric and the same judge model (a file from before the model
+    # was recorded is taken as the current one).
     cached = {
         (c["case"], c["order"], c["repeat"]): c
         for c in previous.get("calls", [])
-        if previous.get("meta", {}).get("rubric_sha") == r.sha
+        if previous_meta.get("rubric_sha") == r.sha and previous_meta.get("judge_model", judge_model) == judge_model
     }
     judge = (
         bootstrap.language_models(config)
         .get_model(ModelStage.EVAL_JUDGE)
         .with_structured_output(verdict_model(r), method="json_schema", include_raw=True)
     )
+    # `calls` is what the file keeps (reusable later); `current` is what THIS run reached and checked, the only
+    # calls the summary counts: a holdout case, a refused or skipped case, a case outside --cases or a repeat
+    # above --repeats keeps its old verdict in the file but never in the result.
     calls: list[dict] = list(cached.values())
+    current: list[dict] = []
     skipped: dict[str, str] = {}
     refused: list[str] = []
     held: list[str] = []
@@ -974,6 +982,7 @@ async def judge_pair(
                 if hit is not None and hit.get("inputs", inputs) == inputs:
                     # A call from before the fingerprint is taken as judging today's outputs, and stamped.
                     hit["inputs"] = inputs
+                    current.append(hit)
                     continue
                 if hit is not None:
                     # A case re-run under the same label: the old verdict judged other outputs.
@@ -988,13 +997,19 @@ async def judge_pair(
                     skipped[f"{case}/{order}/{repeat}"] = f"{type(e).__name__}: {e}"[:300]
                     logger.warning("%s %s #%d: unreadable verdict (%s)", case, order, repeat, e)
                     continue
-                calls.append({**_call_row(r, answer["parsed"], case, order, repeat), "inputs": inputs})
+                row = {**_call_row(r, answer["parsed"], case, order, repeat), "inputs": inputs}
+                calls.append(row)
+                current.append(row)
                 logger.info("%s %s #%d judged", case, order, repeat)
                 out.write_text(
-                    json.dumps({"meta": {"rubric_sha": r.sha}, "calls": calls}, ensure_ascii=False, indent=1)
+                    json.dumps(
+                        {"meta": {"rubric_sha": r.sha, "judge_model": judge_model}, "calls": calls},
+                        ensure_ascii=False,
+                        indent=1,
+                    )
                 )
     by_case: dict[str, list[dict]] = {}
-    for c in calls:
+    for c in current:
         by_case.setdefault(c["case"], []).append(c)
     # A case is decided only with both orders: one order alone can be position bias.
     complete = {k: v for k, v in by_case.items() if {c["order"] for c in v} == {"a_first", "b_first"}}
@@ -1038,7 +1053,7 @@ async def judge_pair(
         "rubric_sha": r.sha,
         "type": output_type,
         "edition": config.edition,
-        "judge_model": config.models.for_stage(ModelStage.EVAL_JUDGE),
+        "judge_model": judge_model,
         "a": label_a,
         "b": label_b,
         "repeats": repeats,

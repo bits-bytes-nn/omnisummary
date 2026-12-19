@@ -342,7 +342,7 @@ reddit은 서브레딧 전체를 요청 한 번으로 받으니([§4.5](#45-redd
 |------|------|
 | `region`(기본 `ap-northeast-2`), `bedrock_region`(기본 `us-west-2`), `profile`, `project_name`, `stage` | 리소스 리전과 모델 호출 리전, 로컬 실행의 프로파일, 프로젝트와 스테이지 |
 | `timezone` | 다이제스트 날짜의 기준 TZ(기본 `Asia/Seoul`) |
-| `digest_cron_hour` / `digest_cron_minute` | EventBridge 크론(UTC 기준) |
+| `digest_cron_hour` / `digest_cron_minute` | EventBridge 크론(UTC 기준). 주간 판은 분을 0에 가깝게 둔다: 빈 다이제스트 알람의 7일 창은 실행의 데이터 지점이 예정 시각 다음 정시 전에 들어와야 거짓으로 울리지 않는다(실행이 15분 걸리면 44분까지) |
 | `digest_cron_weekday` | 크론의 요일(UTC 기준). `*`(기본)는 매일, `FRI`는 주 1회다. `*`나 요일 하나(이름 또는 번호)만 받고, 목록·범위와 `?`, `L`, `#`은 config 로드에서 거부한다. 매일 도는 판의 규칙 이름은 `-daily-digest`이고 요일을 정한 판은 `-digest-fri`처럼 요일이 붙는다. 여기서 나오는 실행 간격(`days_between_runs`, 매일 1, 주간 7)이 수집 창의 최소 길이(`24 × 간격 + 24 - 실행 시각`), URL 장부 보존 기간(간격보다 길어야 한다), 빈 다이제스트 알람의 평가 기간을 정한다 |
 | `threads_token_refresh_days` | Threads 장기 토큰(60일 만료, 발급 하루 뒤부터 갱신 가능)의 갱신 주기(기본 7일, 59 이하). 주기가 길면 한 번 실패했을 때 다음 시도 전에 토큰이 만료된다. 마지막 갱신이 이 주기 + 2일보다 오래되면 Run Health 알림이 간다([§8](#알림)) |
 | `state_bucket_name`, `s3_prefix` | 상태 버킷(비우면 계정과 리전마다 겹치지 않는 `<project>-<stage>-state-<account>-<region>`, `shared/naming.py`의 `state_bucket_name`. 첫 배포 뒤에는 바꾸지 않는다. 로컬 X/YouTube 동기화는 이름을 직접 읽으므로 그때는 명시한다)과 키 접두사. 다른 판의 설정은 AI판과 같은 `state_bucket_name`을 써야 한다(`deploy.py`가 확인한다) |
@@ -1196,9 +1196,11 @@ D-day 당일과 이후에는 `countdown_after`로 카운트업한다. 코드 기
 **이미지 호스팅.** Threads는 바이트 업로드를 받지 않고 공개 URL만 fetch하니, PNG를 S3에 올리고 단기 presigned URL(`THREADS_IMAGE_URL_TTL_SEC`, 900초)을 Meta에 한 번
 넘긴다(`_upload_image_for_hosting`).
 
-**컨테이너는 처리가 끝난 뒤에 게시한다(`_await_container`).** 텍스트든 이미지든 만든 컨테이너의 상태(`GET /{container-id}?fields=status`)를
+**컨테이너는 처리가 끝난 뒤에 게시한다(`_await_container`).** 텍스트든 이미지든 만든 컨테이너의 상태(`GET /{container-id}?fields=status,error_message`)를
 `THREADS_CONTAINER_POLL_SEC`(3초) 간격으로, 최대 `THREADS_MEDIA_PROCESS_WAIT_SEC`(30초) 확인해 `IN_PROGRESS`를 벗어나면 게시한다. 아직 보이지 않는 컨테이너가 답하는
-400도 진행 중으로 보고, 상태를 읽지 못하면 기다리지 않고 게시한다. code 24 / subcode 4279009("media not found")가 지목하는 id는 root가 아니라 reply 자신의
+400도 진행 중으로 보고, 상태를 읽지 못하면 기다리지 않고 게시한다. 상태가 `ERROR`나 `EXPIRED`면 게시하지 않는다. 그런 컨테이너는
+올라갈 수 없으니 컨테이너 자체가 거절된 것으로 올린다. 이미지 root는 글만으로 다시 올리고(TEXT-ONLY 알림, 사유 `error_message`는 로그에),
+reply는 새 컨테이너로 다시 시도한다. 게시해 보면 `/threads_publish`의 4xx가 '올라갔을 수 있음'으로 읽혀 그날이 통째로 멈췄다. code 24 / subcode 4279009("media not found")가 지목하는 id는 root가 아니라 reply 자신의
 컨테이너다. 만들자마자 게시하면 재시도가 새 컨테이너를 또 곧바로 게시해서 같은 경쟁을 반복한다([결정 기록](decisions.md#장애에서-나온-규칙)). 그래도 code 24가 오면
 다른 일시 오류(400·429·5xx)처럼 `THREADS_REPLY_RETRY_ATTEMPTS`(3)번까지 다시 시도한다.
 
@@ -1524,6 +1526,9 @@ dedup 시드만 날짜별로 건너뛴다.
 bare-list 형식은 읽지 않는다). 호출자(비주얼 Lambda)가 여러 분에 걸친 게시 전에 날짜를 마크하고 실패하면 롤백하는데, `unmark`은 소유권 스코프다. 자기 `run_id`(correlation
 id)일 때만 해제한다. 그러지 않으면 동시 invocation의 실패 롤백이 성공한 게시의 마커를 지우고 다음 실행이 중복 게시한다. read-modify-write 자체는 원자적이 아니지만(락이
 없다), 남의 성공을 내 실패가 지우는 경로는 이 스코프가 막는다(동시 실행은 비주얼 Lambda의 동시 실행 1이 막는다, [§11](#application_stack)).
+원장을 읽지 못하면(S3 오류) 알 수 없는 것으로 보고 아무것도 쓰지 않는다. 읽혔지만 JSON 객체가 아니면(손으로 고치다 깨진 파일) 원문을
+`threads_posted.corrupt.<epoch>.json`으로 옮겨 두고 빈 원장으로 다시 시작한다. 그대로 두면 다시는 쓰이지 않아 이후 모든 게시가 보호 없이 나간다.
+옛 날짜의 재게시 보호는 옮겨 둔 파일의 날짜를 손으로 합쳐야 돌아온다([운영 문서](operations.md#threads-게시-원장이-깨졌을-때)).
 
 **`published_urls_from_snapshots`.** 과거 다이제스트 스냅샷의 `content.items[].url`을 뽑아, dedup이 원장뿐 아니라 AgentCore Memory 히스토리로도 self-heal되게 한다.
 원장이 비어도 작동한다.

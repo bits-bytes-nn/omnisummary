@@ -23,9 +23,9 @@ from shared.naming import STATE_DIR, THREADS_REFRESH_HEARTBEAT, metric_dimension
 # back to bare code defaults).
 CONFIG_TEMPLATE = Path(__file__).resolve().parent.parent / "config" / "config-template.yaml"
 
-# CloudWatch rejects PutMetricAlarm when Period * EvaluationPeriods exceeds one day; the empty-digest
-# alarm sits right on that edge (a 24h period), which is why application_stack carries a note about it.
-_CLOUDWATCH_MAX_ALARM_WINDOW_SEC = 86400
+# CloudWatch rejects PutMetricAlarm when Period * EvaluationPeriods exceeds 7 days (periods of an hour or more);
+# a weekly edition's empty-digest alarm sits right on that edge (one 7-day period).
+_CLOUDWATCH_MAX_ALARM_WINDOW_SEC = 604800
 # The share of a function's configured Timeout its Duration alarm fires at (application_stack's 0.9):
 # Errors also counts a timeout; this one catches a run that finished within 10% of its timeout.
 _TIMEOUT_ALARM_THRESHOLD_RATIO = 0.9
@@ -347,15 +347,16 @@ class TestApplicationStack:
             # The topic by its name (the foundation's alerts topic), never an export.
             assert all(":omnisummary-dev-alerts" in json.dumps(action) for action in actions), logical_id
 
-    def test_no_alarm_exceeds_cloudwatchs_one_day_evaluation_window(self, templates):
-        # application_stack carries an explicit deploy-time hazard note: CloudWatch rejects
-        # PutMetricAlarm when Period * EvaluationPeriods exceeds 86400s. Nothing checked it, so the
+    def test_no_alarm_exceeds_cloudwatchs_evaluation_window(self, templates):
+        # CloudWatch rejects PutMetricAlarm when Period * EvaluationPeriods exceeds its limit. Nothing checked it, so the
         # template synthesized clean and was rejected at deploy — the worst place to find out.
         _, app = templates
         for logical_id, alarm in app.find_resources("AWS::CloudWatch::Alarm").items():
             props = alarm["Properties"]
             window = int(props["Period"]) * int(props["EvaluationPeriods"])
-            assert window <= _CLOUDWATCH_MAX_ALARM_WINDOW_SEC, f"{logical_id} evaluates {window}s"
+            # 7 days only for periods of an hour or more; a shorter period is still held to one day.
+            limit = _CLOUDWATCH_MAX_ALARM_WINDOW_SEC if int(props["Period"]) >= 3600 else 86400
+            assert window <= limit, f"{logical_id} evaluates {window}s"
 
     def test_each_timeout_alarm_tracks_its_own_functions_timeout(self, templates):
         # A timeout alarm whose threshold drifts from the function's configured Timeout either fires

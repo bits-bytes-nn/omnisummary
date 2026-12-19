@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import json
+import time
 from datetime import date
 
 from application.ports import StateReadError, StateStore
@@ -42,15 +44,34 @@ class ThreadsPostLedger:
         self.store = store
 
     def _marks(self) -> dict[str, str] | None:
-        """Return {iso_date: owner_run_id}. None when the store could not be READ — the caller must
-        then treat the ledger as unknown and write nothing (a blind write would erase every date)."""
+        """Return {iso_date: owner_run_id}. None when the store could not be READ — the caller must then treat
+        the ledger as unknown and write nothing (a blind write would erase every date). A ledger that reads but is
+        not a JSON object (a hand edit, a partial write) is copied aside first, then started fresh: left in place
+        it would never be written again and every later run would post unprotected."""
         try:
-            data = self.store.read_json(THREADS_POSTED_KEY, default={})
+            raw = self.store.read(THREADS_POSTED_KEY)
+        except UnicodeDecodeError:
+            # Bytes that are not text cannot be copied aside as text: unknown, so nothing is written over them.
+            logger.error("Threads post ledger is not UTF-8; treating post history as unknown")
+            return None
         except StateReadError as e:
             logger.error("Threads post ledger unreadable (%s); treating post history as unknown", e)
             return None
+        if not raw:
+            return {}
+        try:
+            data = json.loads(raw)
+        except ValueError:
+            data = None
         if isinstance(data, dict):
             return {k: v for k, v in data.items() if isinstance(k, str) and isinstance(v, str)}
+        aside = f"{THREADS_POSTED_KEY.removesuffix('.json')}.corrupt.{int(time.time())}.json"
+        try:
+            self.store.write(aside, raw)
+        except Exception as e:
+            logger.error("Threads post ledger is corrupt and could not be copied aside (%s); not touching it", e)
+            return None
+        logger.error("Threads post ledger was not a JSON object; copied to %s and started fresh", aside)
         return {}
 
     def _write(self, marks: dict[str, str]) -> None:

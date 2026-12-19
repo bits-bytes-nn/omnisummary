@@ -449,3 +449,15 @@ def test_off_aws_without_a_profile_secrets_are_read_in_the_configs_region(monkey
     monkeypatch.setattr(aws_module, "is_running_in_aws", lambda: True)
     _REAL_SSM_CLIENT()
     assert session.return_value.client.call_args.kwargs["region_name"] == "us-west-2"
+
+
+def test_retry_async_refuses_zero_attempts():
+    import asyncio
+
+    from shared.utils import retry_async
+
+    async def ok():
+        return 1
+
+    with pytest.raises(ValueError, match="at least 1"):
+        asyncio.run(retry_async(ok, max_retries=0, backoff_sec=0))
