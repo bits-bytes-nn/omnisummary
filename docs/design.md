@@ -99,7 +99,7 @@ entrypoints  →  adapters  →  application  →  domain  →  shared
 | `research_cli.py` | 딥 리서치 클라이언트. AgentCore Runtime을 `.env`의 클라이언트 자격증명으로 부르고(`--local`은 이 프로세스에서 실행) JSON 한 개를 stdout에 쓴다 |
 | `recall_cli.py` | 다이제스트 메모리 조회 CLI(`digest [DATE]`, `trends`). 모델 호출 없는 무료 읽기 전용이고 JSON 한 개를 쓴다. 종료 코드는 0/1/2이고, `failed`는 저장소를 못 읽었다는 뜻, `found: false`는 저장된 것이 없다는 뜻이다. 잘못된 인자도 `status: "rejected"` JSON과 종료 코드 2로 돌려준다. argparse 기본 동작은 stdout을 비운 채 stderr에 사용법을 찍어 JSON 한 개라는 계약을 깨기 때문이고, 같은 이유로 `-h`가 없다 |
 | `infrastructure/` | CDK `foundation_stack`, `application_stack`, `research_stack`(AgentCore Runtime, Cognito 앱 클라이언트, 역할), 다른 스택이 기반 스택 리소스를 찾는 `foundation_refs.py`, 스택 태그(`tagging.py`) |
-| `scripts/` | `release.sh`(배포, [운영 문서](operations.md#배포)), `deploy.py`, `put_secrets.py`, `put_inference_profiles.py`, `ci_synth.py`, `sync_to_s3.py <rsshub\|youtube>`, `sync_all_to_s3.sh`(두 소스를 차례로 sync한다), `sample_digest.py <out_path> [cache_path]`(`run_pipeline(dry_run=True)`로 오늘 실행과 같은 프롬프트를 만들어 다이제스트를 파일로 쓴다. 게시하지 않는다), `sample_visual_brief.py <날짜> <out_dir> [--render] [--recent-comics FILE]`(저장된 스냅샷으로 그날 만화의 플랜과 브리프를 쓰고, `--render`면 그린다. 게시하지 않는다), `cost_report.py`(배포된 로그로 일별·단계별 비용, 읽기 전용), `eval_harness.py`(저장된 날로 블라인드 양순서 판정), `web_ab.py`(웹 검색 knob의 라이브 A/B, 게시하지 않는다), `render_excalidraw.mjs` |
+| `scripts/` | `release.sh`(배포, [운영 문서](operations.md#배포)), `deploy.py`, `put_secrets.py`, `put_inference_profiles.py`, `ci_synth.py`, `sync_to_s3.py <rsshub\|youtube>`, `sync_all_to_s3.sh`(두 소스를 차례로 sync한다), `sample_digest.py <out_path> [cache_path]`(`run_pipeline(dry_run=True)`로 오늘 실행과 같은 프롬프트를 만들어 다이제스트를 파일로 쓴다. 게시하지 않는다), `sample_visual_brief.py <날짜> <out_dir> [--render] [--recent-comics FILE]`(저장된 스냅샷으로 그날 만화의 플랜과 브리프를 쓰고, `--render`면 그린다. 게시하지 않는다), `cost_report.py`(배포된 로그로 일별·단계별 비용, 읽기 전용), `eval_harness.py`(저장된 날로 블라인드 양순서 판정), `web_ab.py`(웹 검색 knob의 라이브 A/B, 게시하지 않는다) |
 
 **경계는 CI가 검사한다.** `uv run lint-imports`가 pyproject의 `[tool.importlinter]` 계약 세 개를 본다. 계층은 위 순서로만
 import할 수 있고, `application`·`domain`·`shared`는 외부 시스템의 클라이언트(boto3, botocore, httpx, openai, strands,
@@ -2234,10 +2234,6 @@ uv run pre-commit install                               # 1회 — 커밋 전 �
 태그)는 `RESEARCH_IMAGE_REF`로 같은 방식으로 넘긴다. `FOUNDATION_ONLY=1`은 bootstrap과 빈 계정의 첫 foundation 배포에만 쓴다. 배포된 계정에서 쓰면 foundation만 합성되어
 `cdk deploy --all`이 application·research 스택을 조용히 건너뛰고 이미지 digest 고정 검사도 지나친다.
 
-**다이어그램.** README가 싣는 두 그림은 관리 방식이 다르다.
-
-- `docs/diagrams/architecture.drawio`는 손으로 편집하고 `drawio -x -f png -s 2 -b 10 -o docs/diagrams/architecture.png docs/diagrams/architecture.drawio`로 내보낸다. `-e`는 쓰지
-  않는다(하류 이미지 처리가 깨진다).
-- `docs/diagrams/concept-pipeline.excalidraw`는 제자리에서 편집하고
-  `node scripts/render_excalidraw.mjs docs/diagrams/concept-pipeline.excalidraw docs/diagrams/concept-pipeline.png`로 다시 그린다. 이 스크립트는 폰트를 임베드한 SVG를 헤드리스
-  브라우저로 캡처해 손글씨 폰트를 살린다. 일반 `excalidraw-to-png` 경로는 resvg로 래스터화하면서 임베드 폰트를 버리고 sans-serif로 떨어진다.
+**다이어그램.** README가 싣는 두 그림(`docs/diagrams/architecture.drawio`, `docs/diagrams/concept-pipeline.drawio`)은 draw.io 원본을 손으로
+편집하고 `drawio -x -f png -s 2 -b 20 -o docs/diagrams/<이름>.png docs/diagrams/<이름>.drawio`로 2배 크기로 내보낸다. 글꼴은 Helvetica,
+제목 아래에 이탤릭 부제를 둔다. `-e`(PNG에 XML 내장)는 쓰지 않는다(하류 이미지 처리가 깨진다). 원본이 저장소에 있으니 내장할 이유도 없다.
