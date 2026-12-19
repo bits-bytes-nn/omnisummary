@@ -20,7 +20,7 @@ RUN apt-get update && apt-get -y upgrade && rm -rf /var/lib/apt/lists/*
 # could ship a dependency set no test had ever run against. Dependencies are installed BEFORE the
 # source is copied so a code-only change reuses this layer.
 COPY pyproject.toml uv.lock ./
-RUN pip install --no-cache-dir --upgrade pip uv==0.6.14 && \
+RUN pip install --no-cache-dir --upgrade pip uv==0.13.15 && \
     uv export --frozen --no-dev --no-emit-project -o /tmp/requirements.txt && \
     uv pip install --system --no-cache -r /tmp/requirements.txt && \
     rm /tmp/requirements.txt

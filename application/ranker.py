@@ -35,7 +35,6 @@ def _stop_reason(message: Any) -> str:
 
 
 class ContentRanker:
-
     def __init__(self, config: PipelineConfig, models: LanguageModels, paid_check: PaidPageCheck | None = None) -> None:
         self.config = config
         self.models = models

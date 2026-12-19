@@ -179,7 +179,7 @@ data. If a figure or title is implied but not present, omit it. General framing 
 fine; invented specifics are not."""
 
     human_prompt_template = (
-        "Here are today's top ranked items:\n\n{items_text}\n\n" "Ongoing trends from recent days:\n\n{trends_context}"
+        "Here are today's top ranked items:\n\n{items_text}\n\nOngoing trends from recent days:\n\n{trends_context}"
     )
 
 

@@ -10,14 +10,15 @@ on:
     - cron: "0 0 * * 1"
 
 concurrency:
-  group: ci-${{ github.workflow }}-${{ github.ref }}
+  # The event is in the group, so the weekly scheduled run is never cancelled by a push to main (or the reverse).
+  group: ci-${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
   cancel-in-progress: true
 
 permissions:
   contents: read
 
 env:
-  UV_VERSION: "0.6.14"
+  UV_VERSION: "0.13.15"
 
 jobs:
   lint:
@@ -50,8 +51,8 @@ jobs:
         run: uv sync --frozen --extra dev
       - name: Ruff lint
         run: uv run ruff check .
-      - name: Black format check
-        run: uv run black --check .
+      - name: Ruff format check
+        run: uv run ruff format --check .
       # Type-check the WHOLE repo (excludes live in [tool.mypy] exclude: references, tests,
       # cdk.out, node_modules). The old explicit path list silently left new top-level modules
       # and scripts/ unchecked.

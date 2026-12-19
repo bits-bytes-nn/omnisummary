@@ -311,13 +311,13 @@ One source is `uv run python scripts/sync_to_s3.py rsshub` (or `youtube`). A par
 uv sync --extra dev                 # pytest, mypy, pre-commit, import-linter, CDK library, the research extra
 uv run python -m pytest tests/      # hermetic: no network, AWS or real secrets
 uv run lint-imports                 # ports-and-adapters dependency direction
-uv run pre-commit install           # ruff, black, file checks, uv lock --check on every commit
+uv run pre-commit install           # ruff (lint + format), file checks, gitleaks, uv lock --check on every commit
 uv run pre-commit run --all-files
 uv run mypy .
 npx cdk synth -a "uv run python scripts/ci_synth.py"
 ```
 
-Regenerate the lockfile with `uvx --from uv==0.6.14 uv lock`. CI and the Dockerfile pin uv 0.6.14; a newer uv rewrites the lock's revision, and 0.6.14's `uv lock --check` then fails.
+Regenerate the lockfile with `uvx --from uv==0.13.15 uv lock`. CI and the Dockerfile pin uv 0.13.15; a newer uv rewrites the lock's revision, and 0.13.15's `uv lock --check` then fails.
 
 The code follows ports and adapters. Dependencies point inward only, and CI checks it:
 

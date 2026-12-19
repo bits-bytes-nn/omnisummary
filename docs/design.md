@@ -2097,7 +2097,7 @@ Timeout, 판마다 EmptyDigest, DLQ 하나.
 
 ### 테스트 (`tests/`, pytest, `asyncio_mode=auto`)
 
-테스트는 `uv run python -m pytest tests/ --cov`로 돌리고, 커버리지 게이트는 90%(`pyproject.toml`의 `fail_under`)다. CI는 그 밖에 ruff, black, mypy, `lint-imports`,
+테스트는 `uv run python -m pytest tests/ --cov`로 돌리고, 커버리지 게이트는 90%(`pyproject.toml`의 `fail_under`)다. CI는 그 밖에 ruff(lint, format), mypy, `lint-imports`,
 `uv lock --check`, CDK synth, `shellcheck scripts/*.sh`(배포 경로인 `release.sh`)를 돈다. 게이트는 측정값을 따라 움직여야 한다. 10포인트 이상 낮게 방치된 게이트는 진짜 회귀를
 오타만큼이나 편하게 통과시킨다. CDK 스택 테스트(`test_infrastructure.py`, `test_research_stack.py`)는 `aws_cdk`가 Node.js로 돌아서 로컬에서 Node가 없으면 이 두 모듈만 건너뛴다.
 CI(`CI` 환경 변수가 있을 때)에서는 건너뛰지 않고 실패한다. 전체 테스트를 돌리려면 Node.js가 필요하다.
@@ -2142,7 +2142,7 @@ S3 읽기로 이어질 수 있어서, 빠뜨린 stub이 그 자리에서 실패�
 
 **락파일 고정.** `uv lock --check`와 모든 잡의 `uv sync --frozen`으로, 리뷰되고 테스트된 것과 다른 버전이 조용히 해석되지 않게 한다.
 
-**lint와 타입 체크.** ruff와 black `--check`, 그리고 `mypy .`로 레포 전체를 본다. 검사 경로를 열거하지 않고 제외만 `[tool.mypy] exclude`에 둔다. 열거식은 새로 생긴 최상위 모듈을
+**lint와 타입 체크.** `ruff check`와 `ruff format --check`, 그리고 `mypy .`로 레포 전체를 본다. 검사 경로를 열거하지 않고 제외만 `[tool.mypy] exclude`에 둔다. 열거식은 새로 생긴 최상위 모듈을
 조용히 게이트 밖에 남긴다. `lint-imports`가 계층 계약을 검사한다([§2](#2-저장소-구조)).
 
 **테스트와 커버리지 게이트.** 범위와 `fail_under`가 `pyproject.toml`(`[tool.coverage.*]`)에 있어서 커맨드라인 수정으로 좁혀지지 않는다.
@@ -2178,11 +2178,11 @@ entrypoints.image_check`를 판마다(AI판, `OMNISUMMARY_EDITION=invest`, `=aws
 push와 PR 외에 매주 월요일 00:00 UTC에도 돈다. 해소 순서는 `uv lock --upgrade-package <pkg>`, 미사용 의존성 제거, 상한 완화이며 `--ignore-vuln`은 도달 불가를 코드로 확인한 뒤의
 마지막 수단이다.
 
-**uv 버전은 하나다.** CI의 `UV_VERSION`과 Dockerfile이 0.6.14로 같다. 더 새 uv로 `uv lock`을 돌리면 잠금 파일의 `revision`이 바뀌어 0.6.14의 `uv lock --check`가 실패하니, 잠금
-파일은 `uvx --from uv==0.6.14 uv lock`으로 갱신한다.
+**uv 버전은 하나다.** CI의 `UV_VERSION`과 Dockerfile이 0.13.15로 같다. 버전이 다른 uv로 `uv lock`을 돌리면 잠금 파일의 `revision`이 바뀔 수 있어 CI의 `uv lock --check`가 실패하니, 잠금
+파일은 `uvx --from uv==0.13.15 uv lock`으로 갱신한다. uv를 올릴 때는 이 세 곳(CI, Dockerfile, pre-commit의 잠금 검사)과 문서를 같이 바꾼다.
 
 **액션 고정과 워크플로 검사.** 서드파티 액션은 커밋 SHA로 고정하고(주석에 메이저 태그), 모든 checkout은 `persist-credentials: false`다. `.github/dependabot.yml`이 GitHub Actions와
-npm(고정한 CDK CLI)을 매주 갱신한다(minor와 patch는 한 PR로 묶는다). Python은 dependabot 대상이 아니다. 그쪽 uv가 잠금 파일의 revision을 다시 써서 CI의 uv 0.6.14가 거부한다.
+npm(고정한 CDK CLI)을 매주 갱신한다(minor와 patch는 한 PR로 묶는다). Python은 dependabot 대상이 아니다. 그쪽 uv가 잠금 파일의 revision을 다시 써서 CI의 uv 0.13.15가 거부한다.
 잠금 파일 갱신은 위의 주간 pip-audit가 신호를 준다. 기반 이미지도 ARG로 지정해 자동 갱신되지 않으니 운영 문서의 수동 절차를 따른다. `.github/workflows/workflow-lint.yml`은
 체크섬을 검증한 actionlint로 워크플로와 내장 셸 스크립트를 shellcheck까지 검사한다.
 
@@ -2196,8 +2196,8 @@ import해도 리서치 에이전트(Strands)는 로드되지 않는다.
 PermissionError로 죽는다. 프로덕션은 `is_running_in_aws()` 가드 안이라 무사하지만 CI 임포트 검사와 읽기 전용 체크아웃, 샌드박스가 모두 해당된다. mkdir과 FileHandler 열기 둘 다
 실패하면 콘솔 전용으로 degrade한다. `.dockerignore`는 `.env`와 `.venv`, `logs/`, `cdk.out`을 빌드 컨텍스트에서 뺀다.
 
-**pre-commit (`.pre-commit-config.yaml`, `uv run pre-commit install`).** pre-commit은 dev extra에 들어 있다. ruff와 black, YAML/JSON, 파일 끝·공백, private-key 탐지,
-`uv lock --check`를 커밋 전에 돌린다. mypy는 의도적으로 훅에서 뺐다. 전체 의존성 해석이 필요하고 느려서, 사람들이 `--no-verify`를 쓰기 시작하면 얻는 것보다 잃는 게 크다.
+**pre-commit (`.pre-commit-config.yaml`, `uv run pre-commit install`).** pre-commit은 dev extra에 들어 있다. ruff(lint, format), `lint-imports`, YAML/JSON, 파일 끝·공백, private-key 탐지,
+gitleaks(스테이징한 변경), `uv lock --check`를 커밋 전에 돌린다. mypy는 의도적으로 훅에서 뺐다. 전체 의존성 해석이 필요하고 느려서, 사람들이 `--no-verify`를 쓰기 시작하면 얻는 것보다 잃는 게 크다.
 
 ## 14. 주요 명령어
 
@@ -2214,7 +2214,7 @@ uv run python scripts/sample_visual_brief.py <날짜> /tmp/vis [--render]  # 저
 ./scripts/sync_all_to_s3.sh                             # 로컬 → S3: X(RSSHub, 꺼져 있으면 컨테이너를 켠다) + YouTube
 uv run python scripts/sync_to_s3.py rsshub              # 소스 하나만
 uv run python -m pytest tests/ -v                       # 테스트
-uv run pre-commit run --all-files                       # ruff, black, 파일 검사, uv lock --check
+uv run pre-commit run --all-files                       # ruff, 파일 검사, gitleaks, uv lock --check
 uv run mypy .                                           # 레포 전체 타입 체크
 uv run lint-imports                                     # 계층 의존 방향(포트와 어댑터) 검사
 npx cdk synth -a "uv run python scripts/ci_synth.py"    # 오프라인 CDK synth(레포에 고정한 CLI, 판 템플릿 포함)

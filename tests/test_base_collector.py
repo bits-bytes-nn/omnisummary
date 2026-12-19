@@ -760,7 +760,7 @@ def test_an_empty_content_element_does_not_hide_the_summary():
     now = datetime.now(UTC)
     xml = f"""<?xml version="1.0"?><rss version="2.0" xmlns:content="http://purl.org/rss/1.0/modules/content/">
     <channel><item><title>T</title><link>https://e.com/a</link><description>The real summary.</description>
-    <content:encoded><![CDATA[]]></content:encoded><pubDate>{now.strftime('%a, %d %b %Y %H:%M:%S +0000')}</pubDate>
+    <content:encoded><![CDATA[]]></content:encoded><pubDate>{now.strftime("%a, %d %b %Y %H:%M:%S +0000")}</pubDate>
     </item></channel></rss>"""
     items = parse_feed_entries(
         feedparser.parse(xml),

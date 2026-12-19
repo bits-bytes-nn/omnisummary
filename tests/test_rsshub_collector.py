@@ -250,7 +250,6 @@ class TestAccountRetries:
 
 
 class TestFailureHint:
-
     @pytest.mark.asyncio
     async def test_hint_names_twitter_cookies_when_x_feeds_fail(self, monkeypatch):
         monkeypatch.delenv("STATE_BUCKET", raising=False)

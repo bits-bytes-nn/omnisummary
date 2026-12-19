@@ -99,7 +99,7 @@ def test_the_cli_reads_through_the_runtime_by_default_and_in_process_with_local(
 
     calls = []
     monkeypatch.setattr(
-        cli, "invoke_research_runtime", lambda payload: (calls.append(payload) or ({"status": "succeeded"}, 0))
+        cli, "invoke_research_runtime", lambda payload: calls.append(payload) or ({"status": "succeeded"}, 0)
     )
     monkeypatch.setattr(sys, "argv", ["recall_cli.py", "trends", "--edition", "invest"])
     with pytest.raises(SystemExit) as done:

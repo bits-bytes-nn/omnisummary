@@ -283,8 +283,9 @@ SOURCE_DESCRIPTORS: dict[SourceType, SourceDescriptor] = {
         ),
         label=lambda item: f"{item.author} 리서치" if item.author else "",
         # The report's date rides in the source line: the investing rules name and DATE every analyst view.
-        tag=lambda item: f"{item.author or '증권사'} 리서치"
-        + (f" · {item.metadata['day'][5:]}" if item.metadata.get("day") else ""),
+        tag=lambda item: (
+            f"{item.author or '증권사'} 리서치" + (f" · {item.metadata['day'][5:]}" if item.metadata.get("day") else "")
+        ),
         metrics=_no_metrics,
     ),
     SourceType.RSS: SourceDescriptor(
@@ -322,9 +323,9 @@ SOURCE_DESCRIPTORS: dict[SourceType, SourceDescriptor] = {
 # A SourceType with no descriptor would silently take every fall-through default at once: no origin
 # key (so no max_per_origin, no pin seeding), no Origin line in the ranking prompt, and no source tag
 # in the digest. Same shape as PipelineConfig's source_slots validator — fail at import, not at 19:00.
-assert set(SOURCE_DESCRIPTORS) == set(
-    SourceType
-), f"SOURCE_DESCRIPTORS is missing an entry for {sorted(s.value for s in SourceType if s not in SOURCE_DESCRIPTORS)}"
+assert set(SOURCE_DESCRIPTORS) == set(SourceType), (
+    f"SOURCE_DESCRIPTORS is missing an entry for {sorted(s.value for s in SourceType if s not in SOURCE_DESCRIPTORS)}"
+)
 
 
 def resolve_origin_key(item: CollectedItem) -> str | None:

@@ -53,13 +53,13 @@ uv run python scripts/sync_to_s3.py rsshub      # One source
 uv sync --extra dev                             # once — the dev extra carries pytest, mypy, pre-commit, CDK
 uv run python -m pytest tests/ -v               # Tests (no Node.js: the CDK stack tests skip locally, fail in CI)
 uv run lint-imports                             # Ports-and-adapters dependency direction
-uv run pre-commit install                       # once — ruff, black, file checks, uv lock --check before commit
+uv run pre-commit install                       # once — ruff (lint + format), lint-imports, file checks, gitleaks, uv lock --check before commit
 
 scripts/release.sh                              # Deploy the pushed, CI-green HEAD of main (docs/operations.md §배포)
 uv run python scripts/put_secrets.py            # Write the SSM secrets after a stack creates their placeholders
 uv run python scripts/put_inference_profiles.py # Tagged Bedrock profiles for cost attribution, again after a stage model changes
-# Lockfile: regenerate with `uvx --from uv==0.6.14 uv lock` (CI and the Dockerfile pin uv 0.6.14; a newer
-# uv rewrites the lock revision and 0.6.14's `uv lock --check` then fails).
+# Lockfile: regenerate with `uvx --from uv==0.13.15 uv lock` (CI and the Dockerfile pin uv 0.13.15; a newer
+# uv rewrites the lock revision and 0.13.15's `uv lock --check` then fails).
 ```
 
 ## Editions
