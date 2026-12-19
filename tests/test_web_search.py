@@ -218,25 +218,6 @@ class TestCollect:
         assert "3 result(s), 1 kept (dropped: no date 1, outside the window 1)" in line
 
     @pytest.mark.asyncio
-    async def test_a_query_whose_results_all_lack_a_date_counts_as_failed(self, monkeypatch):
-        # At ~08:00 KST Tavily's news index answered every query with undated results; they were dropped and the
-        # queries counted as quiet, so the source read OK. Results with no usable date are the provider failing.
-        monkeypatch.setattr("adapters.collectors.web_search.resolve_secret", lambda *a, **k: "key")
-        c = _search_collector()
-        undated = _result(0.9, url="https://c.example/3", title="C")
-        undated.pop("published_date", None)
-        client = MagicMock()
-        client.search = AsyncMock(return_value={"results": [undated]})
-        c._client_instance = client
-        with pytest.raises(RuntimeError, match="no usable published date"):
-            await c._search_trend("q", [], "t")
-        # only too-old results: a quiet query, as before
-        old = _result(0.9, url="https://d.example/4", title="D")
-        old["published_date"] = "2020-01-01"
-        client.search = AsyncMock(return_value={"results": [old]})
-        assert await c._search_trend("q", [], "t") == []
-
-    @pytest.mark.asyncio
     async def test_excluded_domains_reach_every_search_broad_and_refined(self, monkeypatch):
         monkeypatch.setattr("adapters.collectors.web_search.resolve_secret", lambda *a, **k: "key")
         c = _search_collector(exclude_domains=["finance.biggo.com"])

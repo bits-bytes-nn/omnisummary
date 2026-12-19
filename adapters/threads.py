@@ -86,7 +86,7 @@ async def _await_container(client: httpx.AsyncClient, token: str, creation_id: s
         try:
             resp = await client.get(
                 f"{THREADS_API_BASE}/{creation_id}",
-                params={"fields": "status"},
+                params={"fields": "status,error_message"},
                 headers={"Authorization": f"Bearer {token}"},
             )
             ready = resp.status_code == 200 and resp.json().get("status") != "IN_PROGRESS"
@@ -106,16 +106,17 @@ def _raise_if_container_failed(status_answer: httpx.Response | None) -> None:
     if status_answer is None or status_answer.status_code != 200:
         return
     try:
-        status = status_answer.json().get("status")
-    except ValueError:
+        answer = status_answer.json()
+        status = answer.get("status")
+    except (ValueError, AttributeError):
         return
     if status in ("ERROR", "EXPIRED"):
+        # error_message is Threads' reason (e.g. the image could not be fetched); error_detail logs this body.
+        reason = f"container status {status}: {answer.get('error_message') or 'no reason given'}"
         raise httpx.HTTPStatusError(
-            f"Threads container status {status}",
+            f"Threads {reason}",
             request=status_answer.request,
-            response=httpx.Response(
-                400, json={"error": {"message": f"container status {status}"}}, request=status_answer.request
-            ),
+            response=httpx.Response(400, json={"error": {"message": reason}}, request=status_answer.request),
         )
 
 

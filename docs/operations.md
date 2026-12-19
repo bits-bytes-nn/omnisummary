@@ -122,7 +122,6 @@ aws logs filter-log-events --profile <profile> --region <region> --log-group-nam
 | `FAILED` + `pay-as-you-go limit` | Tavily 종량제 한도에 걸려 웹 검색, RSS 본문 보강, 근거 시사점 검색이 모두 멈췄다 | Tavily 대시보드에서 한도를 올린다. 로컬 평가와 운영이 같은 키를 쓰면 한도도 함께 쓰니, 평가를 많이 돌린 날에는 다음 실행 전에 남은 한도를 본다. OpenAI 지출 한도도 같다 |
 | `STALE` | X나 YouTube 적재 파일이 `park_max_age_hours`(기본 12시간)보다 오래됐다. 그 판의 동기화가 실패했거나 돌지 않았다. 동기화의 일부 실패도 상세에 함께 적힌다 | 동기화를 돌리는 컴퓨터가 그 시각에 켜져 있었는지(잠든 사이의 cron은 실행되지 않는다), Docker와 `rsshub` 컨테이너가 떠 있었는지, cron 로그(`logs/sync.log`)를 본다. 하루 건너뛴 것은 다음 정상 동기화가 다시 읽어 와 복구된다(이틀 연속이면 앞날은 잃는다) |
 | `DEGRADED` | 입력의 일부만 응답했다 | 보고서의 상세를 본다. X라면 쿠키 만료가 흔한 원인이다. README의 [RSSHub로 X 읽기](../README.ko.md#rsshub로-x-읽기)에 따라 쿠키를 새로 받아 컨테이너를 다시 만들고, 아래 'X 쿠키를 갱신한 뒤'로 확인한다 |
-| `DEGRADED`/`FAILED` + `no usable published date` | Tavily가 결과를 돌려줬지만 날짜가 하나도 없었다(뉴스 색인 쪽 문제) | 대개 몇 시간 안에 풀린다. 다음 실행이 정상이면 할 일이 없다. 이틀 넘게 이어지면 Tavily 상태와 `topic="news"` 응답을 확인한다 |
 | `EMPTY` | `collectors.alert_on_empty`에 적은 소스가 0건이다 | 피드 주소나 API 키를 확인한다 |
 
 ### X 쿠키를 갱신한 뒤
