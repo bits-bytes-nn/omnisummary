@@ -94,6 +94,12 @@ aws logs filter-log-events --profile <profile> --region <region> --log-group-nam
 실패하면 발표문만으로 쓴다). 만화를 그리지 않으므로(`pipeline.enable_comic: false`) 글만 올라가도 TEXT-ONLY 알림이 오지 않는다.
 빈 다이제스트 알람이 잡는 범위는 [CloudWatch 알람](#cloudwatch-알람) 표의 `AwsEmptyDigestAlarm` 행을 본다.
 
+### Threads 게시 원장이 깨졌을 때
+
+digest·visual 로그에 `Threads post ledger was not a JSON object; copied to …`가 보이면, 원장이 깨져 옮겨 두고 새로 시작한 것이다. 새 원장에는
+그 뒤에 게시한 날만 있어서 옛 날짜를 다시 올리면 중복 게시가 된다. 옮겨 둔 파일(`<s3_prefix>/digest_state/threads_posted.corrupt.<epoch>.json`)을
+받아 읽을 수 있는 `"YYYY-MM-DD": "<run_id>"` 쌍을 지금 원장(`threads_posted.json`)에 합쳐 다시 올린다. 실행 사이에 한다.
+
 ## 알림을 받았을 때
 
 알림 메일 제목은 `[<project>/<stage>] <이벤트> — <상태>`이고, AI/ML판이 아닌 판은 스테이지 뒤에 판 이름이 붙는다(예:

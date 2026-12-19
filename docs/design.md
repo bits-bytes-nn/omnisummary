@@ -1526,6 +1526,9 @@ dedup 시드만 날짜별로 건너뛴다.
 bare-list 형식은 읽지 않는다). 호출자(비주얼 Lambda)가 여러 분에 걸친 게시 전에 날짜를 마크하고 실패하면 롤백하는데, `unmark`은 소유권 스코프다. 자기 `run_id`(correlation
 id)일 때만 해제한다. 그러지 않으면 동시 invocation의 실패 롤백이 성공한 게시의 마커를 지우고 다음 실행이 중복 게시한다. read-modify-write 자체는 원자적이 아니지만(락이
 없다), 남의 성공을 내 실패가 지우는 경로는 이 스코프가 막는다(동시 실행은 비주얼 Lambda의 동시 실행 1이 막는다, [§11](#application_stack)).
+원장을 읽지 못하면(S3 오류) 알 수 없는 것으로 보고 아무것도 쓰지 않는다. 읽혔지만 JSON 객체가 아니면(손으로 고치다 깨진 파일) 원문을
+`threads_posted.corrupt.<epoch>.json`으로 옮겨 두고 빈 원장으로 다시 시작한다. 그대로 두면 다시는 쓰이지 않아 이후 모든 게시가 보호 없이 나간다.
+옛 날짜의 재게시 보호는 옮겨 둔 파일의 날짜를 손으로 합쳐야 돌아온다([운영 문서](operations.md#threads-게시-원장이-깨졌을-때)).
 
 **`published_urls_from_snapshots`.** 과거 다이제스트 스냅샷의 `content.items[].url`을 뽑아, dedup이 원장뿐 아니라 AgentCore Memory 히스토리로도 self-heal되게 한다.
 원장이 비어도 작동한다.

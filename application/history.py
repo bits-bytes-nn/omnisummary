@@ -50,6 +50,10 @@ class ThreadsPostLedger:
         it would never be written again and every later run would post unprotected."""
         try:
             raw = self.store.read(THREADS_POSTED_KEY)
+        except UnicodeDecodeError:
+            # Bytes that are not text cannot be copied aside as text: unknown, so nothing is written over them.
+            logger.error("Threads post ledger is not UTF-8; treating post history as unknown")
+            return None
         except StateReadError as e:
             logger.error("Threads post ledger unreadable (%s); treating post history as unknown", e)
             return None
