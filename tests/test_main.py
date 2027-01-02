@@ -12,6 +12,7 @@ from shared.constants import SourceType
 @pytest.fixture(autouse=True)
 def _adapters(monkeypatch):
     monkeypatch.setattr(main, "bootstrap", MagicMock())
+    monkeypatch.setattr(main, "credentials_problem", lambda aws: "")
 
 
 @pytest.mark.parametrize(
@@ -32,6 +33,18 @@ async def test_a_date_already_on_threads_runs_only_when_asked(argv, collects):
                         code = await main.main()
     assert collect.await_count == (1 if collects else 0)
     assert code == (1 if collects else 0)  # collecting nothing is a failure; a skipped posted day is not
+
+
+async def test_missing_aws_credentials_stop_the_run_before_anything_is_collected(monkeypatch, caplog):
+    config = MagicMock()
+    config.aws.timezone = "Asia/Seoul"
+    monkeypatch.setattr(main, "credentials_problem", lambda aws: "no AWS credentials found")
+    collect = AsyncMock()
+    monkeypatch.setattr(main, "run_collectors_with_health", collect)
+    with patch("sys.argv", ["main.py", "--dry-run"]), patch.object(main.Config, "load", return_value=config):
+        assert await main.main() == 1
+    collect.assert_not_awaited()
+    assert "no AWS credentials found: set aws.profile" in caplog.text
 
 
 async def test_a_future_date_is_refused():

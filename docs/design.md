@@ -157,7 +157,7 @@ entrypoints  →  adapters  →  application  →  domain  →  shared
   - `cost_report.py`: 배포된 로그로 일별·단계별 비용, 읽기 전용
   - `eval_harness.py`: 저장된 날로 블라인드 양순서 판정
 
-**경계는 CI가 검사한다.** `uv run lint-imports`가 pyproject의 `[tool.importlinter]` 계약 세 개를 본다.
+**경계는 CI가 검사한다.** `make imports`(`lint-imports`)가 pyproject의 `[tool.importlinter]` 계약 세 개를 본다.
 
 - 계층은 위 순서로만 import할 수 있다.
 - `application`·`domain`·`shared`는 외부 시스템의 클라이언트(boto3, botocore, httpx, openai, strands, tavily, feedparser, bs4,
@@ -1761,7 +1761,7 @@ lead를 여는 선택 인트로를 LLM이 아니라 코드가 계산한다(`coun
   여럿; `Config.load`가 파일과 같은 검증을 거쳐 덮는다).
 - `uv run python scripts/models.py`는 등록된 모델과 그 판의 단계별 모델을 보여 준다(호출 없음).
 
-단계별 모델은 다음과 같다. 이 표가 정본이고, README와 CLAUDE.md는 모델 id만 옮긴다.
+단계별 모델은 다음과 같다. 이 표가 정본이고, README와 AGENTS.md는 모델 id만 옮긴다.
 
 | 단계(`stage=`) | 설정 | 모델 | 이유 |
 |------|------|------|------|
@@ -3104,11 +3104,10 @@ uv run python recall_cli.py digest 2026-10-11           # 무료 읽기 전용: 
 uv run python scripts/sample_visual_brief.py <날짜> /tmp/vis [--render]  # 저장된 날의 만화 플랜과 브리프(+ 이미지), 게시 없음
 ./scripts/sync_all_to_s3.sh                             # 로컬 → S3: X(RSSHub, 꺼져 있으면 컨테이너를 켠다) + YouTube
 uv run python scripts/sync_to_s3.py rsshub              # 소스 하나만
-uv run python -m pytest tests/ -v                       # 테스트
-uv run pre-commit run --all-files                       # ruff, 파일 검사, gitleaks, uv lock --check
-uv run mypy .                                           # 레포 전체 타입 체크
-uv run lint-imports                                     # 계층 의존 방향(포트와 어댑터) 검사
-npx cdk synth -a "uv run python scripts/ci_synth.py"    # 오프라인 CDK synth(레포에 고정한 CLI, 판 템플릿 포함)
+make -j check                                           # CI가 보는 검사(잠금 파일, ruff, mypy, 의존 방향, 커버리지 테스트)
+make e2e                                                # 판마다 하루 전체를 실제 핸들러로(가짜 네트워크와 모델)
+make lock                                               # 의존성을 고친 뒤 잠금 파일(CI가 고정한 uv 버전)
+make synth                                              # 오프라인 CDK synth(레포에 고정한 CLI, 판 템플릿 포함)
 uv run python scripts/cost_report.py --days 7 [--by stage]  # 배포 로그로 본 일별, Lambda별 또는 단계별 비용(읽기 전용)
 uv run python scripts/eval_harness.py judge digest <A> <B> [--control <C>] [--holdout d,d] [--final]  # 루브릭으로 두 순서 모두 판정(지킴 기준 FAIL이 먼저, 그다음 가중 점수 차). 부호 검정과 사례 단위 95% 구간, 대조군을 넘어야 WIN
 uv run python scripts/eval_harness.py render <label> <날짜...>  # 저장된 날의 만화를 그려 <날짜>.png로 남긴다(판정은 judge visual이 이미지로)

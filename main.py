@@ -4,6 +4,7 @@ import sys
 from datetime import datetime
 from zoneinfo import ZoneInfo
 
+from adapters.aws import credentials_problem
 from application.digest_pipeline import (
     PublishIncomplete,
     already_published,
@@ -68,6 +69,11 @@ async def main() -> int:
     state_store = bootstrap.state_store(config)
     if not args.dry_run and not args.force_republish and already_published(config, digest_date, state_store):
         return 0
+
+    if problem := credentials_problem(config.aws):
+        # Every model call would fail after the collectors had already spent their search credits.
+        logger.error("%s: set aws.profile in the config, or credentials in the environment", problem)
+        return 1
 
     models = bootstrap.language_models(config)
     collected_items, health = await run_collectors_with_health(

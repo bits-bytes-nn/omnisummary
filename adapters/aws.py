@@ -78,6 +78,19 @@ def session(aws: AWSConfig, region: str | None = None) -> boto3.Session:
     return boto3.Session(profile_name=available_boto_profile(aws.profile), region_name=region or aws.region or None)
 
 
+def credentials_problem(aws: AWSConfig) -> str:
+    """Why no AWS credentials can be had here, or "" when they can. Reads them as session() does (an expired SSO
+    login raises on the refresh); no AWS API is called."""
+    try:
+        credentials = session(aws).get_credentials()
+        if credentials is None:
+            return "no AWS credentials found"
+        credentials.get_frozen_credentials()
+    except Exception as e:
+        return f"AWS credentials could not be read ({type(e).__name__}: {e})"
+    return ""
+
+
 def operator_session(aws: AWSConfig, region: str | None = None) -> boto3.Session:
     """session() for an operator script run from a laptop: a configured profile that does not resolve is an
     error, not a fall-back to whatever account the shell's ambient credentials reach (secrets, park files and

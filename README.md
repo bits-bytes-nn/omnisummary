@@ -423,16 +423,14 @@ crontab -e
 ## Development
 
 ```bash
-uv sync --extra dev                 # pytest, mypy, pre-commit, import-linter, CDK library, the research extra
-uv run python -m pytest tests/      # hermetic: no network, AWS or real secrets
-uv run lint-imports                 # ports-and-adapters dependency direction
-uv run pre-commit install           # ruff (lint + format), file checks, gitleaks, uv lock --check on every commit
-uv run pre-commit run --all-files
-uv run mypy .
-npx cdk synth -a "uv run python scripts/ci_synth.py"
+make install       # dev dependencies, plus the pre-commit hooks
+make -j check      # what CI checks: lock file, ruff, mypy, import contracts, tests with coverage (no network, AWS or secrets)
+make e2e           # only the whole-day test: every edition through the real handlers, with a fake network and models
+make lock          # after editing dependencies in pyproject.toml
+make synth         # offline CDK synth (needs `npm ci` once)
 ```
 
-Regenerate the lockfile with `uvx --from uv==0.13.15 uv lock`. CI and the Dockerfile pin uv 0.13.15; another uv version can rewrite the lock's revision, and CI's `uv lock --check` then fails.
+CI and the Dockerfile pin uv 0.13.15 and `make lock` uses that version: another one can rewrite the lock's revision, and CI then rejects it.
 
 The code follows ports and adapters. Dependencies point inward only, and CI checks it:
 
