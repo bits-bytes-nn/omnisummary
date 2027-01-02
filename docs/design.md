@@ -322,7 +322,8 @@ entrypoints  →  adapters  →  application  →  domain  →  shared
 
 | 그룹 | 필드 | 설명 |
 |------|------|------|
-| 공통(상속) | `enabled`, `lookback_hours`(기본 30), `request_timeout`, `max_retries`, `retry_backoff_sec`, `park_max_age_hours`(기본 12), `error_rate_threshold`(기본 50.0), `empty_rate_threshold`(기본 없음=비활성) | 활성화 여부, 조회 윈도, 타임아웃, 재시도, S3 park 파일의 나이 예산, DEGRADED 판정 두 갈래 |
+| 공통(상속) | `enabled`, `lookback_hours`(기본 30), `request_timeout`, `max_retries`, `retry_backoff_sec`, `error_rate_threshold`(기본 50.0), `empty_rate_threshold`(기본 없음=비활성) | 활성화 여부, 조회 윈도, 타임아웃, 재시도, DEGRADED 판정 두 갈래 |
+| `youtube`, `rsshub`(로컬 동기화가 S3에 올려 두는 소스) | `park_max_age_hours`(기본 12) | S3 park 파일의 나이 예산. 넘기면 항목은 쓰되 헬스를 STALE로 보고한다 |
 | `rss` | `feeds`, `max_concurrency`(기본 5) | RSS 피드 URL 목록과 동시 fetch 상한 |
 | `reddit` | `subreddits`, `sort`, `limit` | 서브레딧, 정렬, 서브레딧당 개수 |
 | `youtube` | `channels`, `max_videos_per_channel`, `resolve_timeout`, `transcript_timeout`, `transcript_language`, `max_concurrency`, `park_required` | 채널, 영상 수, 자막 관련 설정, 동시 채널 상한, AWS에서 park 파일 부재를 DEGRADED로 볼지([§4.2](#42-s3-park-파일-로더)) |
@@ -332,7 +333,6 @@ entrypoints  →  adapters  →  application  →  domain  →  shared
 | `naver_research` | `categories`(코드 기본 company·industry·invest·economy, 투자판은 debenture를 더한다), `max_pages`(기본 10, 쪽당 50건), `page_delay_sec` | 네이버 증권 리서치의 국내 증권사 리포트([§4.4](#44-네이버-증권-리서치-naver_researchpy)). 기본은 꺼짐이고 투자판이 켠다 |
 
 - 공통(상속)
-  - `park_max_age_hours`: 넘기면 항목은 쓰되 헬스를 STALE로 보고한다.
   - `error_rate_threshold`, `empty_rate_threshold`: DEGRADED 판정의 두 갈래로, 입력(피드·계정·채널·쿼리) 실패율과 입력 빈 응답률이다.
     어느 하나만 걸려도 DEGRADED이고 보고만 할 뿐 항목은 그대로 전달한다.
 - `web_search`
@@ -500,8 +500,7 @@ reddit은 서브레딧 전체를 요청 한 번으로 받으니([§4.5](#45-redd
 | `research_max_staged_images` | 한 리서치 실행이 stage할 수 있는 OG 이미지 수 캡(기본 4, invoke당 메모리 bound) |
 | `og_image_timeout_sec`(기본 10), `og_image_max_bytes`(기본 8MB) | OG 이미지 fetch 타임아웃과 최대 바이트(스트리밍 중 초과하면 중단한다) |
 | `community_search_domains` | `community_search`의 도메인 허용 목록(reddit, x, HN, substack 등) |
-| `search_result_limit`, `search_content_preview_chars`, `search_request_timeout`, `search_max_retries`, `search_retry_backoff_sec` | 검색 결과 수, 미리보기, 타임아웃, 재시도 |
-| `search_paper_max_authors`, `search_paper_abstract_max_chars` | OpenAlex 논문 결과 포맷 |
+| `search_content_preview_chars`, `search_request_timeout`, `search_max_retries`, `search_retry_backoff_sec` | 미리보기, 타임아웃, 재시도 |
 
 - `research_max_turns`, `research_max_total_tokens`, `research_max_output_tokens`: SDK가 매 턴 경계에서 검사하고 `stop_reason="limit_*"`으로
   멈춘다. 사이클마다 대화 전체를 다시 보내므로, 이 값들이 없으면 비용에 상한이 없다.

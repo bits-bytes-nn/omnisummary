@@ -38,17 +38,6 @@ class BaseCollectorConfig(_StrictModel):
     request_timeout: int = Field(default=30, ge=1)
     max_retries: int = Field(default=3, ge=1)
     retry_backoff_sec: int = Field(default=5, ge=0)
-    # Age budget for a source's S3 park file (written by the local sync scripts). Beyond it the
-    # items are still used — stale beats empty — but the source is reported STALE so a stopped
-    # local cron is visible. A healthy park is ~30 min old at the digest; a looser budget let a stray
-    # daytime sync hide the next evening's failed one.
-    park_max_age_hours: int = Field(default=12, ge=1)
-    # Whether the park file is this source's PRIMARY path in AWS. When it is, an ABSENT file is a
-    # DEGRADED source rather than a quiet fall-through: YouTube transcripts cannot be fetched from a
-    # datacenter IP, so live collection still yields items (metadata only) and a wrong S3_PREFIX, a
-    # deleted object or a sync that never ran reported OK while every transcript was dropped. Only
-    # checked when running in AWS — locally, collecting live IS the path that writes the file.
-    park_required: bool = False
     # Share of a source's inputs (feeds / accounts / channels / queries) that may fail before the
     # source is reported DEGRADED. Reporting only: every collected item still reaches the
     # aggregator. One number for every collector — a source that answers from 2 of 40 inputs looks
@@ -64,7 +53,23 @@ class BaseCollectorConfig(_StrictModel):
     empty_rate_threshold: float | None = Field(default=None, ge=0.0, le=100.0)
 
 
-class YouTubeCollectorConfig(BaseCollectorConfig):
+class ParkedCollectorConfig(BaseCollectorConfig):
+    """A source the local sync collects and parks in S3 for the Lambda."""
+
+    # Age budget for a source's S3 park file (written by the local sync scripts). Beyond it the
+    # items are still used — stale beats empty — but the source is reported STALE so a stopped
+    # local cron is visible. A healthy park is ~30 min old at the digest; a looser budget let a stray
+    # daytime sync hide the next evening's failed one.
+    park_max_age_hours: int = Field(default=12, ge=1)
+
+
+class YouTubeCollectorConfig(ParkedCollectorConfig):
+    # Whether the park file is this source's PRIMARY path in AWS. When it is, an ABSENT file is a
+    # DEGRADED source rather than a quiet fall-through: YouTube transcripts cannot be fetched from a
+    # datacenter IP, so live collection still yields items (metadata only) and a wrong S3_PREFIX, a
+    # deleted object or a sync that never ran reported OK while every transcript was dropped. Only
+    # checked when running in AWS — locally, collecting live IS the path that writes the file.
+    park_required: bool = False
     channels: list[str] = Field(default_factory=list)
     max_videos_per_channel: int = Field(default=3, ge=1)
     resolve_timeout: int = Field(default=15, ge=1)
@@ -166,7 +171,7 @@ class WebSearchCollectorConfig(BaseCollectorConfig):
     )
 
 
-class RSSHubCollectorConfig(BaseCollectorConfig):
+class RSSHubCollectorConfig(ParkedCollectorConfig):
     base_url: str = f"http://localhost:{RSSHUB_PORT}"
     # X usernames (X only: routes for other platforms were never verified).
     accounts: list[str] = Field(default_factory=list)
@@ -540,13 +545,10 @@ class AgentConfig(_StrictModel):
     community_search_domains: list[str] = Field(
         default_factory=lambda: ["twitter.com", "x.com", "reddit.com", "news.ycombinator.com", "substack.com"]
     )
-    search_result_limit: int = Field(default=5, ge=1)
     search_content_preview_chars: int = Field(default=300, ge=1)
     search_request_timeout: int = Field(default=30, ge=1)
     search_max_retries: int = Field(default=3, ge=1)
     search_retry_backoff_sec: int = Field(default=2, ge=0)
-    search_paper_max_authors: int = Field(default=3, ge=1)
-    search_paper_abstract_max_chars: int = Field(default=200, ge=1)
     # The persona's extra notes for a long report, one bullet each, after the generic ones (a voice's own
     # seasoning, e.g. how much wit). Empty: the generic adaptation only.
     research_voice_notes: list[str] = Field(default_factory=list)

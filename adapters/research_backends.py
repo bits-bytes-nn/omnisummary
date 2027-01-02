@@ -25,6 +25,10 @@ from shared.config import AgentConfig
 from shared.constants import BROWSER_USER_AGENT
 
 OPENALEX_WORKS_URL = "https://api.openalex.org/works"
+# What one search answers with: enough to choose what to read, not to stand in for reading it.
+_RESULTS_PER_SEARCH = 5
+_PAPER_AUTHORS = 3
+_PAPER_ABSTRACT_CHARS = 200
 # An optional OpenAlex key: the local .env, else its SSM SecureString on the Lambdas (scripts/put_secrets.py).
 OPENALEX_KEY_ENV = "OPENALEX_API_KEY"
 OPENALEX_SECRET = "openalex-api-key"
@@ -100,7 +104,7 @@ async def tavily_search(
     if not client:
         return "TAVILY_API_KEY not configured."
 
-    kwargs: dict = {"query": query, "max_results": agent.search_result_limit}
+    kwargs: dict = {"query": query, "max_results": _RESULTS_PER_SEARCH}
     # The digest's content-farm list applies here too, or copy sites reach the research reports.
     if exclude_domains:
         kwargs["exclude_domains"] = exclude_domains
@@ -348,7 +352,7 @@ async def paper_search(query: str, *, agent_config: AgentConfig, failures: Count
         "search": query,
         # A work without an abstract gives the agent a title and nothing to judge it by.
         "filter": "has_abstract:true",
-        "per-page": agent_config.search_result_limit,
+        "per-page": _RESULTS_PER_SEARCH,
         "select": "id,doi,title,publication_date,authorships,cited_by_count,primary_location,abstract_inverted_index",
     }
     if api_key := await _openalex_key():
@@ -397,13 +401,11 @@ async def paper_search(query: str, *, agent_config: AgentConfig, failures: Count
         for w in works:
             authors = ", ".join(
                 name
-                for a in (w.get("authorships") or [])[: agent_config.search_paper_max_authors]
+                for a in (w.get("authorships") or [])[:_PAPER_AUTHORS]
                 if (name := (a.get("author") or {}).get("display_name"))
             )
             url = (w.get("primary_location") or {}).get("landing_page_url") or w.get("doi") or w.get("id") or ""
-            abstract = _openalex_abstract(w.get("abstract_inverted_index"))[
-                : agent_config.search_paper_abstract_max_chars
-            ]
+            abstract = _openalex_abstract(w.get("abstract_inverted_index"))[:_PAPER_ABSTRACT_CHARS]
             heading = (
                 f"{w.get('title') or 'N/A'} ({w.get('publication_date') or 'n.d.'}; cited by "
                 f"{w.get('cited_by_count', 0)}) by {authors or 'unknown'}"
