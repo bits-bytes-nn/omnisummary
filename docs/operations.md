@@ -138,7 +138,7 @@ aws logs filter-log-events --profile <profile> --region <region> --log-group-nam
 
 ### Source Health
 
-메일은 상태가 바뀔 때만 온다(`domain/alerting.py`).
+메일은 상태가 바뀔 때와, 그 실패가 다음 날에도 이어질 때 한 번 더 온다(`domain/alerting.py`). 두 번째 메일은 저절로 풀리지 않는다는 뜻이니 조치한다.
 
 - 메일이 오는 때:
   - 소스가 새로 나빠졌을 때
@@ -212,7 +212,7 @@ tail -1 digest_state/last_park_sync_rsshub.txt          # 정상 동기화의 �
 예약 실행이 시작조차 되지 않았다는 뜻이다.
 
 - 스케줄 규칙이 꺼졌거나 EventBridge가 건너뛴 실행은 실패한 호출이 없어 오류 알람이 울리지 않는다. 그래서 AI/ML판 digest Lambda가 매일 실행 뒤에 각 실행이 남긴 기록을 확인한다.
-- 메일은 Source Health처럼 상태가 바뀔 때만 온다. 진행 중이면 7일에 한 번 `Run Health reminder`가 오고, 회복하면 `OK`가 온다.
+- 메일은 Source Health처럼 상태가 바뀔 때와 이틀째에 온다. 진행 중이면 7일에 한 번 `Run Health reminder`가 오고, 회복하면 `OK`가 온다.
 - 상태는 상태 버킷의 `<s3_prefix>/digest_state/run_health_state.json`에 있다.
 - 기록이 아예 없는 이름은 감시가 처음 본 날부터 유예를 센다(첫 배포, 새로 추가한 판).
 

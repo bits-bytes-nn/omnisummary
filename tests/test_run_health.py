@@ -133,7 +133,7 @@ class TestWatchRuns:
         assert set(state.watching) == {TOKEN_REFRESH_CHECK, digest_check(""), digest_check("aws")}
         assert not state.alerts.sources
 
-    def test_a_stale_heartbeat_is_emailed_once_then_its_recovery(self, env):
+    def test_a_stale_heartbeat_is_emailed_twice_then_its_recovery(self, env):
         store, _, sns = env
         self._beat(store, TODAY - timedelta(days=10))
         digest_handler._watch_runs(_config(), store, TODAY)
@@ -142,10 +142,10 @@ class TestWatchRuns:
         assert kwargs["Subject"] == f"[omnisummary] Run Health ({TOKEN_REFRESH_CHECK}) — ALERT"
         assert "last token refresh on 2026-12-05" in kwargs["Message"]
         digest_handler._watch_runs(_config(), store, TODAY + timedelta(days=1))
-        assert sns.publish.call_count == 1  # unchanged: logged, not emailed
+        assert sns.publish.call_count == 2  # its second day
         self._beat(store, TODAY + timedelta(days=2))
         digest_handler._watch_runs(_config(), store, TODAY + timedelta(days=2))
-        assert sns.publish.call_count == 2
+        assert sns.publish.call_count == 3
         assert sns.publish.call_args.kwargs["Subject"].endswith("— OK")
 
     def test_a_weekly_edition_without_a_snapshot_is_reported_after_its_grace(self, env):
