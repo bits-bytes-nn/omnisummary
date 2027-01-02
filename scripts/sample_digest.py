@@ -4,7 +4,7 @@ article-quality workflow can evaluate real output of the current DigestPrompt ag
 fixed, cached candidate set. Reuses a cached collected-items snapshot when present so
 each round only varies the prompt, not the upstream data.
 
-The digest comes from run_pipeline(dry_run=True), the production path: the editor sees the
+The digest comes from bootstrap.digest_run(dry_run=True), the call the Lambda makes: the editor sees the
 same cross-day exclusions, recent titles and recent leads a real run for today would.
 
 Usage: uv run python scripts/sample_digest.py <out_path> [cache_path]
@@ -19,7 +19,7 @@ from pathlib import Path
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from application.digest_pipeline import resolve_digest_window, run_collectors_with_health, run_pipeline
+from application.digest_pipeline import resolve_digest_window, run_collectors_with_health
 from domain.models import CollectedItem
 from entrypoints import bootstrap
 from shared import Config, logger
@@ -53,18 +53,8 @@ async def main() -> None:
             logger.info("Cached %d collected items to %s", len(collected), cache_path)
 
     digest_date, _ = resolve_digest_window(config)
-    run = await run_pipeline(
-        config,
-        models,
-        collected,
-        digest_date,
-        state_store=bootstrap.state_store(config),
-        memory_store=lambda: bootstrap.memory_store(config),
-        sibling_memory=lambda: bootstrap.sibling_memory_stores(config),
-        paid_check=bootstrap.paid_check(),
-        note_text=bootstrap.note_text(config),
-        availability=bootstrap.availability_facts(config),
-        dry_run=True,
+    run = await bootstrap.digest_run(
+        config, models, collected, digest_date, state_store=bootstrap.state_store(config), dry_run=True
     )
     if run is None:
         raise SystemExit("No digest: nothing survived aggregation and ranking")

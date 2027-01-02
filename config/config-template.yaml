@@ -193,7 +193,6 @@ models:
   #   anthropic.claude-new-model:
   #     provider: "anthropic"
   #     max_output_tokens: 64000
-  #     supports_forced_tool_choice: false
   #     effort: "high"
   #     price: {input: 2.0, output: 10.0, cache_read: 0.1, cache_write: 2.5}
   image: "gpt-image-2.5-sunburst"

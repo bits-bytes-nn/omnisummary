@@ -150,13 +150,12 @@ entrypoints  →  adapters  →  application  →  domain  →  shared
 - `scripts/`
   - `release.sh`(배포, [운영 문서](operations.md#배포)), `deploy.py`, `put_secrets.py`, `put_inference_profiles.py`, `ci_synth.py`
   - `sync_to_s3.py <rsshub|youtube>`, `sync_all_to_s3.sh`(두 소스를 차례로 sync한다)
-  - `sample_digest.py <out_path> [cache_path]`: `run_pipeline(dry_run=True)`로 오늘 실행과 같은 프롬프트를 만들어 다이제스트를 파일로
+  - `sample_digest.py <out_path> [cache_path]`: `bootstrap.digest_run(dry_run=True)`, 곧 Lambda와 같은 호출로 오늘 실행과 같은 프롬프트를 만들어 다이제스트를 파일로
     쓴다. 게시하지 않는다.
   - `sample_visual_brief.py <날짜> <out_dir> [--render] [--recent-comics FILE]`: 저장된 스냅샷으로 그날 만화의 플랜과 브리프를 쓰고,
     `--render`면 그린다. 게시하지 않는다.
   - `cost_report.py`: 배포된 로그로 일별·단계별 비용, 읽기 전용
   - `eval_harness.py`: 저장된 날로 블라인드 양순서 판정
-  - `web_ab.py`: 웹 검색 knob의 라이브 A/B, 게시하지 않는다
 
 **경계는 CI가 검사한다.** `uv run lint-imports`가 pyproject의 `[tool.importlinter]` 계약 세 개를 본다.
 
@@ -340,7 +339,7 @@ entrypoints  →  adapters  →  application  →  domain  →  shared
   - 정제 모델은 `models.stages.query-refine`이다. 정제가 묻는 분야는 `pipeline.domain`을 그대로 쓴다.
   - `full_text`는 페이지 확인을 통과한 결과의 페이지 본문을 붙인다(Tavily extract, 5페이지당 1크레딧).
   - `story_queries`는 다른 소스가 모인 뒤 그 제목에서 그날 주요 사건의 원문·분석을 찾는 쿼리를 그만큼 만든다(`StoryQueryPrompt`).
-  - 코드 기본값은 둘 다 꺼짐이고, 켤지는 `scripts/web_ab.py` A/B로 정한다
+  - 코드 기본값은 둘 다 꺼짐이다. 8일 A/B 뒤 AI판에만 켰다
     ([결정 기록](decisions.md#2026-12-13-웹-검색-재설계-본문으로-랭킹-그날-사건에서-쿼리-ai판-반영)).
 
 **`lookback_hours`는 하루가 아니라 직전 실행까지 닿아야 한다.** cutoff는 다이제스트 날짜의 **끝** 자정에 앵커되는데
@@ -1807,15 +1806,11 @@ lead를 여는 선택 인트로를 LLM이 아니라 코드가 계산한다(`coun
   - effort 필드 이름, ARN의 `provider`, 리서치 에이전트의 캐싱 여부가 이 값으로 갈린다.
   - GPT 모델에는 `disable_streaming=True`도 명시한다. 파이프라인 호출은 모두 스트리밍이 아닌 `ainvoke`라 동작은 같고, langchain-aws가 GPT 모델을 만들 때마다 남기던
     스트리밍 미검증 경고만 사라진다.
-- `supports_temperature`: Sonnet 4.6만 True다.
-  - 나머지는 비기본 `temperature`를 ValidationException으로 거부하고, 레거시 `thinking.type="enabled"`/`budget_tokens`도 거부한다.
-  - 팩토리는 False인 모델에 `temperature`를 보내지 않는다.
-- `supports_forced_tool_choice`: Opus 5.5와 Sonnet 5.5는 `tool_choice`의 `any`와 `tool`을 거부한다. Haiku 5.5와 GPT-6.1은 받는다.
-  - 팩토리는 이 값을 **항상** `supports_tool_choice_values`로 명시한다. True면 `("auto", "any", "tool")`, False면 `("auto",)`다.
-  - langchain-aws의 추론에 맡기면 틀린다. id에 "claude"가 있으면 강제 선택을 지원한다고 보고, application inference profile ARN과 모든 GPT id에는 `()`를 추론한다.
-    그러면 Opus·Sonnet 5.5는 global id에서 도구를 강제해 400이 나고, GPT는 강제되지 않은 `with_structured_output`에 산문으로 답해 결과가 `None`으로 파싱된다.
-  - False인 모델이 도구를 부르지 않고 답하면 `VisualGenerator.brief()`가 명시적인 오류를 낸다.
-- `effort`: Opus 5.5와 Haiku 5.5는 effort 기본값이 `medium`이고, GPT-6.1도 기본값이 `high`보다 낮다.
+- `temperature`는 어느 모델에도 보내지 않는다. Sonnet 4.6 말고는 모두 ValidationException으로 거부한다.
+- 도구를 강제하는 호출이 없어 `supports_tool_choice_values`는 **항상** `("auto",)`로 명시한다.
+  - Claude 5.5와 5.6은 `tool_choice`의 `any`와 `tool`을 거부한다.
+  - langchain-aws의 추론에 맡기면 application inference profile ARN에서 틀린다.
+- `effort`: Opus 5.5와 Haiku 5.5는 effort 기본값이 `medium`이고, GPT-6.1도 기본값이 `high`보다 낮다. Opus 5.6과 Sonnet 5.6도 `high`로 고정한다.
   - 그래서 이 모델들은 `effort="high"`로 고정한다. 단계의 모델을 바꿨다고 추론 깊이가 조용히 낮아지지 않게 하려는 것이다.
   - 필드 모양은 `request_fields()`가 provider별로 만든다. Claude는 `{"output_config": {"effort": "high"}}`, GPT는 `{"reasoning": {"effort": "high"}}`다. GPT는
     `output_config`를 거부한다("Unknown parameter").

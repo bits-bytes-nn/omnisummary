@@ -9,17 +9,14 @@ from langchain_core.prompts import (
 
 
 class BasePrompt(ABC):
-    """A prompt definition. Subclasses supply the two templates plus the variables they interpolate,
-    and are never instantiated — hence ClassVar, and hence validation on the class rather than in a
-    dataclass __post_init__ reached by constructing a throwaway instance."""
+    """A prompt definition: two templates, never instantiated. The variables are the templates' own; each edition's
+    rendered prompts are sha-pinned in tests/test_edition_prompt_renders.py."""
 
     system_prompt_template: ClassVar[str]
     human_prompt_template: ClassVar[str]
-    input_variables: ClassVar[list[str]]
 
     @classmethod
     def get_prompt(cls) -> ChatPromptTemplate:
-        cls._validate_prompt_variables()
         return ChatPromptTemplate.from_messages(
             [
                 SystemMessagePromptTemplate.from_template(cls.system_prompt_template),
@@ -27,19 +24,9 @@ class BasePrompt(ABC):
             ]
         )
 
-    @classmethod
-    def _validate_prompt_variables(cls) -> None:
-        for var in cls.input_variables:
-            if not isinstance(var, str) or not var:
-                raise ValueError(f"Invalid input variable: {var}")
-            if f"{{{var}}}" not in cls.human_prompt_template and f"{{{var}}}" not in cls.system_prompt_template:
-                raise ValueError(f"Input variable '{var}' not found in any prompt template.")
-
 
 class StoryGroupPrompt(BasePrompt):
     """Which candidates report the SAME story, so one story cannot take several pool seats."""
-
-    input_variables = ["items_text"]
 
     system_prompt_template = """\
 Below are numbered news candidates (title and source). Some report the same underlying story: the same \
@@ -53,14 +40,6 @@ using the numbers shown. Leave out every item that has no duplicate."""
 
 
 class RankingPrompt(BasePrompt):
-    input_variables = [
-        "items_text",
-        "scoring_rubric",
-        "audience",
-        "recent_titles",
-        "criteria",
-    ]
-
     system_prompt_template = """\
 You are a content curator. Evaluate each item for {audience}.
 
@@ -102,24 +81,6 @@ Return JSON with ALL items, each named by its `=== Item N ===` number.
 
 
 class DigestPrompt(BasePrompt):
-    input_variables = [
-        "items_text",
-        "body_guidance",
-        "trends_context",
-        "language_rules",
-        "audience",
-        "voice_guidance",
-        "target_count",
-        "recent_leads",
-        "recent_titles",
-        "recent_remarks",
-        "prose_budget_rule",
-        "lead_guidance",
-        "implication_guidance",
-        "criteria",
-        "selection_guidance",
-    ]
-
     system_prompt_template = """\
 You are a daily digest editor for {audience}. You return STRUCTURED CONTENT as JSON — clean \
 prose only, never markup, headings, or formatting characters.
@@ -186,8 +147,6 @@ fine; invented specifics are not."""
 class EvidenceQueryPrompt(BasePrompt):
     """The searches behind EvidenceImplicationPrompt: per shipped story, what the field already knows."""
 
-    input_variables = ["domain", "stories"]
-
     system_prompt_template = """\
 You prepare background research for a {domain} digest editor. For each numbered story, write the search \
 queries that would find the established theory, research findings, historical precedents and data that put \
@@ -206,8 +165,6 @@ class EvidenceImplicationPrompt(BasePrompt):
     """Rewrite each written story's closing remark from background evidence: the established theory,
     research, past cases and data a search found for it. The editor, given the same evidence beside the
     candidates, left every remark as it was (2026-11-21, three tries), so it is its own step."""
-
-    input_variables = ["domain", "voice_guidance", "language_rules", "stories", "label_clause", "recent_remarks"]
 
     system_prompt_template = """\
 You are the analyst of a {domain} digest. Each story below comes as written (TITLE, BODY and its closing \
@@ -243,8 +200,6 @@ Answer with one entry per story in "remarks": its story number as "index", and "
 class AvailabilityMatchPrompt(BasePrompt):
     """Name each candidate AWS announcement as AWS's regional catalog and the region's Bedrock model list name it,
     so code can look up where it is offered (application/availability.py). Only exact names count."""
-
-    input_variables = ["region", "region_name", "language", "candidates", "catalog", "models"]
 
     system_prompt_template = """\
 You match AWS announcements to AWS's own lists for the {region_name} Region ({region}). For each numbered \
@@ -289,8 +244,6 @@ class TrendClassifyPrompt(BasePrompt):
     existing trend an observation extends (or that it is new) and writes a one-sentence
     English summary of the evidence. Code owns all dates, status, momentum, archival."""
 
-    input_variables = ["existing_trends", "todays_digest", "domain"]
-
     system_prompt_template = """\
 You track recurring {domain} trends across daily digests. Read today's digest and the list of \
 existing trends, then report which trends today's digest provides evidence for.
@@ -318,8 +271,6 @@ create a new trend when no existing one fits.
 
 
 class RefineQueryPrompt(BasePrompt):
-    input_variables = ["titles", "max_queries", "today", "domain", "refine_rules"]
-
     system_prompt_template = """\
 Today is {today}. Generate {max_queries} search queries for notable {domain} developments from the last \
 day that the titles below do NOT already cover.
@@ -333,8 +284,6 @@ Rules:
 
 class StoryQueryPrompt(BasePrompt):
     """Web searches for the open original of what the day's other sources are discussing (web_search.story_queries)."""
-
-    input_variables = ["titles", "max_queries", "today", "domain", "refine_rules"]
 
     system_prompt_template = """\
 Today is {today}. The titles below were collected today from feeds, X and YouTube for a {domain} digest. Pick the \
@@ -351,8 +300,6 @@ Rules:
 class VisualEditorPrompt(BasePrompt):
     """Write the daily comic for the HEADLINE story. The headline is chosen upstream (the digest's
     lead is about it), so the editor doesn't pick the story; it writes the comic for it."""
-
-    input_variables = ["headline", "recent_comics", "audience", "on_image_language", "domain_rules", "claim_guidance"]
 
     system_prompt_template = """\
 You are the cartoonist for {audience}. Today's cartoon is about the HEADLINE story given below in full. \
@@ -395,14 +342,6 @@ class VisualSynopsisPrompt(BasePrompt):
     language (normally the daily comic); this turns it + the source material into a single
     image-generation brief."""
 
-    input_variables = [
-        "instruction",
-        "source",
-        "on_image_language",
-        "style_guidance",
-        "style_aesthetic",
-    ]
-
     system_prompt_template = """\
 You are an art director. Turn the requested visual into a single, concrete brief that an image \
 model can render in one image, honoring the requested format.
@@ -442,8 +381,6 @@ class GroundingCheckPrompt(BasePrompt):
     everything else byte-for-byte. Prompt rules alone could not move
     the faithfulness score, so this is a code-invoked verification step over the real sources."""
 
-    input_variables = ["digest_text", "sources", "domain"]
-
     system_prompt_template = """\
 You are a fact-checker for an {domain} digest. You receive a drafted digest as labelled lines \
 (LEAD:, ITEM N TITLE:, ITEM N BODY:, ITEM N EVIDENCE:, ITEM N IMPLICATION:) and the SOURCE items it was written from. Find \
@@ -475,8 +412,6 @@ class ThreadFactCheckPrompt(BasePrompt):
     """A research thread checked against the sources it cites, before it goes public. The research
     agent shipped a claim the reverse of its source (a model "more expensive" where the source has it
     cheaper) in each of two measured runs; its prompt rules did not prevent it."""
-
-    input_variables = ["thread", "sources"]
 
     system_prompt_template = """\
 You are a fact-checker for a Threads thread written from research sources. You receive the posts \

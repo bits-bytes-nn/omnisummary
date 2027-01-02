@@ -101,7 +101,6 @@ class TestItemSpecStaysShort:
     def test_the_prose_budget_still_reaches_the_body_spec(self):
         # The item budget is code-derived (_item_prose_budget); the rewrite must not drop the slot it
         # is interpolated into, or every item silently loses its Threads length guidance.
-        assert "prose_budget_rule" in DigestPrompt.input_variables
         assert _INPUTS[DigestPrompt]["prose_budget_rule"].strip() in _render(DigestPrompt)
 
 
