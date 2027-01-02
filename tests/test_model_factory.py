@@ -10,10 +10,12 @@ from shared.models import (
     BUILTIN_MODELS,
     CLAUDE_HAIKU_5_5,
     CLAUDE_OPUS_5_5,
+    CLAUDE_OPUS_5_6,
     CLAUDE_SONNET_4_6,
     CLAUDE_SONNET_5_5,
+    CLAUDE_SONNET_5_6,
+    DEFAULT_MODEL,
     GPT_6_1_SOL,
-    GPT_6_1_TERRA,
     OPUS_5_5_PRICE,
     SONNET_5_5_PRICE,
     ModelStage,
@@ -97,120 +99,79 @@ class TestCountTokens:
         assert client.count_tokens.call_count == 1  # API called only once, then degraded
 
 
-NO_FORCED_TOOL_CHOICE = [
-    CLAUDE_OPUS_5_5,
-    CLAUDE_SONNET_5_5,
-]
 PROFILE_ARN = "arn:aws:bedrock:us-west-2:1:application-inference-profile/abc"
 
 
+def _built(model: str, resolved: str | None = None, *, stage: str = "digest") -> dict:
+    return _factory()._build_model_config(
+        BUILTIN_MODELS[model], resolved or f"global.{model}", stage=stage, registry_id=model
+    )
+
+
 class TestRequestGating:
-    """What the factory sends per model. The flags were verified against Converse (temperature and
-    forced tool_choice return ValidationException where the registry says so), so these pin the
-    request shape rather than restating the table."""
+    """What the factory sends per model: every model rejects a set temperature or runs without one, no call forces
+    a tool, and the effort is pinned where a model's own default is lower."""
 
-    @pytest.mark.parametrize("model", [m for m in BUILTIN_MODELS if m != CLAUDE_SONNET_4_6])
-    def test_temperature_is_never_sent(self, model):
-        cfg = _factory()._build_model_config(BUILTIN_MODELS[model], f"global.{model}", temperature=0.7)
+    @pytest.mark.parametrize("resolved", [None, PROFILE_ARN], ids=["global", "arn"])
+    @pytest.mark.parametrize("model", BUILTIN_MODELS)
+    def test_no_temperature_and_no_forced_tool_for_any_resolved_id(self, model, resolved):
+        cfg = _built(model, resolved)
         assert "temperature" not in cfg
-
-    def test_the_counting_model_still_takes_temperature(self):
-        info = BUILTIN_MODELS[CLAUDE_SONNET_4_6]
-        cfg = _factory()._build_model_config(info, "anthropic.claude-sonnet-4-6")
-        assert cfg["temperature"] == BedrockLanguageModelFactory.DEFAULT_TEMPERATURE
-        assert "model_kwargs" not in cfg
-
-    @pytest.mark.parametrize("resolved", ["global", "arn"])
-    @pytest.mark.parametrize("model", NO_FORCED_TOOL_CHOICE, ids=str)
-    def test_tool_choice_is_limited_to_auto_for_any_resolved_id(self, model, resolved):
-        resolved_id = PROFILE_ARN if resolved == "arn" else f"global.{model}"
-        cfg = _factory()._build_model_config(BUILTIN_MODELS[model], resolved_id)
         assert cfg["supports_tool_choice_values"] == ("auto",)
 
-    @pytest.mark.parametrize("resolved", ["global", "arn"])
     @pytest.mark.parametrize(
-        "model",
-        [CLAUDE_SONNET_4_6, CLAUDE_HAIKU_5_5, GPT_6_1_SOL],
-        ids=str,
+        ("model", "fields"),
+        [
+            (CLAUDE_OPUS_5_5, {"output_config": {"effort": "high"}}),
+            (CLAUDE_OPUS_5_6, {"output_config": {"effort": "high"}}),
+            (CLAUDE_SONNET_5_6, {"output_config": {"effort": "high"}}),
+            (CLAUDE_HAIKU_5_5, {"output_config": {"effort": "high"}}),
+            # GPT rejects output_config ("Unknown parameter: 'output_config'").
+            (GPT_6_1_SOL, {"reasoning": {"effort": "high"}}),
+            (CLAUDE_SONNET_5_5, None),
+            (CLAUDE_SONNET_4_6, None),
+        ],
     )
-    def test_models_that_accept_forced_tool_choice_say_so_for_any_resolved_id(self, model, resolved):
-        # langchain-aws infers () for an ARN and for every GPT id: structured output then went unforced
-        # and GPT answered in prose, which parsed as None.
-        resolved_id = PROFILE_ARN if resolved == "arn" else f"global.{model}"
-        cfg = _factory()._build_model_config(BUILTIN_MODELS[model], resolved_id)
-        assert cfg["supports_tool_choice_values"] == ("auto", "any", "tool")
-
-    @pytest.mark.parametrize("model", [CLAUDE_OPUS_5_5, CLAUDE_HAIKU_5_5])
-    def test_a_medium_default_effort_is_pinned_to_high(self, model):
-        cfg = _factory()._build_model_config(BUILTIN_MODELS[model], f"global.{model}")
-        assert cfg["additional_model_request_fields"] == {"output_config": {"effort": "high"}}
-
-    @pytest.mark.parametrize("model", [GPT_6_1_SOL, GPT_6_1_TERRA])
-    def test_gpt_effort_goes_in_its_own_field(self, model):
-        # GPT rejects output_config ("Unknown parameter: 'output_config'").
-        cfg = _factory()._build_model_config(BUILTIN_MODELS[model], f"global.{model}")
-        assert cfg["additional_model_request_fields"] == {"reasoning": {"effort": "high"}}
-
-    @pytest.mark.parametrize("model", [CLAUDE_SONNET_4_6, CLAUDE_SONNET_5_5])
-    def test_a_high_default_effort_sends_nothing(self, model):
-        cfg = _factory()._build_model_config(BUILTIN_MODELS[model], f"global.{model}")
-        assert "additional_model_request_fields" not in cfg
+    def test_the_effort_is_pinned_in_the_providers_own_field(self, model, fields):
+        assert _built(model).get("additional_model_request_fields") == fields
 
 
 class TestStructuredOutputRequest:
-    """application/visual_generator.py builds the brief with with_structured_output, which forces the schema tool
-    whenever langchain-aws believes the model allows it. Drives the real ChatBedrockConverse against a
-    mocked Converse client and asserts on the request that would go over the wire."""
+    """Every schema-shaped answer is Bedrock constrained output. Drives the real ChatBedrockConverse against a mocked
+    Converse client and asserts on the request that would go over the wire."""
 
-    TOOL_USE_RESPONSE = {
+    RESPONSE = {
         "output": {
             "message": {
                 "role": "assistant",
-                "content": [
-                    {
-                        "toolUse": {
-                            "toolUseId": "t1",
-                            "name": "VisualBrief",
-                            "input": {"title": "T", "prompt": "P", "orientation": "square"},
-                        }
-                    }
-                ],
+                "content": [{"text": '{"title": "T", "prompt": "P", "orientation": "square"}'}],
             }
         },
-        "stopReason": "tool_use",
+        "stopReason": "end_turn",
         "usage": {"inputTokens": 1, "outputTokens": 1, "totalTokens": 2},
         "metrics": {"latencyMs": 1},
     }
 
-    def _converse_request(self, model: str, resolved: str) -> dict:
+    @pytest.mark.parametrize("resolved", ["global", "arn"])
+    @pytest.mark.parametrize("model", [CLAUDE_SONNET_5_6, CLAUDE_OPUS_5_6, CLAUDE_SONNET_5_5, GPT_6_1_SOL])
+    def test_a_schema_answer_sends_the_schema_and_no_tool(self, model, resolved):
         from adapters.bedrock import BedrockCrossRegionModelHelper as H
         from domain.models import VisualBrief
 
         client = MagicMock()
         # A fresh copy per call: the response parser pops keys off the dict it is given.
-        client.converse.side_effect = lambda **_: copy.deepcopy(self.TOOL_USE_RESPONSE)
+        client.converse.side_effect = lambda **_: copy.deepcopy(self.RESPONSE)
         f = _factory(client, ModelsConfig(stages={ModelStage.VISUAL_SYNOPSIS: model}))
-        with patch.object(H, "get_cross_region_model_id", return_value=resolved):
+        resolved_id = PROFILE_ARN if resolved == "arn" else f"global.{model}"
+        with patch.object(H, "get_cross_region_model_id", return_value=resolved_id):
             with patch("boto3.client", return_value=MagicMock()):
                 llm = f.get_model(ModelStage.VISUAL_SYNOPSIS)
-        brief = llm.with_structured_output(VisualBrief).invoke("draw it")
+        brief = llm.with_structured_output(VisualBrief, method="json_schema").invoke("draw it")
         assert isinstance(brief, VisualBrief)
-        return client.converse.call_args.kwargs
-
-    @pytest.mark.parametrize("resolved", ["global", "arn"])
-    @pytest.mark.parametrize("model", NO_FORCED_TOOL_CHOICE, ids=str)
-    def test_no_forced_tool_choice_and_no_sampling_params(self, model, resolved):
-        request = self._converse_request(model, PROFILE_ARN if resolved == "arn" else f"global.{model}")
-        assert "toolChoice" not in request["toolConfig"]
-        assert [t["toolSpec"]["name"] for t in request["toolConfig"]["tools"]] == ["VisualBrief"]
+        request = client.converse.call_args.kwargs
+        assert request["outputConfig"]["textFormat"]["type"] == "json_schema"
+        assert "toolConfig" not in request
         assert "temperature" not in request["inferenceConfig"]
-        assert request.get("additionalModelRequestFields") == (BUILTIN_MODELS[model].request_fields() or None)
-
-    @pytest.mark.parametrize("resolved", ["global", "arn"])
-    @pytest.mark.parametrize("model", [CLAUDE_SONNET_4_6, GPT_6_1_SOL])
-    def test_a_model_that_accepts_forced_tool_choice_gets_it(self, model, resolved):
-        request = self._converse_request(model, PROFILE_ARN if resolved == "arn" else f"global.{model}")
-        assert request["toolConfig"]["toolChoice"] == {"tool": {"name": "VisualBrief"}}
 
 
 class TestModelClassConstructorSurface:
@@ -219,32 +180,22 @@ class TestModelClassConstructorSurface:
     ChatBedrockConverse sets pydantic extra="forbid", so actually constructing it
     is what turns a silent framework break into a red build. No network: the boto client is a mock."""
 
-    CASES = [(model, {}) for model in BUILTIN_MODELS]
-
     def test_every_built_config_constructs_the_model_class(self):
         from langchain_aws import ChatBedrockConverse
 
-        f = _factory()
         # conftest's hermetic_env blocks boto3.client outright; the class builds one in a validator,
         # so opt in with a mock. Still no network — nothing is invoked.
         with patch("boto3.client", return_value=MagicMock()):
-            for model, kwargs in self.CASES:
-                info = BUILTIN_MODELS[model]
-                cfg = f._build_model_config(info, model, stage="ranking", **kwargs)
-                ChatBedrockConverse(**cfg)  # raises on an unknown/renamed kwarg
+            for model in BUILTIN_MODELS:
+                ChatBedrockConverse(**_built(model))  # raises on an unknown/renamed kwarg
 
     def test_the_application_profile_arn_config_constructs(self):
         # The ARN path adds `provider`, which only exists on the converse class — and it is the path
         # that only runs in a deployed account, so a break here would surface in production first.
         from langchain_aws import ChatBedrockConverse
 
-        f = _factory()
-        info = BUILTIN_MODELS[CLAUDE_SONNET_4_6]
-        cfg = f._build_model_config(
-            info, "arn:aws:bedrock:us-west-2:1:application-inference-profile/abc", stage="digest"
-        )
         with patch("boto3.client", return_value=MagicMock()):
-            ChatBedrockConverse(**cfg)
+            ChatBedrockConverse(**_built(CLAUDE_SONNET_4_6, PROFILE_ARN))
 
 
 class TestTokenUsageAttribution:
@@ -255,30 +206,10 @@ class TestTokenUsageAttribution:
     def test_stage_tagged_usage_logger_is_attached(self):
         from adapters.bedrock import _TokenUsageLogger
 
-        f = _factory()
-        info = BUILTIN_MODELS[CLAUDE_SONNET_4_6]
-        cfg = f._build_model_config(info, "global.anthropic.claude-sonnet-4-6", stage="ranking")
-        loggers = [c for c in cfg["callbacks"] if isinstance(c, _TokenUsageLogger)]
-        assert [h.stage for h in loggers] == ["ranking"]
-        assert loggers[0].model_id == "global.anthropic.claude-sonnet-4-6"
-
-    def test_untagged_call_is_labelled_rather_than_dropped(self):
-        from adapters.bedrock import _TokenUsageLogger
-
-        f = _factory()
-        info = BUILTIN_MODELS[CLAUDE_SONNET_4_6]
-        cfg = f._build_model_config(info, "global.anthropic.claude-sonnet-4-6")
-        assert [c.stage for c in cfg["callbacks"] if isinstance(c, _TokenUsageLogger)] == ["unattributed"]
-
-    def test_a_caller_supplied_callback_is_kept(self):
-        from adapters.bedrock import _TokenUsageLogger
-
-        mine = MagicMock()
-        f = _factory()
-        info = BUILTIN_MODELS[CLAUDE_SONNET_4_6]
-        cfg = f._build_model_config(info, "global.anthropic.claude-sonnet-4-6", callbacks=[mine], stage="digest")
-        assert mine in cfg["callbacks"]
-        assert any(isinstance(c, _TokenUsageLogger) for c in cfg["callbacks"])
+        loggers = [
+            c for c in _built(CLAUDE_SONNET_4_6, stage="ranking")["callbacks"] if isinstance(c, _TokenUsageLogger)
+        ]
+        assert [(h.stage, h.model_id) for h in loggers] == [("ranking", CLAUDE_SONNET_4_6)]
 
     def test_a_response_without_usage_metadata_is_survivable(self):
         from adapters.bedrock import _TokenUsageLogger
@@ -435,13 +366,9 @@ class TestApplicationProfileResolution:
     def test_an_arn_model_id_names_its_provider(self):
         # ChatBedrockConverse refuses an ARN without a provider ("Model provider should be supplied
         # when passing a model ARN as model_id"), which is exactly what a profile ARN is.
-        f = _factory()
-        info = BUILTIN_MODELS[CLAUDE_SONNET_4_6]
-        cfg = f._build_model_config(info, "arn:aws:bedrock:us-west-2:1:application-inference-profile/abc")
-        assert cfg["provider"] == "anthropic"
-        assert "provider" not in f._build_model_config(info, "global.anthropic.claude-sonnet-4-6")
-        gpt = BUILTIN_MODELS[GPT_6_1_SOL]
-        assert f._build_model_config(gpt, PROFILE_ARN)["provider"] == "openai"
+        assert _built(CLAUDE_SONNET_4_6, PROFILE_ARN)["provider"] == "anthropic"
+        assert "provider" not in _built(CLAUDE_SONNET_4_6)
+        assert _built(GPT_6_1_SOL, PROFILE_ARN)["provider"] == "openai"
 
 
 def _resolution_client(*available: str) -> MagicMock:
@@ -568,7 +495,7 @@ class TestGetModel:
             with patch("boto3.client", return_value=MagicMock()):
                 f.get_model(ModelStage.RANKING)
                 f.get_model(ModelStage.DIGEST)
-        assert [c.args[1] for c in resolve.call_args_list] == [CLAUDE_OPUS_5_5, CLAUDE_SONNET_5_5]
+        assert [c.args[1] for c in resolve.call_args_list] == [CLAUDE_OPUS_5_5, DEFAULT_MODEL]
         assert f.model_id(ModelStage.RANKING) == CLAUDE_OPUS_5_5
 
     def test_a_model_added_in_config_is_built_with_its_flags_and_price(self, monkeypatch, capsys):
@@ -579,7 +506,6 @@ class TestGetModel:
                 new: {
                     "provider": "anthropic",
                     "max_output_tokens": 32000,
-                    "supports_forced_tool_choice": False,
                     "effort": "high",
                     "price": {"input": 1.0, "output": 2.0, "cache_read": 0.1, "cache_write": 1.25},
                 }

@@ -9,7 +9,6 @@ from shared.models import (
     CLAUDE_OPUS_5_5,
     CLAUDE_SONNET_5_5,
     GPT_6_1_SOL,
-    LanguageModelInfo,
     ModelStage,
 )
 
@@ -266,8 +265,8 @@ class TestVoiceInjection:
 
 class TestAgentTemperatureGating:
     def test_temperature_omitted_for_the_default_model(self):
-        # The research stage defaults to Opus 5.5 (supports_temperature=False), which 400s on
-        # a non-default temperature. The agent must omit it, mirroring the Bedrock factory gate.
+        # The research stage defaults to an Opus model, which 400s on a
+        # non-default temperature.
         captured = {}
 
         def fake_bedrock_model(**kwargs):
@@ -288,34 +287,6 @@ class TestAgentTemperatureGating:
             create_research_agent(Config.load())
 
         assert "temperature" not in captured
-
-    def test_temperature_sent_when_model_accepts_it(self):
-
-        captured = {}
-
-        def fake_bedrock_model(**kwargs):
-            captured.update(kwargs)
-            return MagicMock()
-
-        temp_ok = LanguageModelInfo(provider="anthropic", max_output_tokens=64000, supports_temperature=True)
-        with (
-            patch("adapters.research_agent.BedrockModel", side_effect=fake_bedrock_model),
-            patch("adapters.research_agent.Agent", return_value=MagicMock(tool_names=["t"])),
-            patch("adapters.aws.boto3.Session", return_value=MagicMock()),
-            patch(
-                "adapters.research_agent.BedrockCrossRegionModelHelper.get_cross_region_model_id",
-                return_value="global.anthropic.claude-sonnet-4-6",
-            ),
-        ):
-            import adapters.research_agent as ra
-
-            cfg = Config.load()
-            cfg.models.registry[cfg.models.for_stage(ModelStage.RESEARCH)] = temp_ok
-            ra.create_research_agent(cfg)
-
-        assert captured.get("temperature") == 0.0
-        # A model that takes temperature gets no effort field (effort is the newer models' knob).
-        assert "additional_request_fields" not in captured
 
     def test_the_agent_prints_nothing_to_stdout(self):
         # The CLI's stdout carries exactly one JSON object; Strands' default callback prints the

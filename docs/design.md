@@ -65,8 +65,8 @@ OmniSummary는 능동형(proactive) 다이제스트 시스템이다. 물어봐�
 [EventBridge 크론] → [다이제스트 Lambda (Docker)]
    → 수집기 (RSS, Reddit, YouTube, WebSearch, X via RSSHub/S3; 투자판 NaverResearch, 주간 AWS판 AWS What's New)
    → 집계기 (URL + 제목 중복 제거)
-   → 랭커 (AI판 Claude Opus 5.5, 그 밖은 Sonnet 5.5, 소스 슬롯과 origin 상한으로 후보 풀 구성)
-   → 다이제스트 생성기 (Claude Sonnet 5.5, 후보 풀에서 가장 강한 top_n개를 골라 한국어 DigestContent 작성)
+   → 랭커 (AI판 Claude Opus 5.6, 그 밖은 Sonnet 5.6, 소스 슬롯과 origin 상한으로 후보 풀 구성)
+   → 다이제스트 생성기 (Claude Sonnet 5.6, 후보 풀에서 가장 강한 top_n개를 골라 한국어 DigestContent 작성)
    → 근거 시사점 (evidence_remarks: 기사마다 Tavily + OpenAlex로 이론·연구·사례·데이터를 찾아 implication만 다시 쓰고, 그라운딩이 함께 검사)
    → 트렌드 트래커 (작성된 기사로 구조화 trends.json 갱신, dry run에서는 건너뜀)
    → AgentCore Memory (다이제스트 스냅샷)
@@ -75,7 +75,7 @@ OmniSummary는 능동형(proactive) 다이제스트 시스템이다. 물어봐�
    → 소스 상태가 바뀔 때만 SNS 알림(FAILED, STALE, DEGRADED, alert_on_empty 소스의 EMPTY가 새로 생기거나 회복될 때, 주 1회 미해결 요약)
 
 [에이전트 도구 / 터미널] → research_cli.py · recall_cli.py (Cognito 클라이언트 자격증명 토큰, HTTPS; --local은 이 프로세스에서)
-   → [AgentCore Runtime, Dockerfile target research] → Strands 딥 리서치 에이전트 (Claude Opus 5.5)
+   → [AgentCore Runtime, Dockerfile target research] → Strands 딥 리서치 에이전트 (Claude Opus 5.6)
    → 도구: web_search, community_search, search_papers, read_url, recall_trends, recall_digest,
      attach_image, deliver_report (투자판은 market_quote, analyst_ratings, search_reports 추가)
    → Markdown 리포트를 JSON으로 stdout에 반환, --publish threads일 때만 Threads 게시
@@ -150,13 +150,12 @@ entrypoints  →  adapters  →  application  →  domain  →  shared
 - `scripts/`
   - `release.sh`(배포, [운영 문서](operations.md#배포)), `deploy.py`, `put_secrets.py`, `put_inference_profiles.py`, `ci_synth.py`
   - `sync_to_s3.py <rsshub|youtube>`, `sync_all_to_s3.sh`(두 소스를 차례로 sync한다)
-  - `sample_digest.py <out_path> [cache_path]`: `run_pipeline(dry_run=True)`로 오늘 실행과 같은 프롬프트를 만들어 다이제스트를 파일로
+  - `sample_digest.py <out_path> [cache_path]`: `bootstrap.digest_run(dry_run=True)`, 곧 Lambda와 같은 호출로 오늘 실행과 같은 프롬프트를 만들어 다이제스트를 파일로
     쓴다. 게시하지 않는다.
   - `sample_visual_brief.py <날짜> <out_dir> [--render] [--recent-comics FILE]`: 저장된 스냅샷으로 그날 만화의 플랜과 브리프를 쓰고,
     `--render`면 그린다. 게시하지 않는다.
   - `cost_report.py`: 배포된 로그로 일별·단계별 비용, 읽기 전용
   - `eval_harness.py`: 저장된 날로 블라인드 양순서 판정
-  - `web_ab.py`: 웹 검색 knob의 라이브 A/B, 게시하지 않는다
 
 **경계는 CI가 검사한다.** `uv run lint-imports`가 pyproject의 `[tool.importlinter]` 계약 세 개를 본다.
 
@@ -323,7 +322,8 @@ entrypoints  →  adapters  →  application  →  domain  →  shared
 
 | 그룹 | 필드 | 설명 |
 |------|------|------|
-| 공통(상속) | `enabled`, `lookback_hours`(기본 30), `request_timeout`, `max_retries`, `retry_backoff_sec`, `park_max_age_hours`(기본 12), `error_rate_threshold`(기본 50.0), `empty_rate_threshold`(기본 없음=비활성) | 활성화 여부, 조회 윈도, 타임아웃, 재시도, S3 park 파일의 나이 예산, DEGRADED 판정 두 갈래 |
+| 공통(상속) | `enabled`, `lookback_hours`(기본 30), `request_timeout`, `max_retries`, `retry_backoff_sec`, `error_rate_threshold`(기본 50.0), `empty_rate_threshold`(기본 없음=비활성) | 활성화 여부, 조회 윈도, 타임아웃, 재시도, DEGRADED 판정 두 갈래 |
+| `youtube`, `rsshub`(로컬 동기화가 S3에 올려 두는 소스) | `park_max_age_hours`(기본 12) | S3 park 파일의 나이 예산. 넘기면 항목은 쓰되 헬스를 STALE로 보고한다 |
 | `rss` | `feeds`, `max_concurrency`(기본 5) | RSS 피드 URL 목록과 동시 fetch 상한 |
 | `reddit` | `subreddits`, `sort`, `limit` | 서브레딧, 정렬, 서브레딧당 개수 |
 | `youtube` | `channels`, `max_videos_per_channel`, `resolve_timeout`, `transcript_timeout`, `transcript_language`, `max_concurrency`, `park_required` | 채널, 영상 수, 자막 관련 설정, 동시 채널 상한, AWS에서 park 파일 부재를 DEGRADED로 볼지([§4.2](#42-s3-park-파일-로더)) |
@@ -333,15 +333,14 @@ entrypoints  →  adapters  →  application  →  domain  →  shared
 | `naver_research` | `categories`(코드 기본 company·industry·invest·economy, 투자판은 debenture를 더한다), `max_pages`(기본 10, 쪽당 50건), `page_delay_sec` | 네이버 증권 리서치의 국내 증권사 리포트([§4.4](#44-네이버-증권-리서치-naver_researchpy)). 기본은 꺼짐이고 투자판이 켠다 |
 
 - 공통(상속)
-  - `park_max_age_hours`: 넘기면 항목은 쓰되 헬스를 STALE로 보고한다.
   - `error_rate_threshold`, `empty_rate_threshold`: DEGRADED 판정의 두 갈래로, 입력(피드·계정·채널·쿼리) 실패율과 입력 빈 응답률이다.
     어느 하나만 걸려도 DEGRADED이고 보고만 할 뿐 항목은 그대로 전달한다.
 - `web_search`
   - 정제 모델은 `models.stages.query-refine`이다. 정제가 묻는 분야는 `pipeline.domain`을 그대로 쓴다.
   - `full_text`는 페이지 확인을 통과한 결과의 페이지 본문을 붙인다(Tavily extract, 5페이지당 1크레딧).
   - `story_queries`는 다른 소스가 모인 뒤 그 제목에서 그날 주요 사건의 원문·분석을 찾는 쿼리를 그만큼 만든다(`StoryQueryPrompt`).
-  - 코드 기본값은 둘 다 꺼짐이고, 켤지는 `scripts/web_ab.py` A/B로 정한다
-    ([결정 기록](decisions.md#2026-12-13-웹-검색-재설계-본문으로-랭킹-그날-사건에서-쿼리-ab-중)).
+  - 코드 기본값은 둘 다 꺼짐이다. 8일 A/B 뒤 AI판에만 켰다
+    ([결정 기록](decisions.md#2026-12-13-웹-검색-재설계-본문으로-랭킹-그날-사건에서-쿼리-ai판-반영)).
 
 **`lookback_hours`는 하루가 아니라 직전 실행까지 닿아야 한다.** cutoff는 다이제스트 날짜의 **끝** 자정에 앵커되는데
 (`resolve_digest_window`, [§4.9](#49-동시-실행과-헬스)) cron은 그 자정보다 몇 시간 앞서 수집한다.
@@ -486,7 +485,7 @@ reddit은 서브레딧 전체를 요청 한 번으로 받으니([§4.5](#45-redd
   - `research_content_cap_chars`, `research_max_staged_images`, `og_image_timeout_sec`, `og_image_max_bytes`는 도구가 적용하는 하드 캡이다.
 - `research_max_threads_posts`는 둘 다다. 프롬프트가 그 게시물 수 안에서 서사를 짜라고 알리고, 렌더러가 넘치는 게시물을 잘라낸다.
 
-에이전트 모델은 이 절이 아니라 `models.stages.research`(코드 기본 Opus 5.5, [§6](#모델-팩토리))가 정한다.
+에이전트 모델은 이 절이 아니라 `models.stages.research`(코드 기본 Opus 5.6, [§6](#모델-팩토리))가 정한다.
 
 | 필드 | 설명 |
 |------|------|
@@ -501,8 +500,7 @@ reddit은 서브레딧 전체를 요청 한 번으로 받으니([§4.5](#45-redd
 | `research_max_staged_images` | 한 리서치 실행이 stage할 수 있는 OG 이미지 수 캡(기본 4, invoke당 메모리 bound) |
 | `og_image_timeout_sec`(기본 10), `og_image_max_bytes`(기본 8MB) | OG 이미지 fetch 타임아웃과 최대 바이트(스트리밍 중 초과하면 중단한다) |
 | `community_search_domains` | `community_search`의 도메인 허용 목록(reddit, x, HN, substack 등) |
-| `search_result_limit`, `search_content_preview_chars`, `search_request_timeout`, `search_max_retries`, `search_retry_backoff_sec` | 검색 결과 수, 미리보기, 타임아웃, 재시도 |
-| `search_paper_max_authors`, `search_paper_abstract_max_chars` | OpenAlex 논문 결과 포맷 |
+| `search_content_preview_chars`, `search_request_timeout`, `search_max_retries`, `search_retry_backoff_sec` | 미리보기, 타임아웃, 재시도 |
 
 - `research_max_turns`, `research_max_total_tokens`, `research_max_output_tokens`: SDK가 매 턴 경계에서 검사하고 `stop_reason="limit_*"`으로
   멈춘다. 사이클마다 대화 전체를 다시 보내므로, 이 값들이 없으면 비용에 상한이 없다.
@@ -1074,7 +1072,7 @@ URL로 먼저, 그다음 정규화된 제목으로 중복을 제거한다.
 - URL 호스트를 쓰며 `resolve_origin_key`와 똑같이 `netloc`에서 `www.`만 제거한다. 도메인 권위 표도, PSL 로직도 없다.
 - Tavily의 relevance score는 넣지 않는다. 검색 적합도는 소스 권위가 아니다.
 
-**점수 산출.** `ranking` 단계 모델(코드 기본 Sonnet 5.5, AI판 템플릿은 Opus 5.5)로 `RankingPrompt`를 병렬 배치 호출하고 점수를 `Rankings` 제약
+**점수 산출.** `ranking` 단계 모델(코드 기본 Sonnet 5.6, AI판 템플릿은 Opus 5.6)로 `RankingPrompt`를 병렬 배치 호출하고 점수를 `Rankings` 제약
 출력으로 받는다.
 
 - 프롬프트는 점수와 근거만 묻는다. 카테고리나 동일 사건 중복 페널티는 묻지 않는다.
@@ -1203,7 +1201,7 @@ origin은 `resolve_origin_key`로 해석한다.
 
 ### 5.4 다이제스트 생성기 (`digest_generator.py`)
 
-`digest` 단계 모델(Sonnet 5.5, [§6](#모델-팩토리))로 `DigestPrompt`를 호출해 구조화 `DigestContent`를 얻는다. Pydantic 모델이며 `lead`와, 각각 title, url,
+`digest` 단계 모델(Sonnet 5.6, [§6](#모델-팩토리))로 `DigestPrompt`를 호출해 구조화 `DigestContent`를 얻는다. Pydantic 모델이며 `lead`와, 각각 title, url,
 source_tag, metrics, body, implication을 가진 `items[]`로 이루어진다. 헤드라인은 늘 `items[0]`이다.
 
 **항목 스펙은 메뉴가 아니다.** `implication`의 요구는 하나다. 업계 일반론이 아니라 **이 스토리에** 서는 입장과 원문이 말하지 않는 것을, 독자가 써먹을 수
@@ -1555,7 +1553,7 @@ source_tag, metrics, body, implication을 가진 `items[]`로 이루어진다. �
   않았다.
 - 하네스는 운영과 같은 입력으로 재현한다([§7.3](#73-cross-day-dedup-히스토리-applicationhistorypy)).
 
-**브리프는 다이제스트와 같은 모델이 쓴다.** 편집기(`visual-editor`)와 아트 디렉터(`visual-synopsis`) 모두 기본 모델 Sonnet 5.5다([§6](#모델-팩토리)).
+**브리프는 다이제스트와 같은 모델이 쓴다.** 편집기(`visual-editor`)와 아트 디렉터(`visual-synopsis`) 모두 기본 모델 Sonnet 5.6이다([§6](#모델-팩토리)).
 
 **플랜 파싱이 실패하면 그냥 건너뛴다.** 에디터 답은 `VisualPlan`(`domain/models.py`)으로 검증하고, JSON을 못 읽거나 스키마에 맞지 않으면 `VisualPlan(skip=True)`로
 취급한다. 재질의도, 일반 폴백 instruction으로 렌더하는 낭비도 없다.
@@ -1755,11 +1753,11 @@ lead를 여는 선택 인트로를 LLM이 아니라 코드가 계산한다(`coun
 모델로 도는지는 설정의 `models:` 절이 정한다.
 
 - `models.stages`에 적은 단계는 그 모델로 돈다.
-- 적지 않은 단계는 코드 기본값(`STAGE_DEFAULTS`: 리서치·평가 판정 Opus 5.5, CountTokens Sonnet 4.6) 또는 `models.default`(코드 기본 Sonnet 5.5)로 돈다.
+- 적지 않은 단계는 코드 기본값(`STAGE_DEFAULTS`: 리서치·평가 판정 Opus 5.6, CountTokens Sonnet 4.6) 또는 `models.default`(코드 기본 Sonnet 5.6)로 돈다.
 
 내장 모델(`BUILTIN_MODELS`)은 다음과 같다.
 
-- Claude Sonnet 4.6과 5.5 계열(Sonnet, Opus, Haiku)
+- Claude Sonnet 4.6, 5.5 계열(Sonnet, Opus, Haiku), 5.6 계열(Sonnet, Opus)
 - GPT `openai.gpt-6.1-terra`, `openai.gpt-6.1-sol`, `openai.gpt-6.2-sol`, `openai.gpt-6.2-astra`(6.2는 2026-12-17 확인). GPT도 같은 Bedrock Converse API로 `global.`
   프로필을 거쳐 호출하니 모델 클래스와 해석 경로가 그대로다.
 
@@ -1777,11 +1775,11 @@ lead를 여는 선택 인트로를 LLM이 아니라 코드가 계산한다(`coun
 
 | 단계(`stage=`) | 설정 | 모델 | 이유 |
 |------|------|------|------|
-| 랭킹(`ranking`) | `models.stages.ranking` | Sonnet 5.5(코드 기본, 투자판), AI판 config는 Opus 5.5 | 판마다 다르다(아래) |
-| 다이제스트(`digest`), 그라운딩(`grounding`), 근거 시사점(`evidence-queries`, `evidence-implication`), 비주얼 편집기(`visual-editor`)와 아트 디렉터(`visual-synopsis`), 같은 이야기 묶음(`story-groups`), 리서치 사실 확인(`research-fact-check`), 제공 현황(`availability`) | `models.default` | Sonnet 5.5 | Opus 5.5는 lead와 본문 길이 스펙을 넘겼고 비용이 두 배를 넘었다 |
-| 트렌드(`trends`), 쿼리 정제(`query-refine`) | `models.default` | Sonnet 5.5 | 짧은 구조화 출력 |
-| 딥 리서치(`research`), 평가 판정(`eval-judge`) | 코드 기본값 | Opus 5.5 | 온디맨드 실행이고 품질이 결과물의 전부다 |
-| CountTokens(`token-count`) | 코드 기본값 | Sonnet 4.6 | 5.5 계열은 CountTokens를 지원하지 않는다([토큰 카운트](#토큰-카운트)) |
+| 랭킹(`ranking`) | `models.stages.ranking` | Sonnet 5.6(코드 기본, 투자판), AI판 config는 Opus 5.6 | 판마다 다르다(아래) |
+| 다이제스트(`digest`), 그라운딩(`grounding`), 근거 시사점(`evidence-queries`, `evidence-implication`), 비주얼 편집기(`visual-editor`)와 아트 디렉터(`visual-synopsis`), 같은 이야기 묶음(`story-groups`), 리서치 사실 확인(`research-fact-check`), 제공 현황(`availability`) | 코드 기본값 | Sonnet 5.6 | Opus 5.5는 lead와 본문 길이 스펙을 넘겼고 비용이 두 배를 넘었다 |
+| 트렌드(`trends`), 쿼리 정제(`query-refine`) | 코드 기본값 | Sonnet 5.6 | 짧은 구조화 출력 |
+| 딥 리서치(`research`), 평가 판정(`eval-judge`) | 코드 기본값 | Opus 5.6 | 온디맨드 실행이고 품질이 결과물의 전부다 |
+| CountTokens(`token-count`) | 코드 기본값 | Sonnet 4.6 | 5.5와 5.6 계열은 CountTokens를 지원하지 않는다([토큰 카운트](#토큰-카운트)) |
 | 이미지(`visual-render`) | `models.image` | `gpt-image-2.5-sunburst` | [§5.6](#56-데일리-비주얼-daily_visualpy) |
 
 - 랭킹: 투자판은 Sonnet이 절반 이하 비용으로 블라인드 풀 심사를 이겼고 풀도 늘 찬다. AI판은 Sonnet이 점수를 낮게 매겨 `min_score` 0.6에서 12석 풀이 차지 않았다
@@ -1792,8 +1790,8 @@ lead를 여는 선택 인트로를 LLM이 아니라 코드가 계산한다(`coun
 
 등록하지 않은 모델과 가격이 없는 모델은 다음과 같다.
 
-- Fable 5.1과 5.2는 등록하지 않았다. Bedrock이 계정의 기본 데이터 보존 모드에서 이 모델들을 거부하고("data retention mode 'default' is not available for this model"),
-  쓰려면 계정 단위의 설정 변경이 필요하다.
+- Opus 5.6과 Fable 5.x는 계정의 Bedrock 데이터 보존 모드가 허용할 때만 답한다. 모델 호출 리전(us-west-2)은 2026-12-27부터 `aws_review`다.
+  이 모드를 되돌리면 AI판 랭킹과 딥 리서치가 실패한다. 다른 계정에 배포할 때도 먼저 확인한다. Fable 5.x는 쓰는 단계가 없어 등록하지 않았다.
 - GPT-6.3 Astra도 등록하지 않았다. 이 계정의 분당 토큰 할당량이 0이라 호출마다 ThrottlingException이 나서 플래그를 확인할 수 없었다(2026-12-17). 할당량을 받은 뒤
   같은 확인을 거쳐 더한다.
 - GPT 모델의 가격은 Bedrock 가격 API에 없어 비워 두었고, 사용량 로그에는 `usd=unpriced`로 남는다.
@@ -1807,20 +1805,16 @@ lead를 여는 선택 인트로를 LLM이 아니라 코드가 계산한다(`coun
   - effort 필드 이름, ARN의 `provider`, 리서치 에이전트의 캐싱 여부가 이 값으로 갈린다.
   - GPT 모델에는 `disable_streaming=True`도 명시한다. 파이프라인 호출은 모두 스트리밍이 아닌 `ainvoke`라 동작은 같고, langchain-aws가 GPT 모델을 만들 때마다 남기던
     스트리밍 미검증 경고만 사라진다.
-- `supports_temperature`: Sonnet 4.6만 True다.
-  - 나머지는 비기본 `temperature`를 ValidationException으로 거부하고, 레거시 `thinking.type="enabled"`/`budget_tokens`도 거부한다.
-  - 팩토리는 False인 모델에 `temperature`를 보내지 않는다.
-- `supports_forced_tool_choice`: Opus 5.5와 Sonnet 5.5는 `tool_choice`의 `any`와 `tool`을 거부한다. Haiku 5.5와 GPT-6.1은 받는다.
-  - 팩토리는 이 값을 **항상** `supports_tool_choice_values`로 명시한다. True면 `("auto", "any", "tool")`, False면 `("auto",)`다.
-  - langchain-aws의 추론에 맡기면 틀린다. id에 "claude"가 있으면 강제 선택을 지원한다고 보고, application inference profile ARN과 모든 GPT id에는 `()`를 추론한다.
-    그러면 Opus·Sonnet 5.5는 global id에서 도구를 강제해 400이 나고, GPT는 강제되지 않은 `with_structured_output`에 산문으로 답해 결과가 `None`으로 파싱된다.
-  - False인 모델이 도구를 부르지 않고 답하면 `VisualGenerator.brief()`가 명시적인 오류를 낸다.
-- `effort`: Opus 5.5와 Haiku 5.5는 effort 기본값이 `medium`이고, GPT-6.1도 기본값이 `high`보다 낮다.
+- `temperature`는 어느 모델에도 보내지 않는다. Sonnet 4.6 말고는 모두 ValidationException으로 거부한다.
+- 도구를 강제하는 호출이 없어 `supports_tool_choice_values`는 **항상** `("auto",)`로 명시한다.
+  - Claude 5.5와 5.6은 `tool_choice`의 `any`와 `tool`을 거부한다.
+  - langchain-aws의 추론에 맡기면 application inference profile ARN에서 틀린다.
+- `effort`: Opus 5.5와 Haiku 5.5는 effort 기본값이 `medium`이고, GPT-6.1도 기본값이 `high`보다 낮다. Opus 5.6과 Sonnet 5.6도 `high`로 고정한다.
   - 그래서 이 모델들은 `effort="high"`로 고정한다. 단계의 모델을 바꿨다고 추론 깊이가 조용히 낮아지지 않게 하려는 것이다.
   - 필드 모양은 `request_fields()`가 provider별로 만든다. Claude는 `{"output_config": {"effort": "high"}}`, GPT는 `{"reasoning": {"effort": "high"}}`다. GPT는
     `output_config`를 거부한다("Unknown parameter").
   - 팩토리는 이 값을 `additional_model_request_fields`로, 리서치 에이전트는 Strands `additional_request_fields`로 보낸다.
-  - 5.5 계열은 thinking을 끌 수 없고 생략하면 adaptive로 돈다.
+  - 5.5와 5.6 계열은 thinking을 끌 수 없고 생략하면 adaptive로 돈다.
 - 스키마 모양의 답은 json_schema 제약 출력으로 받는다(`method="json_schema"`). 스키마 밖의 답은 `OutputParserException`이 된다.
 
 ### 단계 태깅과 사용량 로깅
@@ -2229,7 +2223,7 @@ STALE과 DEGRADED는 실패가 아니니 `failed_sources`에 들어가지 않는
 **소스 알림(`_maybe_alert`, 다이제스트 Lambda).** FAILED, STALE, DEGRADED 소스와 `collectors.alert_on_empty`가 지목한 소스의 EMPTY를 '나쁜 상태'로 보고, 빈 항목 조기 반환
 이전에 판정한다. 아무것도 수집하지 못한 날에도 장애가 알려져야 한다. FAILED만 보는 게이트라면 죽은 로컬 cron이 며칠간 무음으로 지나간다.
 
-- 메일은 상태가 바뀔 때만 간다(`domain/alerting.py`의 `decide`).
+- 메일은 상태가 바뀔 때와 실패 이틀째에 한 번 더 간다(`domain/alerting.py`의 `decide`). 하루짜리 장애와 사람이 나서야 할 장애를 구분하려는 것이다.
   - 바뀐 경우는 소스가 새로 나빠지거나, 다른 나쁜 상태로 바뀌거나, FAILED의 사유가 달라지거나, 회복할 때다.
   - 바뀌지 않은 실패는 로그만 남기고, 진행 중인 실패는 주 1회 모아 알린다(그날 보고가 깨끗해도 ALERT로 보낸다).
   - 같은 실패가 날마다 메일로 오면 새 실패가 그 사이에 묻힌다([결정 기록](decisions.md#2026-12-13-알림은-상태가-바뀔-때만)).
@@ -2255,7 +2249,7 @@ STALE과 DEGRADED는 실패가 아니니 `failed_sources`에 들어가지 않는
 - 기록이 없으면 감시가 그 이름을 처음 본 날에 기록이 생긴 것으로 친다.
   - 첫 배포와 나중에 추가한 판이 방금 실행된 것과 같은 유예를 받고, 끝내 기록이 생기지 않으면 유예가 끝난 날 알린다.
   - 처음 본 날은 상태 파일의 `watching`에 남는다.
-- 메일은 Source Health와 같은 규칙(`domain/alerting.py`의 `decide`, 바뀔 때만, 진행 중이면 주 1회)으로 `Run Health`라는 이름으로 간다.
+- 메일은 Source Health와 같은 규칙(`domain/alerting.py`의 `decide`, 바뀔 때와 이틀째, 진행 중이면 주 1회)으로 `Run Health`라는 이름으로 간다.
   - 상태는 `<prefix>/digest_state/run_health_state.json`에 따로 둔다.
   - `alert_state.json`에 두면 소스 보고가 모르는 이름이라 날마다 지워졌다가 새것으로 다시 알린다.
 - **독자 반응 기록.** 같은 AI/ML판 실행 뒤에 계정의 최근 7일 게시물(첫 글과 답글)마다 조회·좋아요·답글·리포스트·인용 수를 읽기 전용으로
@@ -2498,7 +2492,7 @@ uv run python research_cli.py "<토픽>" [--publish threads|threads-preview] [--
 
 ### 구성 (`adapters/research_agent.py`의 `create_research_agent`)
 
-`BedrockModel`(`research` 단계 모델, 기본 Opus 5.5)을 streaming으로 구성하고 도구 8개(투자판은 `market_quote`, `analyst_ratings`, `search_reports`를 더해 11개)로 Strands
+`BedrockModel`(`research` 단계 모델, 기본 Opus 5.6)을 streaming으로 구성하고 도구 8개(투자판은 `market_quote`, `analyst_ratings`, `search_reports`를 더해 11개)로 Strands
 `Agent`를 만든다.
 
 - Claude 모델에만 `CacheConfig(strategy="anthropic")`를 붙인다([§6의 프롬프트 캐싱](#프롬프트-캐싱)).
@@ -2940,7 +2934,10 @@ CloudWatch 알람이 모두 SNS 알림 토픽으로, 그리고 이메일로 라�
 
 ### 테스트 (`tests/`, pytest, `asyncio_mode=auto`)
 
-- 테스트는 `uv run python -m pytest tests/ --cov`로 돌리고, 커버리지 게이트는 90%(`pyproject.toml`의 `fail_under`)다.
+- `tests/test_e2e_day.py`는 판마다 하루 전체를 잇는다. 실제 핸들러, 수집기, 랭커, 작성, 근거 단계, 스냅샷, 만화, 렌더러, Threads 클라이언트, 게시 원장이
+함께 돌고, 네트워크·모델·이미지 API·AWS 저장소만 대역이다. 게시 실패 뒤의 재게시와 중복 방지까지 확인하며 아무것도 게시하지 않는다.
+
+테스트는 `uv run python -m pytest tests/ --cov`로 돌리고, 커버리지 게이트는 90%(`pyproject.toml`의 `fail_under`)다.
 - CI는 그 밖에 ruff(lint, format), mypy, `lint-imports`, `uv lock --check`, CDK synth, `shellcheck scripts/*.sh`(배포 경로인 `release.sh`)를 돈다.
 - 게이트는 측정값을 따라 움직여야 한다. 10포인트 이상 낮게 방치된 게이트는 진짜 회귀를 오타만큼이나 편하게 통과시킨다.
 - CDK 스택 테스트(`test_infrastructure.py`, `test_research_stack.py`)는 `aws_cdk`가 Node.js로 돌아서 로컬에서 Node가 없으면 이 두 모듈만 건너뛴다.
@@ -3039,7 +3036,12 @@ entrypoints.image_check`를 판마다(AI판, `OMNISUMMARY_EDITION=invest`, `=aws
 - 캐시는 `type=gha`이며 이미지별 scope를 쓴다.
 - `release.sh`도 같은 `image_check`를 돈다.
 
-**의존성과 시크릿 스캔(`security` 잡).** `uv.lock`이 핀한 정확한 집합, 곧 이미지가 설치하는 그 버전들을 `pip-audit --strict`로 감사한다. pyproject 범위를 재해석해 감사하면
+**의존성 감사(`.github/workflows/audit.yml`).** CI와 따로 돈다. 새 권고는 코드가 그대로여도 공개되므로, 머지나 배포를 막지 않는다.
+
+- 매주 월요일 00:00 UTC, 수동 실행, 그리고 `uv.lock`이나 `pyproject.toml`을 바꾸는 PR에서 돈다.
+- `release.sh`는 마지막 결과가 성공이 아니면 경고를 찍고 배포는 계속한다.
+
+`uv.lock`이 핀한 정확한 집합, 곧 이미지가 설치하는 그 버전들을 `pip-audit --strict`로 감사한다. pyproject 범위를 재해석해 감사하면
 배포되지 않는 버전을 검사하게 된다.
 
 - 감사 대상은 requirements 파일이 아니라 설치된 트리다. `uv sync --frozen --no-dev --no-install-project --extra research`로 잠긴 집합을(리서치 의존성까지) 디스크에 올린 뒤 `pip-audit --path <purelib>`로 `dist-info`만 읽는다.
@@ -3051,14 +3053,14 @@ entrypoints.image_check`를 판마다(AI판, `OMNISUMMARY_EDITION=invest`, `=aws
 - `-r` 모드는 `ensurepip`로 자체 venv를 만드는데 uv 관리 파이썬에는 ensurepip가 없다.
 - `--no-install-project`도 필수다. editable 배포는 감사 불가로 보고되고 `--strict`가 이를 실패로 바꾼다.
 
-그리고 `gitleaks`를 돌린다(`fetch-depth: 0`).
+**시크릿 스캔(`ci.yml`의 `security` 잡).** `gitleaks`를 전체 이력에 돌린다(`fetch-depth: 0`). 잡 이름 `Dependency & secret scan`은 브랜치 보호의
+필수 검사 이름이라 그대로 둔다.
 
 - PR 실행은 `GITHUB_TOKEN`이 있어야 하니 step env로 넘긴다.
 - `config/config.yaml`은 gitignore인데 실제 값을 갖고 있으니 잘못 add된 파일 하나가 곧 유출이다.
 
-**스케줄 실행.** `pip-audit --strict`는 잠긴 집합에 알려진 권고가 0건이기를 요구하니, 전이 의존성에 새 권고가 공개되면 잠금 파일이 그대로여도 게이트가 빨개져야 한다.
+**새 권고가 나오면.**
 
-- 그래서 CI는 push와 PR 외에 매주 월요일 00:00 UTC에도 돈다.
 - 해소 순서는 다음과 같다.
   1. `uv lock --upgrade-package <pkg>`
   2. 미사용 의존성 제거

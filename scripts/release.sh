@@ -23,6 +23,10 @@ ORIGIN_URL="${ORIGIN_URL%/}"
 ORIGIN_SLUG="$(printf '%s' "${ORIGIN_URL%.git}" | sed -E 's#^(https?://|ssh://)?([^@/]*@)?([^/:]+)(:[0-9]+/|[:/])(.+/[^/]+)$#\3/\5#; s#^github\.com/##')"
 CI="$(gh run list -R "$ORIGIN_SLUG" --commit "$SHA" --workflow CI --json conclusion --jq '.[0].conclusion')"
 [ "$CI" = "success" ] || { echo "CI for $SHA is '${CI:-missing}', not success" >&2; exit 1; }
+# Shown, never a gate: an advisory published after the commit says nothing about this release's code.
+AUDIT="$(gh run list -R "$ORIGIN_SLUG" --workflow audit.yml --limit 1 --json conclusion,createdAt \
+  --jq '.[0] | "\(.conclusion) (\(.createdAt))"' 2>/dev/null || true)"
+case "$AUDIT" in success*) ;; *) echo "WARNING: last dependency audit: ${AUDIT:-no run}; check its advisories" >&2 ;; esac
 
 ACCOUNT="$(aws sts get-caller-identity --profile "$PROFILE" --query Account --output text)"
 PROJECT_STAGE="$(uv run python -c 'from shared import Config; c=Config.load(); print(f"{c.aws.project_name}-{c.aws.stage}")')"

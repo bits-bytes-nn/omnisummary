@@ -34,19 +34,21 @@ CLAUDE_SONNET_4_6 = "anthropic.claude-sonnet-4-6"
 CLAUDE_HAIKU_5_5 = "anthropic.claude-haiku-5-5"
 CLAUDE_SONNET_5_5 = "anthropic.claude-sonnet-5-5"
 CLAUDE_OPUS_5_5 = "anthropic.claude-opus-5-5"
+CLAUDE_SONNET_5_6 = "anthropic.claude-sonnet-5-6"
+CLAUDE_OPUS_5_6 = "anthropic.claude-opus-5-6"
 GPT_6_1_TERRA = "openai.gpt-6.1-terra"
 GPT_6_1_SOL = "openai.gpt-6.1-sol"
 GPT_6_2_SOL = "openai.gpt-6.2-sol"
 GPT_6_2_ASTRA = "openai.gpt-6.2-astra"
 
-DEFAULT_MODEL = CLAUDE_SONNET_5_5
+DEFAULT_MODEL = CLAUDE_SONNET_5_6
 
 # Stages whose default is not `models.default`. Research and the eval judge need the strongest model;
-# CountTokens is exposed only by Sonnet 4.6 on bedrock-runtime (the 5.5 models answer "doesn't support
+# CountTokens is exposed only by Sonnet 4.6 on bedrock-runtime (the 5.5 and 5.6 models answer "doesn't support
 # counting tokens"), and the Claude family shares its tokenizer closely enough for a truncation budget.
 STAGE_DEFAULTS: dict[ModelStage, str] = {
-    ModelStage.RESEARCH: CLAUDE_OPUS_5_5,
-    ModelStage.EVAL_JUDGE: CLAUDE_OPUS_5_5,
+    ModelStage.RESEARCH: CLAUDE_OPUS_5_6,
+    ModelStage.EVAL_JUDGE: CLAUDE_OPUS_5_6,
     ModelStage.TOKEN_COUNT: CLAUDE_SONNET_4_6,
 }
 
@@ -80,6 +82,9 @@ class TokenPrice(BaseModel):
 # since Bedrock halved it on 2026-10-07 (5% of input, where Opus 5.5's is $0.20).
 OPUS_5_5_PRICE = TokenPrice(input=4.0, output=20.0, cache_read=0.20, cache_write=5.0)
 SONNET_5_5_PRICE = TokenPrice(input=2.0, output=10.0, cache_read=0.10, cache_write=2.5)
+# The 5.6 models cost the same (AWS Price List, global standard tier, checked 2027-01-02).
+OPUS_5_6_PRICE = TokenPrice(input=4.0, output=20.0, cache_read=0.20, cache_write=5.0)
+SONNET_5_6_PRICE = TokenPrice(input=2.0, output=10.0, cache_read=0.10, cache_write=2.5)
 
 
 class LanguageModelInfo(BaseModel):
@@ -87,21 +92,15 @@ class LanguageModelInfo(BaseModel):
     invocations, so it is written down here). A model added in config (`models.registry`) states the
     same flags, verified the same way:
 
-    - Every built-in model rejects a non-default `temperature` (ValidationException), except
-      Sonnet 4.6, which is only used for CountTokens.
-    - Opus 5.5 and Sonnet 5.5 reject tool_choice "any"/"tool"; Haiku 5.5 and the older models accept
-      it. langchain-aws infers ("auto", "any", "tool") for any id containing "claude" and () for an
-      application-inference-profile ARN, so the factory states the flag instead of inheriting either.
+    - No call sets a temperature (every model but Sonnet 4.6 rejects one) and none forces a tool: the Opus and
+      Sonnet 5.5 and 5.6 models reject tool_choice "any"/"tool", and schema-shaped answers use json_schema.
     - Opus 5.5 and Haiku 5.5 default to effort "medium" where every other model defaults to "high";
       `effort` pins it so swapping a stage's model does not silently lower its reasoning depth.
-    - Fable 5.1 and 5.2 are not registered: Bedrock rejects them under an account's default data-retention
-      mode ("data retention mode 'default' is not available for this model"; 5.2 checked 2026-12-17).
+    - Opus 5.6 and Sonnet 5.6 (checked 2027-01-02) also reject `thinking.type=disabled`; both pin "high". Opus 5.6 needs the account's Bedrock data-retention mode to allow it.
     - GPT-6.3 Astra is not registered: its flags could not be checked, the account's tokens-per-minute
       quota for it is 0 (every call ThrottlingException, 2026-12-17).
     - GPT-6.2 Sol and Astra (checked 2026-12-17) behave like GPT-6.1 on every flag below.
-    - The GPT models run on the same Converse API through their global profiles. They accept a
-      forced tool_choice, but langchain-aws infers () for any non-Claude id, and with_structured_output
-      then got plain prose back and parsed it as None. They take effort as `reasoning.effort` (they
+    - The GPT models run on the same Converse API through their global profiles. They take effort as `reasoning.effort` (they
       reject `output_config`) and default to a lower effort than "high". They reject a Converse
       `cachePoint`; their prompt caching is implicit."""
 
@@ -110,10 +109,8 @@ class LanguageModelInfo(BaseModel):
     # Stated, never defaulted: a config-added model that omitted it was built with Claude-only request fields.
     provider: Literal["anthropic", "openai"]
     max_output_tokens: int
-    supports_temperature: bool = False
-    # Bedrock CountTokens answers only for Sonnet 4.6 (the 5.5 models answer "doesn't support counting tokens").
+    # Bedrock CountTokens answers only for Sonnet 4.6 (the 5.5 and 5.6 models answer "doesn't support counting tokens").
     supports_count_tokens: bool = False
-    supports_forced_tool_choice: bool = True
     effort: str | None = None
     # None for a model no pipeline stage runs on: its calls log tokens and no dollar figure.
     price: TokenPrice | None = None
@@ -130,19 +127,26 @@ class LanguageModelInfo(BaseModel):
 # 64000, not the 128K ceiling: every pipeline call is a non-streaming ainvoke, and a higher cap would
 # only raise the HTTP-timeout risk with no caller needing that much output.
 BUILTIN_MODELS: dict[str, LanguageModelInfo] = {
-    CLAUDE_SONNET_4_6: LanguageModelInfo(
-        provider="anthropic", max_output_tokens=64000, supports_temperature=True, supports_count_tokens=True
-    ),
+    CLAUDE_SONNET_4_6: LanguageModelInfo(provider="anthropic", max_output_tokens=64000, supports_count_tokens=True),
     CLAUDE_HAIKU_5_5: LanguageModelInfo(provider="anthropic", max_output_tokens=64000, effort="high"),
-    CLAUDE_SONNET_5_5: LanguageModelInfo(
-        provider="anthropic", max_output_tokens=64000, supports_forced_tool_choice=False, price=SONNET_5_5_PRICE
-    ),
+    CLAUDE_SONNET_5_5: LanguageModelInfo(provider="anthropic", max_output_tokens=64000, price=SONNET_5_5_PRICE),
     CLAUDE_OPUS_5_5: LanguageModelInfo(
         provider="anthropic",
         max_output_tokens=64000,
-        supports_forced_tool_choice=False,
         effort="high",
         price=OPUS_5_5_PRICE,
+    ),
+    CLAUDE_SONNET_5_6: LanguageModelInfo(
+        provider="anthropic",
+        max_output_tokens=64000,
+        effort="high",
+        price=SONNET_5_6_PRICE,
+    ),
+    CLAUDE_OPUS_5_6: LanguageModelInfo(
+        provider="anthropic",
+        max_output_tokens=64000,
+        effort="high",
+        price=OPUS_5_6_PRICE,
     ),
     GPT_6_1_TERRA: LanguageModelInfo(provider="openai", max_output_tokens=64000, effort="high"),
     GPT_6_1_SOL: LanguageModelInfo(provider="openai", max_output_tokens=64000, effort="high"),
