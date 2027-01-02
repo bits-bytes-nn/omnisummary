@@ -3,6 +3,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 import httpx
 import pytest
 
+from adapters import public_fetch
 from adapters import research_backends as rb
 from shared.config import AgentConfig, Config
 
@@ -292,6 +293,29 @@ class TestAccessControlled:
         # Without refusals only the publisher's own paid declaration counts: a 403 to a datacenter IP
         # says nothing about a feed post a reader can open.
         assert await rb.access_controlled(urls, refusals=False) == {"https://site.example/paid"}
+
+    @pytest.mark.asyncio
+    async def test_a_private_address_is_refused_without_a_request(self, monkeypatch):
+        monkeypatch.setattr(public_fetch, "_resolve_addresses", lambda host: ["169.254.169.254"])
+        with patch.object(rb.httpx.AsyncClient, "stream") as stream:
+            assert await rb.access_controlled(["http://metadata.example/latest"]) == {"http://metadata.example/latest"}
+        stream.assert_not_called()
+
+    @pytest.mark.asyncio
+    async def test_a_page_that_never_ends_is_given_up(self, monkeypatch):
+        import asyncio
+
+        class Trickle(httpx.AsyncByteStream):
+            async def __aiter__(self):
+                while True:
+                    yield b"x"
+                    await asyncio.sleep(0.01)
+
+        real = httpx.AsyncClient
+        transport = httpx.MockTransport(lambda request: httpx.Response(200, stream=Trickle()))
+        monkeypatch.setattr(rb.httpx, "AsyncClient", lambda **kw: real(transport=transport, **kw))
+        monkeypatch.setattr(rb, "_ACCESS_CHECK_TOTAL_SEC", 0.05)
+        assert await rb.access_controlled(["https://slow.example/"]) == set()
 
     @pytest.mark.asyncio
     async def test_no_urls_makes_no_request(self):

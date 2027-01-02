@@ -72,8 +72,13 @@ async def main() -> int:
 
     if problem := credentials_problem(config.aws):
         # Every model call would fail after the collectors had already spent their search credits.
-        logger.error("%s: set aws.profile in the config, or credentials in the environment", problem)
+        logger.error(
+            "%s: set aws.profile in the config or credentials in the environment; an SSO profile needs `aws sso login`",
+            problem,
+        )
         return 1
+    # Before the paid steps: a full run whose snapshot has nowhere to go (nothing deployed yet) stops here.
+    memory = None if args.dry_run else bootstrap.memory_store(config)
 
     models = bootstrap.language_models(config)
     collected_items, health = await run_collectors_with_health(
@@ -106,10 +111,10 @@ async def main() -> int:
     ranked_items, digest = run.ranked_items, run.digest
     if digest.availability_health is not None and digest.availability_health.status != SourceStatus.OK:
         logger.warning("Availability facts DEGRADED: %s", digest.availability_health.detail)
-    if not args.dry_run:
+    if memory is not None:
         # Persisted BEFORE the post: a store that fails after the post went up would leave the day's
         # posted digest stored nowhere, and a re-run would record a different one.
-        persist_digest(ranked_items, digest, digest_date, bootstrap.memory_store(config))
+        persist_digest(ranked_items, digest, digest_date, memory)
         try:
             await publish_inline(
                 bootstrap.daily_visual_maker(config, models),

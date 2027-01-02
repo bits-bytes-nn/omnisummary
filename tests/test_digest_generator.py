@@ -1,5 +1,5 @@
 import json
-from datetime import date
+from datetime import UTC, date, datetime
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
@@ -105,20 +105,26 @@ class TestGroundingCheck:
                 "corrected_digest": "LEAD: 대규모 투자.\nITEM 0 BODY: 본문.\nITEM 0 IMPLICATION: 시사점.",
             }
         )
-        result, skipped = await _generator(out)._verify_grounding(_content(), _sources())
+        result, skipped = await _generator(out)._verify_grounding(_content(), _sources(), date(2026, 12, 14))
         assert result.lead.startswith("대규모 투자") and not skipped
 
     @pytest.mark.asyncio
     async def test_no_violation_keeps_original(self):
         content = _content(lead="근거 있는 문장.")
         out = json.dumps({"violations": [], "corrected_digest": "should be ignored"})
-        result, skipped = await _generator(out)._verify_grounding(content, _sources())
+        result, skipped = await _generator(out)._verify_grounding(content, _sources(), date(2026, 12, 14))
         assert result.lead == "근거 있는 문장." and not skipped
+
+    @pytest.mark.asyncio
+    async def test_violations_without_a_correction_ship_marked_unchecked(self):
+        out = json.dumps({"violations": [{"claim": "$7B", "issue": "not in source"}], "corrected_digest": ""})
+        result, skipped = await _generator(out)._verify_grounding(_content(), _sources(), date(2026, 12, 14))
+        assert result == _content() and skipped
 
     @pytest.mark.asyncio
     async def test_malformed_check_keeps_original(self):
         content = _content(lead="원본 다이제스트.")
-        result, skipped = await _generator("not json")._verify_grounding(content, _sources())
+        result, skipped = await _generator("not json")._verify_grounding(content, _sources(), date(2026, 12, 14))
         # The original ships, and says it shipped unchecked.
         assert result.lead == "원본 다이제스트." and skipped
 
@@ -144,11 +150,14 @@ class TestGroundingCheck:
             text="body",
             author="Nick Timiraos",
             metadata={"feed_title": "WSJ"},
+            published_at=datetime(2026, 12, 30, tzinfo=UTC),
         )
         x_item = CollectedItem(
             item_id="b", source_type=SourceType.X, title="X", url="x", text="t", author="NickTimiraos"
         )
-        await gen._verify_grounding(_content(), [item, x_item])
+        await gen._verify_grounding(_content(), [item, x_item], date(2027, 1, 1))
+        # "올해" means one year in the source and another in the post when the year turns between them.
+        assert "DIGEST DATE: 2027-01-01" in seen[0] and "Published: 2026-12-30" in seen[0]
         assert "Nick Timiraos" in seen[0]
         assert "Source: @NickTimiraos" in seen[0]
         assert "@NickTimiraos · NickTimiraos" not in seen[0]
@@ -1041,11 +1050,13 @@ class TestEvidenceRemarks:
 class TestGatherEvidence:
     async def test_searches_each_story_and_drops_misses(self):
         from application.evidence import gather_evidence
-        from tests.fakes import FakeSources
+        from tests.fakes import FakeSources, StructuredLambda
 
         factory = MagicMock()
-        factory.get_model.return_value = RunnableLambda(
-            lambda _: AIMessage(content='{"queries": [{"index": 1, "web": "ipo underpricing", "papers": ""}]}')
+        factory.get_model.return_value = StructuredLambda(
+            RunnableLambda(
+                lambda _: AIMessage(content='{"queries": [{"index": 1, "web": "ipo underpricing", "papers": ""}]}')
+            )
         )
         sources = FakeSources(search="- Ritter\n  URL: https://e.com/r")
         found = await gather_evidence(PipelineConfig(), factory, sources, _sources())
@@ -1054,10 +1065,10 @@ class TestGatherEvidence:
 
     async def test_unreadable_queries_mean_no_evidence(self):
         from application.evidence import gather_evidence
-        from tests.fakes import FakeSources
+        from tests.fakes import FakeSources, StructuredLambda
 
         factory = MagicMock()
-        factory.get_model.return_value = RunnableLambda(lambda _: AIMessage(content="nope"))
+        factory.get_model.return_value = StructuredLambda(RunnableLambda(lambda _: AIMessage(content="nope")))
         assert await gather_evidence(PipelineConfig(), factory, FakeSources(search="x"), _sources()) == {}
 
 
@@ -1115,18 +1126,20 @@ class TestEvidenceRemarkEdges:
         factory = MagicMock()
         factory.get_model.return_value = RunnableLambda(lambda p: seen.append(str(p)) or AIMessage(content="{}"))
         gen = DigestGenerator(PipelineConfig(), factory)
-        await gen._verify_grounding(_content(), _sources(), "", {normalize_url("u"): "Ritter 1991."})
+        await gen._verify_grounding(
+            _content(), _sources(), date(2026, 12, 14), "", {normalize_url("u"): "Ritter 1991."}
+        )
         assert any("Ritter 1991." in s for s in seen)
 
 
 class TestGatherEvidenceMisses:
     async def test_text_without_a_result_url_is_not_evidence(self):
         from application.evidence import gather_evidence
-        from tests.fakes import FakeSources
+        from tests.fakes import FakeSources, StructuredLambda
 
         factory = MagicMock()
-        factory.get_model.return_value = RunnableLambda(
-            lambda _: AIMessage(content='{"queries": [{"index": 1, "web": "q", "papers": "p"}]}')
+        factory.get_model.return_value = StructuredLambda(
+            RunnableLambda(lambda _: AIMessage(content='{"queries": [{"index": 1, "web": "q", "papers": "p"}]}'))
         )
         sources = FakeSources(search="Search failed (HTTPError).", papers="No related papers found.")
         assert await gather_evidence(PipelineConfig(), factory, sources, _sources()) == {}

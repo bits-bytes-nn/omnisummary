@@ -321,7 +321,7 @@ class PipelineConfig(_StrictModel):
         "not a general truth about the industry, said in friendly, plain words a reader can use (what it means for "
         "them), never a jab. It is the remark you would add next when telling that friend, in the "
         "body's plain voice, not a tagline or maxim; caveats, 'unverified' and 'self-reported' included, belong in "
-        "the body. Never invent facts."
+        "the body. Never invent facts. An empty string when all you could add is that it is too early to tell."
     )
     digest_lead_guidance: str = (
         "3-4 plain, concrete sentences, a standalone opening under {lead_budget} characters about items[0], the "

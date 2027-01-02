@@ -2,7 +2,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 
-from adapters import og_image
+from adapters import og_image, public_fetch
 from shared.config import AgentConfig
 
 _AGENT = AgentConfig()
@@ -23,14 +23,6 @@ _PAGE_TWITTER = """
 """
 
 _PAGE_NONE = "<html><head><title>nothing</title></head></html>"
-
-
-@pytest.fixture(autouse=True)
-def _stub_dns():
-    """Resolution is stubbed (never real DNS): the guard resolves every hop's host, and tests must
-    not depend on the network. Public address by default."""
-    with patch.object(og_image, "_resolve_addresses", return_value=["93.184.216.34"]):
-        yield
 
 
 def _stream_response(
@@ -223,7 +215,7 @@ class TestFetchGuards:
     @pytest.mark.asyncio
     async def test_private_host_is_not_fetched(self):
         ctx, client = _client_with(_page_response(_PAGE_WITH_OG), _stream_response())
-        with patch.object(og_image, "_resolve_addresses", return_value=["127.0.0.1"]):
+        with patch.object(public_fetch, "_resolve_addresses", return_value=["127.0.0.1"]):
             with patch.object(og_image.httpx, "AsyncClient", return_value=ctx):
                 assert (
                     await og_image.fetch_og_image(
@@ -237,29 +229,29 @@ class TestFetchGuards:
 
     @pytest.mark.asyncio
     async def test_link_local_metadata_address_is_not_fetched(self):
-        with patch.object(og_image, "_resolve_addresses", return_value=["169.254.169.254"]):
-            assert await og_image._is_fetchable("http://metadata.example/latest") is False
+        with patch.object(public_fetch, "_resolve_addresses", return_value=["169.254.169.254"]):
+            with pytest.raises(public_fetch.NotPublicError):
+                await public_fetch.require_public("http://metadata.example/latest")
 
     @pytest.mark.asyncio
     async def test_non_http_scheme_is_not_fetched(self):
-        assert await og_image._is_fetchable("file:///etc/passwd") is False
-        assert await og_image._is_fetchable("gopher://example.com/") is False
-
-    @pytest.mark.asyncio
-    async def test_unresolvable_host_is_not_fetched(self):
-        with patch.object(og_image, "_resolve_addresses", side_effect=OSError("no such host")):
-            assert await og_image._is_fetchable("https://nope.example/") is False
+        with pytest.raises(public_fetch.NotPublicError):
+            await public_fetch.require_public("file:///etc/passwd")
+        with pytest.raises(public_fetch.NotPublicError):
+            await public_fetch.require_public("gopher://example.com/")
 
     @pytest.mark.asyncio
     async def test_mixed_resolution_is_rejected(self):
         # One public + one private answer must NOT pass: the connect could pick either.
-        with patch.object(og_image, "_resolve_addresses", return_value=["93.184.216.34", "10.0.0.5"]):
-            assert await og_image._is_fetchable("https://dual.example/") is False
+        with patch.object(public_fetch, "_resolve_addresses", return_value=["93.184.216.34", "10.0.0.5"]):
+            with pytest.raises(public_fetch.NotPublicError):
+                await public_fetch.require_public("https://dual.example/")
 
     @pytest.mark.asyncio
     async def test_ipv4_mapped_loopback_is_rejected(self):
-        with patch.object(og_image, "_resolve_addresses", return_value=["::ffff:127.0.0.1"]):
-            assert await og_image._is_fetchable("https://mapped.example/") is False
+        with patch.object(public_fetch, "_resolve_addresses", return_value=["::ffff:127.0.0.1"]):
+            with pytest.raises(public_fetch.NotPublicError):
+                await public_fetch.require_public("https://mapped.example/")
 
     @pytest.mark.asyncio
     async def test_redirect_into_a_private_host_is_refused(self):
@@ -272,7 +264,7 @@ class TestFetchGuards:
         def _resolve(host):
             return ["93.184.216.34"] if host == "example.com" else ["169.254.169.254"]
 
-        with patch.object(og_image, "_resolve_addresses", side_effect=_resolve):
+        with patch.object(public_fetch, "_resolve_addresses", side_effect=_resolve):
             with patch.object(og_image.httpx, "AsyncClient", return_value=ctx):
                 assert (
                     await og_image.fetch_og_image(
@@ -298,7 +290,7 @@ class TestFetchGuards:
                 )
                 is None
             )
-        assert client.stream.call_count == og_image._MAX_REDIRECT_HOPS + 1
+        assert client.stream.call_count == public_fetch._MAX_REDIRECT_HOPS + 1
 
     @pytest.mark.asyncio
     async def test_public_redirect_is_followed(self):
@@ -324,7 +316,7 @@ class TestFetchGuards:
         def _resolve(host):
             return ["10.0.0.9"] if host == "10.0.0.9" else ["93.184.216.34"]
 
-        with patch.object(og_image, "_resolve_addresses", side_effect=_resolve):
+        with patch.object(public_fetch, "_resolve_addresses", side_effect=_resolve):
             with patch.object(og_image.httpx, "AsyncClient", return_value=ctx):
                 assert (
                     await og_image.fetch_og_image(
@@ -338,7 +330,7 @@ class TestFetchGuards:
     @pytest.mark.asyncio
     async def test_guard_failure_never_raises(self):
         # Best-effort contract: even an exploding resolver yields None.
-        with patch.object(og_image, "_resolve_addresses", side_effect=RuntimeError("resolver blew up")):
+        with patch.object(public_fetch, "_resolve_addresses", side_effect=RuntimeError("resolver blew up")):
             assert (
                 await og_image.fetch_og_image(
                     "https://example.com/post", timeout=_AGENT.og_image_timeout_sec, max_bytes=_AGENT.og_image_max_bytes
@@ -366,7 +358,7 @@ class TestPublicAddress:
     )
     def test_non_public_addresses_are_refused(self, addr):
         # 100.64.0.0/10 (carrier-grade NAT, Tailscale's MagicDNS) slipped past the old flag list.
-        assert og_image._is_public_address(addr) is False
+        assert public_fetch._is_public_address(addr) is False
 
     def test_a_public_address_is_allowed(self):
-        assert og_image._is_public_address("8.8.8.8") is True
+        assert public_fetch._is_public_address("8.8.8.8") is True

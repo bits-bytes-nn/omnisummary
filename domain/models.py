@@ -219,6 +219,20 @@ class StoryGroups(BaseModel):
     )
 
 
+class EvidenceQuery(BaseModel):
+    """The searches for one story's background; an empty one is not run."""
+
+    index: int
+    web: str = ""
+    papers: str = ""
+
+
+class EvidenceQueries(BaseModel):
+    """The query writer's answer, as Bedrock constrained output."""
+
+    queries: list[EvidenceQuery] = Field(default_factory=list)
+
+
 class EvidenceRemark(BaseModel):
     """One story's closing remark rebuilt from background evidence; all three empty when no finding fits."""
 
@@ -388,18 +402,6 @@ class SourceHealth(BaseModel):
 
 class HealthReport(BaseModel):
     sources: list[SourceHealth] = Field(default_factory=list)
-
-    @property
-    def failed_sources(self) -> list[str]:
-        return [s.name for s in self.sources if s.status == SourceStatus.FAILED]
-
-    @property
-    def stale_sources(self) -> list[str]:
-        return [s.name for s in self.sources if s.status == SourceStatus.STALE]
-
-    @property
-    def degraded_sources(self) -> list[str]:
-        return [s.name for s in self.sources if s.status == SourceStatus.DEGRADED]
 
     @property
     def empty_sources(self) -> list[str]:

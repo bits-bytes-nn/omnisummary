@@ -477,10 +477,14 @@ def recent_angles(
 
 
 def recent_remarks(snapshots: list[DigestSnapshot], config: PipelineConfig) -> list[str]:
-    """This edition's closing remarks (each story's view) over the last recent_leads_window snapshots, newest
-    first: the editor and the evidence step see the conclusions it recently closed on, in their own block."""
+    """This edition's closing remarks as readers saw them (the cited finding, then the view) over the last
+    recent_leads_window snapshots, newest first: the editor and the evidence step see what it recently closed on,
+    in their own block."""
     recent = [snap.content for snap in snapshots[: config.recent_leads_window] if snap.content]
-    return [item.implication for content in recent for item in content.items if item.implication.strip()]
+    remarks = (
+        " ".join(filter(None, (item.evidence.strip(), item.implication.strip()))) for c in recent for item in c.items
+    )
+    return [remark for remark in remarks if remark]
 
 
 RECENT_IMPLICATION_SNAPSHOTS = 2

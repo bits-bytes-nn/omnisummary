@@ -116,6 +116,14 @@ def _network_disabled(*args, **kwargs):
 
 
 @pytest.fixture(autouse=True)
+def hosts_resolve_to_a_public_address(monkeypatch):
+    """The public-address guard resolves every host it is about to open; no test looks a name up for real."""
+    from adapters import public_fetch
+
+    monkeypatch.setattr(public_fetch, "_resolve_addresses", lambda host: ["93.184.216.34"])
+
+
+@pytest.fixture(autouse=True)
 def hermetic_env(monkeypatch):
     """Isolate every test from the ambient environment and from live AWS.
 

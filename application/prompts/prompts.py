@@ -140,6 +140,8 @@ data. If a figure or title is implied but not present, omit it. General framing 
 fine; invented specifics are not."""
 
     human_prompt_template = (
+        'Readers see this digest on {digest_date}. Each item names the day it was published: its "this year", '
+        '"last January" or "yesterday" count from that day, so restate them as they read on {digest_date}.\n\n'
         "Here are today's top ranked items:\n\n{items_text}\n\nOngoing trends from recent days:\n\n{trends_context}"
     )
 
@@ -155,8 +157,8 @@ story is an instance of, so leave out the story's own companies, products and ev
 about the same event. Aim the queries at named theories, published research and official statistics rather \
 than commentary. Write the queries in English.
 
-Answer ONLY with JSON: {{"queries": [{{"index": <story number>, "web": "<web search query>", \
-"papers": "<scholarly search query, or empty when no research bears on it>"}}]}}"""
+Return one entry per story, its number as `index`; leave `papers`, the scholarly search query, empty when no \
+research bears on the story."""
 
     human_prompt_template = "{stories}"
 
@@ -393,6 +395,9 @@ a named product/protocol/system/benchmark/paper title, or a simultaneity/causati
 sources do not state. General framing, opinion, and the columnist voice are NOT violations — do \
 not flatten them.
 
+A relative date in the draft ("올해", "내년", "지난달") is read on the digest's own date, one in a source counts from \
+that source's publication date: when the two name different times, the draft's is unsupported; correct it.
+
 For each unsupported claim, MINIMALLY revise: drop the unsupported specific.
 
 Return ONLY this JSON:
@@ -405,7 +410,7 @@ Return ONLY this JSON:
 }}
 ```"""
 
-    human_prompt_template = "DRAFT DIGEST:\n{digest_text}\n\nSOURCE ITEMS:\n{sources}"
+    human_prompt_template = "DIGEST DATE: {digest_date}\n\nDRAFT DIGEST:\n{digest_text}\n\nSOURCE ITEMS:\n{sources}"
 
 
 class ThreadFactCheckPrompt(BasePrompt):

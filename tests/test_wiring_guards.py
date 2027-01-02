@@ -30,7 +30,7 @@ async def test_a_grounding_correction_with_unsent_labels_ships_flagged_unchecked
     factory.get_model.return_value = RunnableLambda(lambda _: AIMessage(content=out))
     gen = DigestGenerator(PipelineConfig(), factory)
     content = DigestContent(lead="리드.", items=[DigestItem(title="T", url="u", body="본문.")])
-    result, skipped = await gen._verify_grounding(content, [])
+    result, skipped = await gen._verify_grounding(content, [], date(2026, 12, 14))
     assert skipped and result.lead == "리드."
 
 

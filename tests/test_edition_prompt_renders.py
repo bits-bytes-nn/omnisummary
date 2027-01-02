@@ -27,7 +27,7 @@ CONFIG_DIR = Path(__file__).resolve().parent.parent / "config"
 # criteria, selection guidance, language rules and the comic's domain rules; no prompt text changed with that).
 PINS = {
     "config-template.yaml": {
-        "digest": "6372948bdf5da42c331da8faf65bb22c6e889fe544276566d22f037144a80202",
+        "digest": "7af2be7414013778e2861f1e4b4bc48827b2043d0123de267ac9bb0a69a41f68",
         "visual": "f21731042347f56e48681763ec9c47f2fe2d9a689e354b2f827dcd60eb4893eb",
         "research": "7c2249480c692ab870dda7bdbc9652c1baa80d347e711f0c27dd0da953b76518",
         "art_director": "5f5343fbcfcd6d5b63d90f42db5dcf608a8f00557621ea6d01cf96c6024a8116",
@@ -35,7 +35,7 @@ PINS = {
         "art_director_no_narrator": "23f96d5dd9f8cbfb9d353d09433976b448a9cba58b1a64eaac94fef9fc7d8fd8",
     },
     "invest-template.yaml": {
-        "digest": "a9fa19756c1d2b9e660c2be72156c00b96fbcd2c158e3cf0032acefec4c710fd",
+        "digest": "662b87d315fbfe0b57aab86b099f689d897f2b6a5edf1c92813aab1eafb12d98",
         "visual": "35106ee90a09fe0e1ac970b266f3f3f890c87101c9d9c5d30892e279193dca7a",
         "research": "d59ea87338ffd84995c72a0b2c8ddbc02a2dbe200c0e3d461f781373d82d53e2",
         "art_director": "5f5343fbcfcd6d5b63d90f42db5dcf608a8f00557621ea6d01cf96c6024a8116",
@@ -44,7 +44,7 @@ PINS = {
     },
     # AWS: the owner's 2026-12-14 wording (상용 리전 glossary, a week-summary lead, Korean only for language features).
     "aws-template.yaml": {
-        "digest": "d17368bfe3b0fe183547d0db7103b62b23b16fcbf56de5b8e3c4c302afd85b17",
+        "digest": "d47dca34945ec83664a1278d2c030dc93a3e24791d87348940075db91d6b2edf",
         "research": "87f58a99735bce0381783fbdda799f4112640cf84284d5f00a73d571807e0ab6",
         "art_director_no_narrator": "23f96d5dd9f8cbfb9d353d09433976b448a9cba58b1a64eaac94fef9fc7d8fd8",
     },
@@ -63,6 +63,7 @@ def _renders(template: str) -> dict[str, str]:
     digest = DigestPrompt.get_prompt().format_messages(
         **digest_prompt_vars(
             p,
+            today=date(2026, 12, 14),
             items_text="x",
             trends_context="t",
             target_count=p.top_n,

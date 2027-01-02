@@ -30,7 +30,7 @@ class OmniSummaryApplicationStack(Stack):
         *,
         config: Config,
         foundation: OmniSummaryFoundationStack,
-        digest_image_ref: str = "",
+        digest_image_ref: str,
         editions: tuple[Config, ...] = (),
         **kwargs,
     ) -> None:
@@ -59,10 +59,9 @@ class OmniSummaryApplicationStack(Stack):
                 string_value=SSM_PLACEHOLDER,
             )
 
-        # Pin to the pushed image digest when provided (DIGEST_IMAGE_REF). A bare
-        # ":latest" tag string never changes in the template, so CloudFormation would
-        # not redeploy the function after a new push; a digest forces the update.
-        digest_tag_or_digest = (digest_image_ref or "latest").lstrip("@")
+        # The pushed image's digest, never a tag: ":latest" never changes in the template, so CloudFormation
+        # would not redeploy the function after a new push.
+        digest_tag_or_digest = digest_image_ref.lstrip("@")
 
         # DLQ for failed async Lambda invokes (defined in foundation, with the per-edition pipeline roles,
         # so the on_failure send grant stays intra-stack). With retry_attempts=0, a failed run lands

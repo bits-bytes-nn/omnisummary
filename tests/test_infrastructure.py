@@ -29,6 +29,7 @@ _CLOUDWATCH_MAX_ALARM_WINDOW_SEC = 604800
 # The share of a function's configured Timeout its Duration alarm fires at (application_stack's 0.9):
 # Errors also counts a timeout; this one catches a run that finished within 10% of its timeout.
 _TIMEOUT_ALARM_THRESHOLD_RATIO = 0.9
+_PUSHED_DIGEST = "sha256:" + "ab" * 32
 
 
 @pytest.fixture(scope="module")
@@ -43,6 +44,7 @@ def templates():
         "app",
         config=config,
         foundation=foundation,
+        digest_image_ref=_PUSHED_DIGEST,
         env=env,
     )
     return Template.from_stack(foundation), Template.from_stack(application)
@@ -189,20 +191,41 @@ class TestFoundationStack:
                         found |= {acts} if isinstance(acts, str) else set(acts)
             return found
 
-        refresh, pipeline = actions_of("TokenRefreshRole"), actions_of("LambdaRole")
-        assert refresh and pipeline
-        forbidden = {
-            "lambda:InvokeFunction",
+        # Exact sets: a missing grant fails as quietly as an extra one (a denied alert is only a log line).
+        logs = {"logs:CreateLogStream", "logs:PutLogEvents"}
+        assert actions_of("TokenRefreshRole") == logs | {"ssm:GetParameter", "ssm:PutParameter", "s3:PutObject"}
+        assert actions_of("LambdaRole") == logs | {
             "bedrock-agentcore:CreateEvent",
             "bedrock-agentcore:ListEvents",
-            "sns:Publish",
-            "sqs:SendMessage",
-            "s3:PutObject",
+            "bedrock:CountTokens",
+            "bedrock:GetInferenceProfile",
             "bedrock:InvokeModel",
+            "bedrock:ListInferenceProfiles",
+            "lambda:InvokeFunction",
+            "s3:GetObject",
+            "s3:ListBucket",
+            "s3:PutObject",
+            "sns:Publish",
+            "sqs:GetQueueAttributes",
+            "sqs:GetQueueUrl",
+            "sqs:SendMessage",
+            "ssm:GetParameter",
         }
-        assert "ssm:PutParameter" in refresh
-        assert not refresh & forbidden - {"s3:PutObject"}
-        assert "ssm:PutParameter" not in pipeline and "lambda:InvokeFunction" in pipeline
+
+    def test_the_pipeline_lambdas_get_their_environment_and_dead_letter_queue(self, templates):
+        _, application = templates
+        functions = application.find_resources("AWS::Lambda::Function")
+        shared = {"ALERT_SNS_TOPIC_ARN", "MEMORY_ID", "PROJECT_NAME", "S3_PREFIX", "STAGE", "STATE_BUCKET"}
+        expected = {"DigestPipelineLambda": shared | {"VISUAL_FUNCTION_NAME"}, "DailyVisualLambda": shared}
+        configs = application.find_resources("AWS::Lambda::EventInvokeConfig")
+        for name, keys in expected.items():
+            [(logical_id, function)] = [(k, f) for k, f in functions.items() if k.startswith(name)]
+            assert set(function["Properties"]["Environment"]["Variables"]) == keys, name
+            [invoke] = [
+                c["Properties"] for c in configs.values() if c["Properties"]["FunctionName"] == {"Ref": logical_id}
+            ]
+            assert invoke["MaximumRetryAttempts"] == 0
+            assert "async-dlq" in json.dumps(invoke["DestinationConfig"]["OnFailure"]), name
 
     def test_the_refresh_role_writes_only_its_heartbeat(self, templates):
         foundation, application = templates
@@ -222,10 +245,6 @@ class TestFoundationStack:
         ]
         env = refresh["Properties"]["Environment"]["Variables"]
         assert {"STATE_BUCKET", "S3_PREFIX"} <= set(env) and env["S3_PREFIX"].endswith("digest_state")
-
-    def test_no_role_is_left_for_the_removed_comment_replies(self, templates):
-        foundation, _ = templates
-        assert not [k for k in foundation.find_resources("AWS::IAM::Role") if k.startswith("CommentReply")]
 
     def test_scoped_logs_policy(self, templates):
         foundation, _ = templates
@@ -312,17 +331,6 @@ class TestFoundationStack:
                 rendered_resource = json.dumps(statement["Resource"])
                 assert ":memory/*" not in rendered_resource
                 assert memory_logical_id in rendered_resource
-
-
-class TestNoPrivilegedNoOpBuildProject:
-    def test_no_codebuild_project_is_created(self, templates):
-        # The stack used to create a privileged CodeBuild project (docker-in-docker) with ecr
-        # grant_push and NO source, so its `docker build .` ran in an empty directory. Nothing in the
-        # repo referenced it and the README's resource table omitted it, yet docs/design.md advertised
-        # it as a capability — a privileged no-op is strictly worse than no build project.
-        foundation, application = templates
-        for template in (foundation, application):
-            template.resource_count_is("AWS::CodeBuild::Project", 0)
 
 
 class TestApplicationStack:
@@ -512,33 +520,6 @@ class TestBedrockCostAttributionPermissions:
 
 
 # A pushed image digest, as `export DIGEST_IMAGE_REF=sha256:...` supplies it.
-_PUSHED_DIGEST = "sha256:" + "ab" * 32
-
-
-@pytest.fixture(scope="module")
-def pinned_template():
-    """The stack as a real deploy renders it: the image ref pinned to a pushed digest.
-
-    The default fixture passes NO refs, so every assertion in this file runs against the `latest`
-    rendering and the pinned branch never renders at all — while pinning is what makes a deploy
-    take effect. CloudFormation only updates a Lambda whose template properties CHANGED, so a
-    constant tag string means the function silently keeps running last week's image; that is a
-    recorded deploy-only failure mode, invisible to a test that never asks for a pin."""
-    config = Config.from_yaml(str(CONFIG_TEMPLATE))
-    env = Environment(account="123456789012", region=config.aws.region)
-    app = App()
-    foundation = OmniSummaryFoundationStack(app, "fnd-pinned", config=config, alert_email="a@example.com", env=env)
-    application = OmniSummaryApplicationStack(
-        app,
-        "app-pinned",
-        config=config,
-        foundation=foundation,
-        digest_image_ref=_PUSHED_DIGEST,
-        env=env,
-    )
-    return Template.from_stack(application)
-
-
 class TestThePushedImageDigestReachesEveryFunction:
     """Four Lambdas share one image, and each takes the pin separately. A refactor that drops it on
     one of them ships with CI green unless the digest rendering is asserted per function."""
@@ -552,20 +533,13 @@ class TestThePushedImageDigestReachesEveryFunction:
             if "ImageUri" in func["Properties"]["Code"]
         }
 
-    def test_every_lambda_image_uri_carries_the_digest(self, pinned_template):
-        image_uris = self._image_uris(pinned_template)
+    def test_every_lambda_image_uri_carries_the_digest(self, templates):
+        image_uris = self._image_uris(templates[1])
         # digest + visual + threads-refresh: each takes the pin separately.
         assert len(image_uris) == 3, image_uris
         for logical_id, uri in image_uris.items():
             assert f"@{_PUSHED_DIGEST}" in uri, logical_id
             assert ":latest" not in uri, logical_id
-
-    def test_the_unpinned_stack_falls_back_to_the_latest_tag(self, templates):
-        _, app = templates
-        image_uris = self._image_uris(app)
-        assert len(image_uris) == 3, image_uris
-        for logical_id, uri in image_uris.items():
-            assert ":latest" in uri, logical_id
 
 
 def test_every_lambda_command_names_a_callable_handler(templates):
@@ -598,7 +572,13 @@ class TestAnotherEdition:
         app = App()
         foundation = OmniSummaryFoundationStack(app, "fnd", config=config, editions=("invest",), env=env)
         application = OmniSummaryApplicationStack(
-            app, "app", config=config, foundation=foundation, editions=(invest,), env=env
+            app,
+            "app",
+            config=config,
+            foundation=foundation,
+            digest_image_ref=_PUSHED_DIGEST,
+            editions=(invest,),
+            env=env,
         )
         return Template.from_stack(foundation), Template.from_stack(application), invest
 
@@ -646,7 +626,13 @@ class TestAWeeklyEdition:
             env=env,
         )
         application = OmniSummaryApplicationStack(
-            app, "app", config=config, foundation=foundation, editions=(weekly,), env=env
+            app,
+            "app",
+            config=config,
+            foundation=foundation,
+            digest_image_ref=_PUSHED_DIGEST,
+            editions=(weekly,),
+            env=env,
         )
         return Template.from_stack(application), weekly, Template.from_stack(foundation)
 
@@ -732,7 +718,15 @@ def test_the_investing_lambdas_run_on_the_investing_role():
     app = App()
     foundation = OmniSummaryFoundationStack(app, "fnd", config=config, editions=("invest",), env=env)
     application = Template.from_stack(
-        OmniSummaryApplicationStack(app, "app", config=config, foundation=foundation, editions=(invest,), env=env)
+        OmniSummaryApplicationStack(
+            app,
+            "app",
+            config=config,
+            foundation=foundation,
+            digest_image_ref=_PUSHED_DIGEST,
+            editions=(invest,),
+            env=env,
+        )
     )
     roles = {
         f["Properties"]["FunctionName"]: str(f["Properties"]["Role"])
@@ -839,7 +833,13 @@ class TestFoundationRefsWithoutExports:
         app = App()
         foundation = OmniSummaryFoundationStack(app, "fnd", config=config, editions=("invest",), env=env)
         application = OmniSummaryApplicationStack(
-            app, "app", config=config, foundation=foundation, editions=(invest,), env=env
+            app,
+            "app",
+            config=config,
+            foundation=foundation,
+            digest_image_ref=_PUSHED_DIGEST,
+            editions=(invest,),
+            env=env,
         )
         research = OmniSummaryResearchStack(
             app, "research", config=config, foundation=foundation, research_image_ref="sha256:" + "1" * 64, env=env

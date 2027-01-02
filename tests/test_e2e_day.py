@@ -17,7 +17,16 @@ from langchain_core.runnables import RunnableLambda
 
 from adapters import threads as threads_adapter
 from adapters.memory import LocalMemoryStore
-from domain.models import EvidenceRemark, EvidenceRemarks, RankingEntry, Rankings, StoryGroups, VisualBrief
+from domain.models import (
+    EvidenceQueries,
+    EvidenceQuery,
+    EvidenceRemark,
+    EvidenceRemarks,
+    RankingEntry,
+    Rankings,
+    StoryGroups,
+    VisualBrief,
+)
 from entrypoints import bootstrap, digest_handler, visual_handler
 from shared.config import Config
 from shared.models import ModelStage
@@ -130,7 +139,6 @@ class StageModels:
             return {"items": items, "lead": "오늘의 리드 문장이다."}
         return {
             ModelStage.GROUNDING: {"violations": [], "corrected_digest": ""},
-            ModelStage.EVIDENCE_QUERIES: {"queries": [{"index": 1, "web": "theory", "papers": ""}]},
             ModelStage.TRENDS: {"observations": [{"trend_id": "", "new_title": "trend", "summary": "Evidence."}]},
             ModelStage.VISUAL_EDITOR: {"skip": False, "use_character": False, "instruction": "LOGLINE: a comic."},
         }[stage]
@@ -140,6 +148,8 @@ def structured(schema, prompt: str):
     if schema is Rankings:
         numbers = sorted({int(n) for n in re.findall(r"=== Item (\d+) ===", prompt)})
         return Rankings(rankings=[RankingEntry(item=n, score=0.9) for n in numbers])
+    if schema is EvidenceQueries:
+        return EvidenceQueries(queries=[EvidenceQuery(index=1, web="theory")])
     if schema is EvidenceRemarks:
         remark = EvidenceRemark(index=1, evidence_url=STUDY, evidence="연구가 이를 보였다.", view="근거 있는 의견이다.")
         return EvidenceRemarks(remarks=[remark])
@@ -218,4 +228,5 @@ def test_a_day_goes_from_sources_to_one_thread_and_survives_a_failed_post(day):
     posted = len(world.published)
     visual_handler.handler(event, None)
     digest_handler.handler(event, None)
+    assert world.visual_fired_for == [today]
     assert len(world.published) == posted  # neither a replay nor a re-run posts the day twice

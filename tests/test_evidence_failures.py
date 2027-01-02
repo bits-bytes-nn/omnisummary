@@ -8,7 +8,7 @@ from application.evidence import gather_evidence
 from domain.models import CollectedItem
 from shared import SourceType
 from shared.config import AgentConfig, PipelineConfig
-from tests.fakes import FakeSources
+from tests.fakes import FakeSources, StructuredLambda
 
 
 async def test_a_failed_evidence_search_is_a_warning_with_backend_and_status():
@@ -18,8 +18,8 @@ async def test_a_failed_evidence_search_is_a_warning_with_backend_and_status():
 
     models = MagicMock()
     models.truncate_to_tokens.side_effect = lambda text, max_tokens: text
-    models.get_model.return_value = RunnableLambda(
-        lambda _p: AIMessage(content='{"queries": [{"index": 1, "web": "w", "papers": "p"}]}')
+    models.get_model.return_value = StructuredLambda(
+        RunnableLambda(lambda _p: AIMessage(content='{"queries": [{"index": 1, "web": "w", "papers": "p"}]}'))
     )
     sources = FakeSources(search="- R\n  URL: https://e.com/r")
 

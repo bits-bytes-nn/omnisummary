@@ -30,7 +30,7 @@ AWS · Amazon Bedrock(Claude, GPT) · Bedrock AgentCore Memory와 Runtime
 | 필요한 것 | 쓰는 곳 |
 |-----------|---------|
 | Python 3.12와 [uv](https://docs.astral.sh/uv/) | 전부 |
-| `aws.bedrock_region`(기본 `us-west-2`)에서 Claude Sonnet 5.6, Opus 5.6, Sonnet 4.6 접근이 열린 AWS 계정 | 모든 모델 호출(dry run 포함) |
+| `aws.bedrock_region`(기본 `us-west-2`)에서 Claude Sonnet 5.6, Opus 5.6, Sonnet 4.6 접근이 열린 AWS 계정 | 모든 모델 호출(dry run 포함). Opus 5.6은 아래 데이터 보존 설정도 필요하다 |
 | [Tavily](https://tavily.com/) API 키 | 웹 검색과 리서치 에이전트(유일한 필수 키) |
 | OpenAI API 키 | 데일리 만화(선택) |
 | YouTube Data API 키 | YouTube 메타데이터와 자막(선택. 없으면 채널 RSS) |
@@ -38,6 +38,7 @@ AWS · Amazon Bedrock(Claude, GPT) · Bedrock AgentCore Memory와 Runtime
 | buildx가 있는 Docker, Node.js 22 또는 24 LTS, AWS CLI, GitHub CLI(`gh`) | 배포 |
 | 로컬 [RSSHub](https://docs.rsshub.app/) 컨테이너와 로그인한 x.com 세션 | X 게시물(선택) |
 
+- Opus 5.6(템플릿의 AI판 랭킹과 딥 리서치)은 AWS가 입력과 출력을 보존하고 검토하도록 허용한 계정에서만 답한다. `aws bedrock put-account-data-retention --mode aws_review --region us-west-2`로 켠다([Bedrock 데이터 보존](https://docs.aws.amazon.com/bedrock/latest/userguide/data-retention.html)). 원하지 않으면 `models.stages.ranking`과 `models.stages.research`를 `anthropic.claude-sonnet-5-6`으로 둔다.
 - Node.js는 CDK 스택 테스트에도 쓴다. 없으면 로컬에서는 이 테스트를 건너뛰고, CI(`CI` 환경 변수가 있을 때)에서는 실패한다.
 - CI는 Node 22를 쓴다. 더 새 버전은 jsii 경고를 출력한다.
 - Threads 자격 증명: Meta의 Threads 앱을 만들어 게시 권한을 주고, 장기 액세스 토큰과 계정의 사용자 ID를 받는다([Threads API 문서](https://developers.facebook.com/docs/threads)).
@@ -79,7 +80,7 @@ AWS 자격 증명은 설정의 `aws.profile`이 이 컴퓨터에 있는 프로�
 > **배포한 뒤에는 로컬 전체 실행(`--dry-run` 없이)이 운영과 같은 곳에 쓴다.**
 > - 스택의 AgentCore Memory에 스냅샷을 저장하고, 게시가 켜져 있으면 바로 게시한다.
 > - `aws.state_bucket_name`을 스택의 버킷으로 맞춘다. 그러지 않으면 로컬 실행이 운영의 게시 기록을 보지 못해 같은 날이 두 번 나갈 수 있다.
-> - 첫 배포 전에 `aws.profile`을 둔 채 전체 실행을 하면 유료 단계를 다 거친 뒤 마지막에 실패한다. 아직 Memory가 없기 때문이다. 배포 전에는 `--dry-run`으로 돌린다.
+> - 첫 배포 전에 `aws.profile`을 둔 채 전체 실행을 하면 시작하자마자 멈춘다. 아직 Memory가 없기 때문이다. 배포 전에는 `--dry-run`으로 돌린다.
 
 ## 설정
 
@@ -270,7 +271,7 @@ uv run python recall_cli.py trends                            # 추적 중인 �
 - `--publish threads` 없이는 아무것도 올리지 않는다.
 - 스레드를 공개하기 전에 에이전트의 `deliver_report` 도구가 세 가지를 검사한다. 하나라도 걸리면 고쳐 쓰도록 돌려보낸다.
   - 인용한 URL이 모두 도구 호출 결과에서 나왔는가
-  - 별도 모델이 보기에 주장마다 출처가 뒷받침하는가
+  - 별도 모델이 보기에 출처와 어긋나거나 출처가 뒷받침하지 않는 주장이 없는가(이 검사 자체가 실패하면 로그에 경고를 남기고 게시한다)
   - Threads 한도 안에 드는가
 - 실행 한 번은 `agent.research_max_seconds`(기본 780초, Runtime의 동기 요청 한도 15분보다 짧다)에서 멈춘다. 스레드는 끝까지 올릴 시간이 남아 있을 때만 게시를 시작한다.
 

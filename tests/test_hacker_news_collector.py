@@ -98,6 +98,14 @@ async def test_a_transient_status_is_retried(monkeypatch):
 
 
 @pytest.mark.asyncio
+async def test_a_refusal_reads_the_same_every_day(monkeypatch):
+    # The alert fires on a NEW reason; httpx's own message carries the query's timestamp, new every day.
+    collector, _, _ = _collector(monkeypatch, httpx.Response(403))
+    with pytest.raises(RuntimeError, match=r"^Hacker News search returned 403$"):
+        await collector.collect()
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize("body", [{"message": "x"}, {"hits": [{"objectID": "1", "title": "T"}]}])
 async def test_an_answer_in_another_shape_raises_instead_of_reading_as_a_quiet_day(monkeypatch, body):
     collector, _, _ = _collector(monkeypatch, httpx.Response(200, json=body))

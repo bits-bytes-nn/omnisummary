@@ -72,7 +72,10 @@ class HackerNewsCollector(BaseCollector):
                 )
             if resp.status_code in RETRIABLE_STATUS_CODES:
                 raise TransientStatusError(f"Hacker News search returned {resp.status_code}")
-            resp.raise_for_status()
+            if resp.status_code != 200:
+                # Not raise_for_status: its message carries the query's moving timestamp, and a source that fails the
+                # same way every day would then alert as a new failure every day.
+                raise RuntimeError(f"Hacker News search returned {resp.status_code}")
             payload = resp.json()
             if not isinstance(payload, dict) or not isinstance(payload.get("hits"), list):
                 raise ValueError("Hacker News search answered without a hits list")
