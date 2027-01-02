@@ -206,7 +206,7 @@ class TestExtractPages:
         )
         client.close = AsyncMock()
         with patch.object(rb, "tavily_client", return_value=client):
-            pages = await rb.extract_pages(urls)
+            pages = await rb.extract_pages(urls, stage="s")
         assert pages == {"http://x/0": "page"}
         assert [len(c.kwargs["urls"]) for c in client.extract.call_args_list] == [rb.EXTRACT_BATCH_SIZE, 1]
         client.close.assert_awaited_once()
@@ -214,7 +214,7 @@ class TestExtractPages:
     @pytest.mark.asyncio
     async def test_no_key_reads_nothing(self):
         with patch.object(rb, "tavily_client", return_value=None):
-            assert await rb.extract_pages(["http://x"]) == {}
+            assert await rb.extract_pages(["http://x"], stage="s") == {}
 
 
 class TestWebResearchSources:
@@ -263,7 +263,7 @@ class TestWebResearchSources:
 
 class TestAccessControlled:
     @pytest.mark.asyncio
-    async def test_refusals_and_paid_declarations_are_caught_and_outages_pass(self, monkeypatch):
+    async def test_pages_no_reader_was_let_into_are_refused(self, monkeypatch):
         import httpx
 
         def answer(request: httpx.Request) -> httpx.Response:
@@ -287,9 +287,10 @@ class TestAccessControlled:
         real = httpx.AsyncClient
         monkeypatch.setattr(rb.httpx, "AsyncClient", lambda **kw: real(transport=httpx.MockTransport(answer), **kw))
         urls = [f"https://site.example/{p}" for p in ("open", "paid", "bot", "limited", "login", "gone", "down")]
-        # A URL httpx cannot form (a malformed IDN) passes instead of failing the whole check.
+        # A URL httpx cannot form (a malformed IDN) is refused like one that does not answer: no reader got in.
         blocked = await rb.access_controlled(urls + ["https://xn--a.com/"])
-        assert blocked == {f"https://site.example/{p}" for p in ("paid", "bot", "limited", "login")}
+        refused = {f"https://site.example/{p}" for p in ("paid", "bot", "limited", "login", "down")}
+        assert blocked == refused | {"https://xn--a.com/"}
         # Without refusals only the publisher's own paid declaration counts: a 403 to a datacenter IP
         # says nothing about a feed post a reader can open.
         assert await rb.access_controlled(urls, refusals=False) == {"https://site.example/paid"}
@@ -315,7 +316,7 @@ class TestAccessControlled:
         transport = httpx.MockTransport(lambda request: httpx.Response(200, stream=Trickle()))
         monkeypatch.setattr(rb.httpx, "AsyncClient", lambda **kw: real(transport=transport, **kw))
         monkeypatch.setattr(rb, "_ACCESS_CHECK_TOTAL_SEC", 0.05)
-        assert await rb.access_controlled(["https://slow.example/"]) == set()
+        assert await rb.access_controlled(["https://slow.example/"]) == {"https://slow.example/"}
 
     @pytest.mark.asyncio
     async def test_no_urls_makes_no_request(self):

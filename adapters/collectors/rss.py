@@ -6,7 +6,7 @@ from collections import Counter
 from datetime import datetime
 from urllib.parse import urlparse
 
-from adapters.research_backends import access_controlled, extract_pages
+from adapters.research_backends import access_controlled
 from domain.models import CollectedItem
 from shared import SourceType, logger
 from shared.config import RSSCollectorConfig
@@ -20,6 +20,7 @@ from .base import (
     gather_collector_results,
     parse_feed_entries,
 )
+from .pages import add_page_text
 
 # Feed text shorter than this is a teaser, not the post. Measured on the live feeds: the
 # thin primary-source summaries ran to a median of 19 (research.google) and 149 (openai.com) chars,
@@ -109,24 +110,12 @@ class RSSCollector(BaseCollector):
         cut_short = [it.url for it in thin if it.metadata.get(CUT_SHORT_FLAG)]
         paid = await access_controlled(cut_short, refusals=False) if cut_short else set()
         to_fill = [it for it in thin if it.url not in paid]
-        pages = await extract_pages(list(dict.fromkeys(it.url for it in to_fill))) if to_fill else {}
-        filled = added = 0
-        for item in to_fill:
-            page = pages.get(item.url, "")
-            if len(page) > len(item.text):
-                added += len(page)
-                # The publisher's own summary stays first: a news page opens on menus and other stories'
-                # headlines (mk, edaily: the article began past char 1,500 on 81 of 100 pages), and the
-                # ranker reads only the opening of the text.
-                item.text = f"{item.text.strip()}\n\n{page}" if item.text.strip() else page
-                filled += 1
+        await add_page_text(to_fill, stage="page-fill")
         checked_hosts = Counter(urlparse(url).netloc for url in cut_short)
         logger.info(
-            "RSS: added the page text to %d of %d thin feed items (+%d chars; %d with a cut-short <content>, "
-            "%d of them declared paid and left as is; page checks per host: %s)",
-            filled,
+            "RSS: %d thin feed items, %d with a cut-short <content>, %d of them declared paid and left as is; "
+            "page checks per host: %s",
             len(thin),
-            added,
             len(cut_short),
             len(paid),
             dict(checked_hosts.most_common()) or "none",

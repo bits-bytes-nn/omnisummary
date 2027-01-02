@@ -811,7 +811,7 @@ async def _cited_pages(path: Path, case: dict) -> dict[str, str]:
     if cache.exists():
         return json.loads(cache.read_text())
     urls = list(dict.fromkeys(case.get("sources") or _URL_RE.findall(_research_parts(case["artifact"])[1])))
-    pages = await extract_pages(urls[:_CITED_PAGES])
+    pages = await extract_pages(urls[:_CITED_PAGES], stage="eval-judge")
     found = {url: pages.get(url, "")[:_CITED_PAGE_CHARS] for url in urls[:_CITED_PAGES]}
     cache.write_text(json.dumps(found, ensure_ascii=False, indent=1))
     return found

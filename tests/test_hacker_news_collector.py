@@ -1,11 +1,12 @@
 from datetime import UTC, datetime
+from pathlib import Path
 from unittest.mock import AsyncMock
 
 import httpx
 import pytest
 
 from adapters.collectors.hacker_news import HackerNewsCollector
-from shared.config import HackerNewsCollectorConfig
+from shared.config import Config, HackerNewsCollectorConfig
 from shared.constants import SourceType
 
 REFERENCE_TIME = datetime(2027, 1, 2, 15, tzinfo=UTC)
@@ -16,7 +17,6 @@ def _hit(story_id="1", **fields):
     return {"objectID": story_id, "title": f"T{story_id}", "url": f"https://a.example/{story_id}"} | {
         "created_at_i": CREATED,
         "points": 250,
-        "num_comments": 40,
         **fields,
     }
 
@@ -51,7 +51,7 @@ async def test_a_story_carries_the_linked_page_and_its_votes(monkeypatch):
     (item,) = await collector.collect()
     assert (item.item_id, item.source_type, item.url) == ("hn_1", SourceType.HACKER_NEWS, "https://a.example/1")
     assert item.text == "the article"
-    assert item.metadata == {"points": 250, "comments": 40}
+    assert item.metadata == {"points": 250}
     since = int(datetime(2027, 1, 1, 15, tzinfo=UTC).timestamp())
     assert requests[0].url.params["numericFilters"] == f"created_at_i>={since},points>=200"
 
@@ -88,6 +88,14 @@ async def test_a_day_with_only_later_stories_is_empty_not_a_broken_answer(monkey
     later = _hit(created_at_i=int(datetime(2027, 1, 3, tzinfo=UTC).timestamp()))
     collector, _, _ = _collector(monkeypatch, httpx.Response(200, json={"hits": [later]}))
     assert await collector.collect() == []
+
+
+def test_a_story_is_looked_at_again_once_it_is_a_day_old():
+    # Votes come after the story: one seen hours old can be far below the points it reaches by the next day, so the
+    # window must still hold it a run later. The run time is the template's, in hours before the window's end.
+    config = Config.from_yaml(str(Path(__file__).resolve().parents[1] / "config" / "config-template.yaml"))
+    run_to_window_end = 24 - (int(config.aws.digest_cron_hour) + 9) % 24
+    assert config.collectors.hacker_news.lookback_hours >= run_to_window_end + 2 * 24
 
 
 @pytest.mark.asyncio

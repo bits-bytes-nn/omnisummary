@@ -45,7 +45,7 @@ class VisualGenerator:
         self.renderer = renderer
         # Bedrock's json_schema constrained output, as every schema-shaped answer here: the brief's `prompt`
         # is thousands of characters of free-form copy that broke hand-parsed JSON, and under the tool
-        # binding's "auto" choice Sonnet 5.5 may answer in prose.
+        # binding's "auto" choice the model may answer in prose.
         self.llm = models.get_model(ModelStage.VISUAL_SYNOPSIS).with_structured_output(
             VisualBrief, method="json_schema"
         )

@@ -9,7 +9,7 @@ install:
 	uv sync --extra dev
 	uv run pre-commit install
 
-check: lock-check lint typecheck imports test
+check: lock-check lint typecheck imports shellcheck test
 
 lock:
 	$(PINNED_UV) lock

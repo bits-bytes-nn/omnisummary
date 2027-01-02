@@ -72,7 +72,7 @@ OmniSummary는 능동형(proactive) 다이제스트 시스템이다. 물어봐�
    → AgentCore Memory (다이제스트 스냅샷)
    → 데일리 비주얼 Lambda 비동기 트리거
         └→ 한글 만화 (gpt-image-2.5-sunburst) + Threads root/reply 체인 게시 (enable_threads_post)
-   → 소스 상태가 바뀔 때만 SNS 알림(FAILED, STALE, DEGRADED, alert_on_empty 소스의 EMPTY가 새로 생기거나 회복될 때, 주 1회 미해결 요약)
+   → 소스 상태가 바뀔 때만 SNS 알림(FAILED, STALE, DEGRADED, alert_on_empty 소스의 EMPTY가 새로 생기거나 회복될 때, 이튿날까지 이어진 실패 한 번, 주 1회 미해결 요약)
 
 [에이전트 도구 / 터미널] → research_cli.py · recall_cli.py (Cognito 클라이언트 자격증명 토큰, HTTPS; --local은 이 프로세스에서)
    → [AgentCore Runtime, Dockerfile target research] → Strands 딥 리서치 에이전트 (Claude Opus 5.6)
@@ -161,7 +161,7 @@ entrypoints  →  adapters  →  application  →  domain  →  shared
 
 - 계층은 위 순서로만 import할 수 있다.
 - `application`·`domain`·`shared`는 외부 시스템의 클라이언트(boto3, botocore, httpx, openai, strands, tavily, feedparser, bs4,
-  langchain_aws, youtube_transcript_api)를 직접이든 다른 모듈을 거쳐서든 import하지 않는다.
+  langchain_aws, youtube_transcript_api, requests, socket)를 직접이든 다른 모듈을 거쳐서든 import하지 않는다.
 - `domain`과 `shared`는 LangChain도 모른다.
 - `application`은 LCEL 체인을 쓰므로 `langchain_core`만 허용한다(프롬프트와 파서, `BaseChatModel` 타입).
 
@@ -540,7 +540,7 @@ Hacker News는 목록을 요청 한 번으로 받으니 실패가 소스 단위�
   - 첫 배포 뒤에는 바꾸지 않는다.
   - 로컬 X/YouTube 동기화는 이름을 직접 읽으므로 그때는 명시한다.
   - 다른 판의 설정은 AI판과 같은 `state_bucket_name`을 써야 한다(`deploy.py`가 확인한다).
-- `s3_sync_user`: 설정하면 스택이 `<s3_prefix>/*`에 대한 PutObject만 준다. 스택은 사용자를 만들지 않으므로 이미 있는 사용자여야 한다.
+- `s3_sync_user`: 설정하면 스택이 판마다 park 파일 두 개(X, YouTube)에 대한 PutObject만 준다. 스택은 사용자를 만들지 않으므로 이미 있는 사용자여야 한다.
 - `monthly_budget_usd`
   - 월 예산은 실제 80%, 예측 100%에서 알린다. 비용 이상 탐지는 하루치 예산 이상의 이상이면 알린다.
   - 0이거나 `ALERT_EMAIL`이 없으면 만들지 않는다.
@@ -612,7 +612,9 @@ sync가 올린 S3 park 파일에서 X 항목을 읽는다.
   - 일반 UA로 한 번 GET해서 401·403·429를 받거나 페이지가 스스로 유료라고 밝히면 읽지 않고 항목을 뺀다.
   - 유료 선언은 schema.org `isAccessibleForFree: false`를 JSON-LD와 microdata에서 구조적으로 읽고, URL이 없거나 이 페이지를 가리키는 자기
     항목만 본다. 같은 페이지의 다른 기사 카드나 본문 문자열은 세지 않는다(`declares_paid`).
-  - 연결 자체가 안 되는 페이지는 통제가 아니라 장애이므로 통과시킨다.
+  - 이 요청이 열지 못한 페이지(시간 초과, 연결 실패)도 읽지 않는다. 장애인지 조용한 봇 차단인지 알 수 없고, 어느 쪽이든 여기서 독자로
+    들어간 적이 없다. 한 페이지에 쓰는 시간은 리다이렉트를 합쳐 30초까지다.
+  - 사설 주소로 풀리는 링크는 요청하지 않는다(`adapters/public_fetch.py`, OG 이미지와 같은 검사).
   - YouTube 고정은 Data API로 읽어 해당하지 않는다.
 - **RSS 글은 랭킹 뒤 유료 선언만 확인하고, 403으로 빼지 않는다.**
   - 수집 때는 확인하지 않는다. 요약 보충 페이지가 한 번에 수백 개라 한 호스트에 요청을 두 배로 몰면 그 호스트의 WAF가 수집 IP를 막고
@@ -898,6 +900,9 @@ stock.naver.com 리서치 페이지가 쓰는 공개 JSON(`/api/stockSecurity/re
 - **무엇에 관한 글인지는 랭커가 판단한다.** 키워드로 거르지 않는다. 표 기준이 채점 비용을 정하는 손잡이다.
 - **항목은 링크가 가리키는 페이지의 것이다.** URL과 origin은 원문 발행처이고, 본문은 웹 검색과 같은 접근 확인을 통과한 페이지만 붙인다
   (`adapters/collectors/pages.py`). Hacker News에 직접 쓴 글(Ask HN 등)은 토론 페이지가 URL이고 글 자체가 본문이다.
+- **윈도는 다른 소스보다 하루 넓다(템플릿 54시간).** 표는 글이 올라온 뒤에 쌓인다. 30시간이면 글마다 기회가 한 번뿐이라 실행 몇 시간
+  전에 올라온 글이 기준을 넘기 전에 지나간다. 54시간이면 모든 글을 올라온 지 하루가 지난 뒤 한 번 더 본다
+  ([결정 기록](decisions.md#2027-01-03-hacker-news-윈도를-54시간으로)).
 - **댓글은 읽지 않는다.** 댓글의 주장이 기사 사실로 섞이면 사실 확인이 둘을 구분하지 못한다.
 - 득표수는 랭커가 읽는 출처 라벨과 글의 출처 줄에 함께 나온다("Hacker News 1,214점").
 - 응답에 `hits`가 없거나 읽을 수 있는 글이 하나도 없으면 형식이 바뀐 것이라 소스를 실패로 본다.
@@ -1333,6 +1338,9 @@ source_tag, metrics, body, implication을 가진 `items[]`로 이루어진다. �
 - 수정본은 라벨 줄(`LEAD:`, `ITEM N TITLE:`, `ITEM N BODY:`, `ITEM N IMPLICATION:`)로 되돌려 붙인다.
   - 마커가 없거나 **비어 있는** 필드는 원래 값을 유지한다. 빈 마커를 그대로 적용하면 빈 필드가 게시된다.
   - 보내지 않은 라벨이 하나라도 돌아오면 수정본 전체를 버린다. 번호를 1부터 다시 매긴 응답은 0번 스토리의 수정을 1번에 덮어쓰기 때문이다.
+- 프롬프트는 다이제스트 날짜와 소스마다의 발행일을 함께 받는다. 글의 "올해"는 다이제스트 날짜에서, 원문의 "올해"는 발행일에서 세므로 해가
+  바뀌면 같은 말이 다른 해를 가리킨다. 에디터 프롬프트도 같은 이유로 다이제스트 날짜를 먼저 읽는다.
+- 근거 없는 주장을 짚고 수정본을 보내지 않은 응답은 확인하지 못한 것으로 기록한다(`grounding_skipped`).
 - 수정안은 '근거 없는 구체값 빼기' 하나다.
   - '추론으로 낮추기'는 두지 않는다. 시사점 규칙이 금지하는 '~수 있다' 류 헤지를 그라운딩이 다시 써 넣게 되기 때문이다.
   - 근거 없는 주장에 "보도에 따르면"을 붙이는 선택지도 두지 않는다. 원문 어디에도 없는 주장에 출처를 붙이면 지어낸 사실이 거짓 출처를 얻는다.
@@ -1791,7 +1799,7 @@ lead를 여는 선택 인트로를 LLM이 아니라 코드가 계산한다(`coun
 
 **레지스트리 플래그(`LanguageModelInfo`)는 Converse로 직접 확인한 값이다.** 재확인에 실제 호출 비용이 드니 docstring에도 같은 사실을 적어 두었다.
 
-- `provider`: `"anthropic"`(기본값) 또는 `"openai"`.
+- `provider`: `"anthropic"` 또는 `"openai"`. 기본값은 없다.
   - effort 필드 이름, ARN의 `provider`, 리서치 에이전트의 캐싱 여부가 이 값으로 갈린다.
   - GPT 모델에는 `disable_streaming=True`도 명시한다. 파이프라인 호출은 모두 스트리밍이 아닌 `ainvoke`라 동작은 같고, langchain-aws가 GPT 모델을 만들 때마다 남기던
     스트리밍 미검증 경고만 사라진다.
@@ -1875,8 +1883,8 @@ application inference profile(`{project}-{stage}-{model-slug}`)을 찾아 그 AR
 - 일부 베이스 모델만 CountTokens를 노출하니 호출자 모델과 무관하게 항상 `token-count` 단계 모델(Sonnet 4.6)로 카운트한다. 그래서 두 함수는 단계를 받지 않는다.
 - GPT 모델도 CountTokens가 없어 같은 Sonnet 4.6 카운트를 쓴다. 토크나이저가 다르니 근사치지만 잘라내기 예산에는 충분하다.
 
-**토크나이저 주의.** 카운트를 맡는 Sonnet 4.6과 실제로 읽는 5.5 모델은 토크나이저가 다르다. 측정하면 Sonnet 4.6은 영어를 약 1.7배 적게 센다. 그래서
-`item_text_max_tokens`는 5.5 모델이 읽는 실제 토큰보다 작게 잡힌 상한이다.
+**토크나이저 주의.** 카운트를 맡는 Sonnet 4.6과 실제로 읽는 5.6 모델은 토크나이저가 다르다. 5.5에서 재니 Sonnet 4.6은 영어를 약 1.7배 적게 셌다. 그래서
+`item_text_max_tokens`는 모델이 읽는 실제 토큰보다 작게 잡힌 상한이다.
 
 카운트와 잘라내기의 세부 동작은 다음과 같다.
 
@@ -2672,7 +2680,7 @@ boto 세션과 실행 상한은 다음과 같다.
 - **크기 상한.** 페이지와 이미지 모두 스트리밍으로 받다가 `og_image_max_bytes`를 넘으면 중단한다. 이미지는 Content-Length도 먼저 본다. 바디 전체를 버퍼링하지 않는다.
 - **시간 상한.** `og_image_timeout_sec`은 페이지 fetch(리다이렉트 포함)와 이미지 다운로드를 **각각 통째로** `asyncio.timeout`으로 묶는다. httpx의 timeout은 읽기 한 번마다
   걸리니, 바이트를 하나씩 흘려 보내는 서버가 에이전트의 도구 호출을 무한정 붙잡을 수 있다.
-- **사설 주소 차단.** 리다이렉트는 직접 따라가며(최대 5회) 매 홉의 호스트가 공인 주소로만 풀리는지 확인한다.
+- **사설 주소 차단(`adapters/public_fetch.py`).** 접근 확인(`access_controlled`)과 함께 쓴다. 리다이렉트는 직접 따라가며(최대 5회) 매 홉의 호스트가 공인 주소로만 풀리는지 확인한다.
   - IPv4를 담은 IPv6 표기(`::ffff:a.b.c.d`, 폐기된 `::a.b.c.d`, NAT64 `64:ff9b::/96`)는 안에 담긴 IPv4로 판정한다.
   - 뒤의 둘은 IPv6로 판정하면 `is_global`을 통과해 그 안의 사설 IPv4에 닿는다.
 
@@ -2815,7 +2823,7 @@ OpenAI 키(`resolve_secret`으로 env를 먼저, 그다음 SSM에서 해석한�
   - 세션 id가 날짜로 정해지니 `ListSessions`는 필요 없다.
   - 와일드카드로 두면 공유 계정의 다른 프로젝트 대화 상태까지 읽고 쓸 수 있게 된다.
 - **로그.** 로그 쓰기(`logs:CreateLogStream`, `logs:PutLogEvents`)는 이 프로젝트의 함수 로그 그룹(`/aws/lambda/{project}-{stage}-*`)으로 스코프한다.
-- **sync 사용자.** `s3_sync_user`를 설정하면 그 IAM 사용자에게 프로젝트 접두사의 `s3:PutObject`만 준다(로컬 park sync).
+- **sync 사용자.** `s3_sync_user`를 설정하면 그 IAM 사용자에게 판마다 park 파일 두 개의 `s3:PutObject`만 준다(로컬 park sync).
 
 ### `application_stack`
 
@@ -2907,7 +2915,7 @@ CloudWatch 알람이 모두 SNS 알림 토픽으로, 그리고 이메일로 라�
 
 알람별 내용은 다음과 같다.
 
-- **Lambda별 Errors와 Timeout** — 예외(Errors)와 타임아웃 임박(max Duration이 설정 타임아웃의 90% 이상) 알람을 둔다. 타임아웃은 Errors로 집계되지 않으니 별도가 필요하다.
+- **Lambda별 Errors와 Timeout** — 예외(Errors)와 타임아웃 임박(max Duration이 설정 타임아웃의 90% 이상) 알람을 둔다. 타임아웃 자체는 Errors에도 잡히고, 둘째 알람은 아직 끝나기는 하지만 한도에 다가선 실행을 먼저 알린다.
 - **EmptyDigestAlarm**(판마다 하나, `Edition` 차원) — EMF `OmniSummary/DigestItemsPublished`(실행당 한 번)에 대한 알람이다.
   - 기간은 그 판의 실행 간격(`aws.days_between_runs`, 매일 1일, 주간 7일) 하나이고, 데이터 없음도 위반으로 센다(missing-data=BREACHING).
   - 창에는 가장 최근 실행의 기사 수가 들어 있으니, 0건 게시와 돌지 않은 실행을 모두 잡는다.
@@ -2930,7 +2938,7 @@ CloudWatch 알람이 모두 SNS 알림 토픽으로, 그리고 이메일로 라�
 테스트는 `uv run python -m pytest tests/ --cov`로 돌리고, 커버리지 게이트는 90%(`pyproject.toml`의 `fail_under`)다.
 - CI는 그 밖에 ruff(lint, format), mypy, `lint-imports`, `uv lock --check`, CDK synth, `shellcheck scripts/*.sh`(배포 경로인 `release.sh`)를 돈다.
 - 게이트는 측정값을 따라 움직여야 한다. 10포인트 이상 낮게 방치된 게이트는 진짜 회귀를 오타만큼이나 편하게 통과시킨다.
-- CDK 스택 테스트(`test_infrastructure.py`, `test_research_stack.py`)는 `aws_cdk`가 Node.js로 돌아서 로컬에서 Node가 없으면 이 두 모듈만 건너뛴다.
+- CDK 스택 테스트(`test_infrastructure.py`, `test_research_stack.py`)는 `aws_cdk`가 Node.js로 돌아서 로컬에서 Node가 없으면 이 두 모듈과 `test_deploy.py`, `test_wiring_guards.py`의 한 테스트를 건너뛴다.
   CI(`CI` 환경 변수가 있을 때)에서는 건너뛰지 않고 실패한다. 전체 테스트를 돌리려면 Node.js가 필요하다.
 
 **테스트는 밀폐되어 있다.**
@@ -3057,10 +3065,10 @@ entrypoints.image_check`를 판마다(AI판, `OMNISUMMARY_EDITION=invest`, `=aws
   3. 상한 완화
 - `--ignore-vuln`은 도달 불가를 코드로 확인한 뒤의 마지막 수단이다.
 
-**uv 버전은 하나다.** CI의 `UV_VERSION`과 Dockerfile이 0.13.15로 같다.
+**uv 버전은 하나다.** CI의 `UV_VERSION`, `Makefile`, Dockerfile이 0.13.15로 같다.
 
 - 버전이 다른 uv로 `uv lock`을 돌리면 잠금 파일의 `revision`이 바뀔 수 있어 CI의 `uv lock --check`가 실패하니, 잠금 파일은 `uvx --from uv==0.13.15 uv lock`으로 갱신한다.
-- uv를 올릴 때는 이 세 곳(CI, Dockerfile, pre-commit의 잠금 검사)과 문서를 같이 바꾼다.
+- uv를 올릴 때는 `ci.yml`, `audit.yml`, `Makefile`, Dockerfile, pre-commit의 잠금 검사와 문서를 같이 바꾼다.
 
 **액션 고정과 워크플로 검사.**
 
@@ -3093,7 +3101,7 @@ entrypoints.image_check`를 판마다(AI판, `OMNISUMMARY_EDITION=invest`, `=aws
 ## 14. 주요 명령어
 
 ```bash
-uv sync --extra dev                                     # 1회 — dev extra에 pytest, mypy, pre-commit, CDK가 있다
+make install                                            # 1회 — dev extra(pytest, mypy, pre-commit, CDK)와 커밋 전 훅
 uv run python main.py --dry-run --sources web_search   # 부분 dry run(상태 쓰기와 게시 없음)
 uv run python main.py                                   # 전체 파이프라인 + 비주얼 + Threads(config에서 켰을 때)
 uv run python main.py --pin-url "<url>" --force-republish  # URL을 반드시 싣고 다시 수집해 새 다이제스트를 쓴다
@@ -3116,7 +3124,6 @@ uv run python scripts/eval_harness.py remarks <source> <label>  # <source>의 �
 scripts/release.sh                                      # CI를 통과한 origin/main HEAD를 빌드, 검사, 배포, 배포 뒤 확인
 uv run python scripts/put_secrets.py                    # 스택이 만든 SSM 자리표시에 실제 시크릿 기록
 uv run python scripts/put_inference_profiles.py         # 비용 귀속용 Bedrock 프로필(단계 모델을 바꾼 뒤에도)
-uv run pre-commit install                               # 1회 — 커밋 전 게이트
 ```
 
 배포 명령은 README의 [AWS 배포](../README.ko.md#aws-배포)와 [운영 문서](operations.md#배포)를 따른다. 핵심은 둘이다.

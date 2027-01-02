@@ -9,8 +9,7 @@ collectors:
     channels: []
       # - "https://www.youtube.com/@channel_name"
     max_videos_per_channel: 3
-    # The collection window, defined here and aliased by the sources below (web_search and rsshub
-    # state their own, wider one — the code default is this floor for every source). The cutoff is anchored
+    # The collection window, defined here and aliased by the sources below. The cutoff is anchored
     # at midnight at the END of the digest date, but the cron collects hours before that midnight —
     # so at 24 the window was exactly the digest date and everything published between the run and
     # that midnight fell before the NEXT run's cutoff, appearing in no digest ever. Config validates
@@ -39,7 +38,9 @@ collectors:
     enabled: true
     # Votes a story needs inside the window to be collected; the ranker judges what it is about.
     min_points: 200
-    lookback_hours: *lookback_hours
+    # A day wider than the others: votes arrive after the story does, so each one is looked at again once it is
+    # at least a day old. At 30, one story in four passed 200 votes only after its single run.
+    lookback_hours: 54
   rss:
     enabled: true
     feeds: []
@@ -84,7 +85,6 @@ collectors:
   # and leaves no stale park file, so nothing else notices it — but x is legitimately quiet
   # on many days, so this is an explicit opt-in list rather than "alert on any empty source".
   alert_on_empty:
-    - "rss"
     - "web_search"
 
 pipeline:

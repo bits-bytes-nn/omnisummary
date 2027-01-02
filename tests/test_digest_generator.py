@@ -654,7 +654,7 @@ def _source_detail(item) -> str:
 class TestFormatSourceDetail:
     def test_hacker_news(self):
         # The reader sees whose page it is and how many readers voted it up.
-        item = _item(SourceType.HACKER_NEWS, metadata={"points": 1214, "comments": 300})
+        item = _item(SourceType.HACKER_NEWS, metadata={"points": 1214})
         assert _source_detail(item) == "test.com · Hacker News 1,214점"
 
     def test_youtube(self):

@@ -463,7 +463,11 @@ async def fetch_pinned_items(urls: list[str], youtube: YouTubeCollectorConfig) -
     # A pinned page goes through Tavily extract like any other, so it gets the same access check.
     refused = await access_controlled(other_urls)
     if refused:
-        logger.warning("Not fetching %d pinned URL(s) behind an access control: %s", len(refused), sorted(refused))
+        logger.warning(
+            "Not fetching %d pinned URL(s) that an ordinary request could not open or that are paid: %s",
+            len(refused),
+            sorted(refused),
+        )
     if readable := [u for u in other_urls if u not in refused]:
         items.extend(await _fetch_tavily_pinned(readable))
 

@@ -100,5 +100,5 @@ class HackerNewsCollector(BaseCollector):
             url=str(hit.get("url") or "") or f"{DISCUSSION_URL}{story_id}",
             text=BeautifulSoup(str(hit.get("story_text") or ""), "html.parser").get_text(" ", strip=True),
             published_at=datetime.fromtimestamp(created, UTC),
-            metadata={"points": hit.get("points") or 0, "comments": hit.get("num_comments") or 0},
+            metadata={"points": hit.get("points") or 0},
         )

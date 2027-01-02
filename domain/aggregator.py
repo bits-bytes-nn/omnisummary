@@ -230,8 +230,8 @@ class ContentAggregator:
     @staticmethod
     def _fill_missing_metadata(kept: CollectedItem, dupe: CollectedItem) -> None:
         # Only fill keys the kept item lacks — never overwrite its own origin/engagement
-        # metadata (feed_url, points, channel_url, view_count) with a lower-priority dupe's.
-        # Metadata keys belong to a source type (points, channel_url, broker ...): a news
+        # metadata (feed_url, channel_url, view_count) with a lower-priority dupe's.
+        # Metadata keys belong to a source type (channel_url, broker ...): a news
         # item that wins a title tie with a research note must not take the note's hidden link or broker.
         if dupe.source_type != kept.source_type:
             return

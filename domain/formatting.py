@@ -277,6 +277,9 @@ SOURCE_DESCRIPTORS: dict[SourceType, SourceDescriptor] = {
         tag=item_netloc,
         metrics=_hacker_news_metrics,
     ),
+    SourceType.REDDIT: SourceDescriptor(
+        origin_key=item_netloc, label=item_netloc, tag=item_netloc, metrics=_no_metrics
+    ),
     SourceType.RESEARCH: SourceDescriptor(
         # One broker's note: the broker, so max_per_origin holds per house. A merged consensus item is no
         # one broker's view: its own origin per stock, so it does not crowd that day's other notes from

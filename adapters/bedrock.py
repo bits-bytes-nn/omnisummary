@@ -22,7 +22,7 @@ from shared.models import LanguageModelInfo, ModelStage, TokenPrice
 class _TokenUsageLogger(BaseCallbackHandler):
     """Log the token usage of every LLM call, tagged with the pipeline stage that made it.
 
-    Cost Explorer bills per MODEL, not per stage, and several stages share one model (Sonnet 5.5 runs
+    Cost Explorer bills per MODEL, not per stage, and several stages share one model (Sonnet runs
     the digest, grounding, visual editor and art director, trends, query refinement and story groups), so the
     per-stage line (with its list-price `usd`) is what attributes the spend.
     Best-effort by construction: a callback must never fail a generation, so every read is defensive."""
