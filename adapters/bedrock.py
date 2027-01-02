@@ -247,7 +247,7 @@ class BedrockLanguageModelFactory:
     def count_tokens(self, text: str) -> int:
         """Authoritative token count via the Bedrock CountTokens API (not a local heuristic).
 
-        Only Sonnet 4.6 exposes CountTokens on bedrock-runtime (the 5.5 models answer 'doesn't support
+        Only Sonnet 4.6 exposes CountTokens on bedrock-runtime (the 5.5 and 5.6 models answer 'doesn't support
         counting tokens'), so every count uses the token-count stage's model (Sonnet 4.6). Its tokenizer is not the 5.5 models':
         measured 2026-11-08, Korean 600 characters 705 vs 687 actual Sonnet 5.5 input tokens, English 1,440
         characters 345 vs 588 — a budget in these counts lets English text run about 1.7x long. Falls back

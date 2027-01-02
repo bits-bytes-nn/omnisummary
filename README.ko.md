@@ -30,7 +30,7 @@ AWS · Amazon Bedrock(Claude, GPT) · Bedrock AgentCore Memory와 Runtime
 | 필요한 것 | 쓰는 곳 |
 |-----------|---------|
 | Python 3.12와 [uv](https://docs.astral.sh/uv/) | 전부 |
-| `aws.bedrock_region`(기본 `us-west-2`)에서 Claude Sonnet 5.5, Opus 5.5, Sonnet 4.6 접근이 열린 AWS 계정 | 모든 모델 호출(dry run 포함) |
+| `aws.bedrock_region`(기본 `us-west-2`)에서 Claude Sonnet 5.6, Opus 5.6, Sonnet 4.6 접근이 열린 AWS 계정 | 모든 모델 호출(dry run 포함) |
 | [Tavily](https://tavily.com/) API 키 | 웹 검색과 리서치 에이전트(유일한 필수 키) |
 | OpenAI API 키 | 데일리 만화(선택) |
 | YouTube Data API 키 | YouTube 메타데이터와 자막(선택. 없으면 채널 RSS) |
@@ -121,7 +121,7 @@ OMNISUMMARY_EDITION=invest uv run python main.py --dry-run
 | `models.registry` | 내장 목록에 없는 모델(플래그와 가격 포함) |
 | `models.image` | 만화 이미지 |
 
-- **내장 모델:** Claude Opus 5.5, Sonnet 5.5, Haiku 5.5, Sonnet 4.6(토큰 수 세기), GPT-6.1 Sol/Terra, GPT-6.2 Sol/Astra.
+- **내장 모델:** Claude Opus 5.6, Sonnet 5.6, Opus 5.5, Sonnet 5.5, Haiku 5.5, Sonnet 4.6(토큰 수 세기), GPT-6.1 Sol/Terra, GPT-6.2 Sol/Astra.
 - **검증:** 등록되지 않은 ID는 설정을 읽을 때 거부된다.
 - **지금 쓰는 모델 보기:** `uv run python scripts/models.py`가 모델 목록과 그 판의 단계별 모델을 보여 준다.
 - **로컬 실행 한 번만 다른 모델로** 돌리려면 설정 파일을 고치지 않고 `OMNISUMMARY_MODELS`를 쓴다.
@@ -132,9 +132,9 @@ OMNISUMMARY_EDITION=invest uv run python main.py --dry-run
 
 | 단계 | 기본값 |
 |------|--------|
-| 랭킹(`ranking`) | Sonnet 5.5(AI/ML 템플릿은 Opus 5.5) |
-| 나머지 파이프라인 단계, 리서치 사실 확인 | Sonnet 5.5(`models.default`) |
-| 딥 리서치(`research`), 평가 판정(`eval-judge`) | Opus 5.5 |
+| 랭킹(`ranking`) | Sonnet 5.6(AI/ML 템플릿은 Opus 5.6) |
+| 나머지 파이프라인 단계, 리서치 사실 확인 | Sonnet 5.6 |
+| 딥 리서치(`research`), 평가 판정(`eval-judge`) | Opus 5.6 |
 | CountTokens(`token-count`) | Sonnet 4.6 |
 | 만화 이미지(`models.image`) | `gpt-image-2.5-sunburst`(OpenAI API) |
 
@@ -280,7 +280,7 @@ uv run python recall_cli.py trends                            # 추적 중인 �
 > - Threads 계정을 먼저 확인한다. 다시 돌리거나 `--local`로 돌리면 같은 스레드가 두 번 올라간다.
 > - 리콜 호출은 다시 해도 안전하다.
 
-**에이전트**는 Claude Opus 5.5로 도는 [Strands](https://strandsagents.com/) 에이전트다.
+**에이전트**는 Claude Opus 5.6으로 도는 [Strands](https://strandsagents.com/) 에이전트다.
 - 도구: `web_search`, `community_search`(Reddit, X, HN, Substack), `search_papers`(OpenAlex), `read_url`, `recall_trends`, `recall_digest`, `attach_image`, `deliver_report`.
 - 투자판은 `market_quote`, `analyst_ratings`, `search_reports`를 더 쓴다.
 

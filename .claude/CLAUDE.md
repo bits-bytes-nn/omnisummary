@@ -8,8 +8,8 @@ Proactive AI/ML digests on Threads: collectors (RSS, Reddit, YouTube, X via RSSH
 [EventBridge Cron] → [Digest Lambda (Docker)]
   → Collectors (RSS, Reddit, YouTube, WebSearch, X/S3; NaverResearch for investing; AWS What's New for the weekly AWS edition)
   → Aggregator (URL + title dedup)
-  → Ranker (Claude Opus 5.5 for AI, Sonnet 5.5 for investing; parallel batches) → candidate pool (top_n + buffer; source slots shape the POOL)
-  → DigestGenerator (Claude Sonnet 5.5 picks the strongest top_n and writes DigestContent)
+  → Ranker (Claude Opus 5.6 for AI, Sonnet 5.6 for investing; parallel batches) → candidate pool (top_n + buffer; source slots shape the POOL)
+  → DigestGenerator (Claude Sonnet 5.6 picks the strongest top_n and writes DigestContent)
   → Evidence remarks (pipeline.evidence_remarks: per shipped story a Tavily + OpenAlex search for theory,
     research, past cases and data; a separate Sonnet step rewrites only the implication from it; grounding checks it)
   → TrendTracker (structured trends.json from the written stories; skipped on --dry-run)
@@ -17,7 +17,7 @@ Proactive AI/ML digests on Threads: collectors (RSS, Reddit, YouTube, X via RSSH
        → Korean comic, form picked per story (gpt-image-2.5-sunburst) + Threads root/reply chain
 
 [Agent tool / script / terminal] → research_cli.py, recall_cli.py (Cognito client-credentials token, HTTPS; --local runs in-process)
-  → [AgentCore Runtime, Dockerfile target research] → Deep Research Strands Agent, Claude Opus 5.5 (web_search, community_search, search_papers,
+  → [AgentCore Runtime, Dockerfile target research] → Deep Research Strands Agent, Claude Opus 5.6 (web_search, community_search, search_papers,
     read_url, recall_trends, recall_digest, attach_image, deliver_report; investing adds market_quote, analyst_ratings, search_reports)
   → JSON on stdout + reports/*.md; Threads only with --publish threads
 ```
@@ -119,12 +119,13 @@ Ports and adapters (hexagonal). Dependencies point inward only, checked in CI by
 - Models per stage come from config `models:` (`default`, per-stage `stages` keyed by `shared.models.ModelStage`,
   `registry` for a model the built-ins in `shared/models.py` lack, `image`); use cases call `get_model(ModelStage.X)`
   and never name a model. An unregistered id fails at config load. The table with reasons is docs/design.md §6
-  (`#모델-팩토리`); the measurements are in docs/decisions.md. Ranking: Opus 5.5 in the AI edition's config (Sonnet
-  under-filled the AI pool), Sonnet 5.5 for investing; every other pipeline stage Sonnet 5.5 (`models.default`);
-  deep research and the eval judge Opus 5.5 and CountTokens Sonnet 4.6 by code default (the 5.5 models don't expose
+  (`#모델-팩토리`); the measurements are in docs/decisions.md. Ranking: Opus 5.6 in the AI edition's config (Sonnet
+  under-filled the AI pool), Sonnet 5.6 for investing; every other pipeline stage Sonnet 5.6 (`DEFAULT_MODEL`);
+  deep research and the eval judge Opus 5.6 and CountTokens Sonnet 4.6 by code default (the 5.5 and 5.6 models don't expose
   CountTokens, and its tokenizer counts English about 1.7x short).
-  Built-ins include GPT-6.2 Sol/Astra (verified 2026-12-17); Fable 5.x needs an account data-retention change and
-  GPT-6.3 Astra has a 0 TPM quota, so neither is registered. `OMNISUMMARY_MODELS` overrides models for one run
+  Built-ins include GPT-6.2 Sol/Astra (verified 2026-12-17); Opus 5.6 and Fable 5.x answer only while the
+  account's Bedrock data-retention mode in the model region allows it (`aws_review` since 2026-12-27). Fable 5.x and
+  GPT-6.3 Astra (0 TPM quota) are not registered. `OMNISUMMARY_MODELS` overrides models for one run
   (validated like the file); `scripts/models.py` lists models and each stage's model.
   Schema-shaped answers use json_schema constrained output (an answer outside the schema raises
   OutputParserException; the ranker turns that into [] so the batch is split, not re-sent). The research fact

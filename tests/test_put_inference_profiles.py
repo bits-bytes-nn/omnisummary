@@ -5,7 +5,15 @@ from pathlib import Path
 import pytest
 
 from shared.config import Config, ModelsConfig
-from shared.models import CLAUDE_OPUS_5_5, CLAUDE_SONNET_4_6, CLAUDE_SONNET_5_5, GPT_6_1_SOL, GPT_6_1_TERRA, ModelStage
+from shared.models import (
+    CLAUDE_OPUS_5_5,
+    CLAUDE_SONNET_4_6,
+    DEFAULT_MODEL,
+    GPT_6_1_SOL,
+    GPT_6_1_TERRA,
+    STAGE_DEFAULTS,
+    ModelStage,
+)
 
 _SCRIPT = Path(__file__).resolve().parent.parent / "scripts" / "put_inference_profiles.py"
 _REGION = "us-west-2"
@@ -50,8 +58,10 @@ class TestConfiguredModels:
         ai = Config(models=ModelsConfig(stages={"ranking": CLAUDE_OPUS_5_5}))
         invest = Config(edition="invest", models=ModelsConfig(stages={"digest": GPT_6_1_SOL}))
         models = script._configured_models([ai, invest])
-        assert set(models) == {CLAUDE_OPUS_5_5, CLAUDE_SONNET_5_5, GPT_6_1_SOL}
-        assert "ai: ranking, research, eval-judge" in models[CLAUDE_OPUS_5_5]
+        research = STAGE_DEFAULTS[ModelStage.RESEARCH]
+        assert set(models) == {CLAUDE_OPUS_5_5, DEFAULT_MODEL, research, GPT_6_1_SOL}
+        assert models[CLAUDE_OPUS_5_5] == "ai: ranking"
+        assert "research, eval-judge" in models[research]
         assert models[GPT_6_1_SOL] == "invest: digest"
 
     def test_the_token_count_model_gets_no_profile(self, script):

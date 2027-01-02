@@ -115,7 +115,6 @@ agent:
     - "Spread the dry Gruber wit across the report so it stays lively, but most sentences still just inform — wit is seasoning, not every line."
 
 models:
-  default: "anthropic.claude-sonnet-5-5"
   image: "gpt-image-2.5-sunburst"
 
 aws:

@@ -30,7 +30,7 @@ Runs on AWS · Amazon Bedrock (Claude, GPT) · Bedrock AgentCore Memory and Runt
 | Need | For |
 |------|-----|
 | Python 3.12 and [uv](https://docs.astral.sh/uv/) | Everything |
-| An AWS account with Bedrock access to Claude Sonnet 5.5, Opus 5.5 and Sonnet 4.6 in `aws.bedrock_region` (default `us-west-2`) | Every model call, a dry run included |
+| An AWS account with Bedrock access to Claude Sonnet 5.6, Opus 5.6 and Sonnet 4.6 in `aws.bedrock_region` (default `us-west-2`) | Every model call, a dry run included |
 | A [Tavily](https://tavily.com/) API key | Web search and the research agent (the only required key) |
 | An OpenAI API key | The daily comic (optional) |
 | A YouTube Data API key | YouTube metadata and transcripts (optional; channel RSS otherwise) |
@@ -121,7 +121,7 @@ Every LLM stage runs on Bedrock through the Converse API. The `models:` section 
 | `models.registry` | A model the built-ins lack, with its flags and price |
 | `models.image` | The comic |
 
-- **Built in:** Claude Opus 5.5, Sonnet 5.5, Haiku 5.5, Sonnet 4.6 (token counting), GPT-6.1 Sol/Terra and GPT-6.2 Sol/Astra.
+- **Built in:** Claude Opus 5.6, Sonnet 5.6, Opus 5.5, Sonnet 5.5, Haiku 5.5, Sonnet 4.6 (token counting), GPT-6.1 Sol/Terra and GPT-6.2 Sol/Astra.
 - **Validation:** an unregistered id fails at config load.
 - **See what runs:** `uv run python scripts/models.py` lists the models and each stage's model for an edition.
 - **Try a model for one local run** without editing the config: set `OMNISUMMARY_MODELS`.
@@ -132,9 +132,9 @@ Every LLM stage runs on Bedrock through the Converse API. The `models:` section 
 
 | Stage | Default |
 |-------|---------|
-| Ranking (`ranking`) | Sonnet 5.5 (the AI/ML template sets Opus 5.5) |
-| Every other pipeline stage, research fact check | Sonnet 5.5 (`models.default`) |
-| Deep research (`research`), eval judge (`eval-judge`) | Opus 5.5 |
+| Ranking (`ranking`) | Sonnet 5.6 (the AI/ML template sets Opus 5.6) |
+| Every other pipeline stage, research fact check | Sonnet 5.6 |
+| Deep research (`research`), eval judge (`eval-judge`) | Opus 5.6 |
 | CountTokens (`token-count`) | Sonnet 4.6 |
 | Comic image (`models.image`) | `gpt-image-2.5-sunburst` (OpenAI API) |
 
@@ -280,7 +280,7 @@ uv run python recall_cli.py trends                             # tracked trends,
 > - Check the Threads account first. Re-running it, or running it with `--local`, posts the thread twice.
 > - A recall call is safe to repeat.
 
-**The agent** is a [Strands](https://strandsagents.com/) agent on Claude Opus 5.5.
+**The agent** is a [Strands](https://strandsagents.com/) agent on Claude Opus 5.6.
 - Tools: `web_search`, `community_search` (Reddit, X, HN, Substack), `search_papers` (OpenAlex), `read_url`, `recall_trends`, `recall_digest`, `attach_image`, `deliver_report`.
 - The investing edition adds `market_quote`, `analyst_ratings` and `search_reports`.
 

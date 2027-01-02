@@ -365,17 +365,30 @@ def richest_by_url(entries: list, url_of, text_of) -> dict:
     return out
 
 
-def _digest_context(sources: list[dict], account: list[str]) -> str:
+def _digest_context(sources: list[dict], account: list[str], trends: str = "") -> str:
+    """Everything the editor could draw a fact from. Without the trend notes, two true figures from earlier digests
+    read as invented (investing 2026-12-17 and 12-22, 2027-01-03)."""
     return (
         "CANDIDATES:\n"
         + "\n\n".join(f"[{s['title']}] {s['url']}\n{s['text']}" for s in sources)
+        + (f"\n\nONGOING TRENDS FROM EARLIER DIGESTS (the editor may cite them):\n{trends}" if trends else "")
         + "\n\nRECENT LEADS ON THIS THREADS ACCOUNT:\n"
         + "\n".join(account)
     )
 
 
 def _write_digest_case(
-    label: str, day: str, config: Config, models, pool: list, result, history, snapshot, *, reranked: bool = False
+    label: str,
+    day: str,
+    config: Config,
+    models,
+    pool: list,
+    result,
+    history,
+    snapshot,
+    *,
+    trends: str,
+    reranked: bool = False,
 ) -> None:
     """One replayed day as the judge reads it: the candidates the editor saw, what the whole account ran, the
     rendered Threads posts, and the pool and stories a measurement can count."""
@@ -408,7 +421,7 @@ def _write_digest_case(
     ]
     out = {
         "case": day,
-        "context": _digest_context(sources, account),
+        "context": _digest_context(sources, account, trends),
         # What readers see: the rendered Threads root and replies (the label, the root's story list, the
         # 500-character fit), not the plain digest text a judge once read without them.
         "artifact": _threads_view(result.content, config, today) if result.content else result.digest_text,
@@ -419,6 +432,7 @@ def _write_digest_case(
         "reranked": reranked,
         "sources": sources,
         "account": account,
+        "trends": trends,
         "pool": [
             {"url": r.item.url, "title": r.item.title, "source": r.item.source_type.value, "score": r.score}
             for r in pool
@@ -480,7 +494,7 @@ async def _digest(label: str, dates: list[str], with_evidence: bool | None = Non
                 else None
             ),
         )
-        _write_digest_case(label, day, config, models, pool, result, history, snapshot)
+        _write_digest_case(label, day, config, models, pool, result, history, snapshot, trends=trends)
         written.append(day)
         logger.info("digest %s %s: %d stories", label, day, len(result.content.items) if result.content else 0)
     write_manifest("digest", label, config, written)
@@ -572,7 +586,9 @@ async def _rank_digest(label: str, dates: list[str], with_evidence: bool | None 
                 else None
             ),
         )
-        _write_digest_case(label, day, config, models, pool.ranked_items, result, history, snapshot, reranked=True)
+        _write_digest_case(
+            label, day, config, models, pool.ranked_items, result, history, snapshot, trends=trends, reranked=True
+        )
         written.append(day)
         logger.info(
             "rank-digest %s %s: %d items -> pool %d -> %d stories",
@@ -964,7 +980,10 @@ async def judge_pair(
             # Two ranking replays of one day: each arm's pool differs by design, so the judge reads every
             # candidate either editor saw, in an order neither arm set.
             merged = richest_by_url(a["sources"] + b["sources"], lambda s: s["url"], lambda s: s.get("text"))
-            a = {**a, "context": _digest_context([merged[u] for u in sorted(merged)], a["account"])}
+            a = {
+                **a,
+                "context": _digest_context([merged[u] for u in sorted(merged)], a["account"], a.get("trends", "")),
+            }
         elif _sha(a.get("context", "")) != _sha(b.get("context", "")) and not allow_context_mismatch:
             # Two arms judged on different inputs measure the inputs, not the change under test.
             refused.append(case)

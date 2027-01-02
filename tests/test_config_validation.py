@@ -17,7 +17,15 @@ from shared.config import (
     get_config,
 )
 from shared.constants import COLLECTOR_NAMES
-from shared.models import BUILTIN_MODELS, CLAUDE_OPUS_5_5, CLAUDE_SONNET_4_6, CLAUDE_SONNET_5_5, ModelStage
+from shared.models import (
+    BUILTIN_MODELS,
+    CLAUDE_OPUS_5_5,
+    CLAUDE_SONNET_4_6,
+    CLAUDE_SONNET_5_5,
+    DEFAULT_MODEL,
+    STAGE_DEFAULTS,
+    ModelStage,
+)
 
 CONFIG_DIR = Path(__file__).resolve().parent.parent / "config"
 CONFIG_TEMPLATE = CONFIG_DIR / "config-template.yaml"
@@ -101,8 +109,8 @@ class TestModels:
     def test_a_stage_override_replaces_only_that_stage(self):
         models = ModelsConfig(stages={"ranking": CLAUDE_OPUS_5_5})
         assert models.for_stage(ModelStage.RANKING) == CLAUDE_OPUS_5_5
-        assert models.for_stage(ModelStage.DIGEST) == CLAUDE_SONNET_5_5
-        assert models.for_stage(ModelStage.RESEARCH) == CLAUDE_OPUS_5_5
+        assert models.for_stage(ModelStage.DIGEST) == DEFAULT_MODEL
+        assert models.for_stage(ModelStage.RESEARCH) == STAGE_DEFAULTS[ModelStage.RESEARCH]
         assert models.for_stage(ModelStage.TOKEN_COUNT) == CLAUDE_SONNET_4_6
 
     @pytest.mark.parametrize(
@@ -152,8 +160,9 @@ class TestModels:
 
     def test_in_use_lists_each_model_with_its_stages(self):
         used = ModelsConfig(stages={"ranking": CLAUDE_OPUS_5_5}).in_use()
-        assert ModelStage.RANKING in used[CLAUDE_OPUS_5_5] and ModelStage.RESEARCH in used[CLAUDE_OPUS_5_5]
-        assert ModelStage.DIGEST in used[CLAUDE_SONNET_5_5]
+        assert ModelStage.RANKING in used[CLAUDE_OPUS_5_5]
+        assert ModelStage.RESEARCH in used[STAGE_DEFAULTS[ModelStage.RESEARCH]]
+        assert ModelStage.DIGEST in used[DEFAULT_MODEL]
         assert sum(len(stages) for stages in used.values()) == len(ModelStage)
 
 
