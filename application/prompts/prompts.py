@@ -140,7 +140,7 @@ data. If a figure or title is implied but not present, omit it. General framing 
 fine; invented specifics are not."""
 
     human_prompt_template = (
-        "Readers see this digest on {digest_date}. Each item says when it was published, in UTC: its 'this year', "
+        "Readers see this digest on {digest_date}. An item's Published line says when it appeared, in UTC: its 'this year', "
         "'last January' or 'yesterday' count from the local day it was published on, so restate them as they read on "
         "{digest_date}.\n\n"
         "Here are today's top ranked items:\n\n{items_text}\n\nOngoing trends from recent days:\n\n{trends_context}"

@@ -46,6 +46,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from application.daily_visual import recent_comics  # noqa: E402
 from domain.digest_snapshot import DigestSnapshot  # noqa: E402
+from domain.formatting import published_utc  # noqa: E402
 from entrypoints import bootstrap  # noqa: E402
 from shared import Config, ModelStage, logger  # noqa: E402
 from shared.config import local_editions  # noqa: E402
@@ -365,12 +366,18 @@ def richest_by_url(entries: list, url_of, text_of) -> dict:
     return out
 
 
-def _digest_context(sources: list[dict], account: list[str], trends: str = "") -> str:
+def _digest_context(sources: list[dict], account: list[str], trends: str = "", day: str = "") -> str:
     """Everything the editor could draw a fact from. Without the trend notes, two true figures from earlier digests
     read as invented (investing 2026-12-17 and 12-22, 2027-01-03)."""
     return (
-        "CANDIDATES:\n"
-        + "\n\n".join(f"[{s['title']}] {s['url']}\n{s['text']}" for s in sources)
+        (f"DIGEST DATE: {day}\n\n" if day else "")
+        + "CANDIDATES:\n"
+        + "\n\n".join(
+            f"[{s['title']}] {s['url']}\n"
+            + (f"Published: {s['published']}\n" if s.get("published") else "")
+            + str(s["text"])
+            for s in sources
+        )
         + (f"\n\nONGOING TRENDS FROM EARLIER DIGESTS (the editor may cite them):\n{trends}" if trends else "")
         + "\n\nRECENT LEADS ON THIS THREADS ACCOUNT:\n"
         + "\n".join(account)
@@ -415,13 +422,14 @@ def _write_digest_case(
         {
             "title": r.item.title,
             "url": r.item.url,
+            "published": published_utc(r.item),
             "text": models.truncate_to_tokens(r.item.text, config.pipeline.item_text_max_tokens),
         }
         for r in pool
     ]
     out = {
         "case": day,
-        "context": _digest_context(sources, account, trends),
+        "context": _digest_context(sources, account, trends, day),
         # What readers see: the rendered Threads root and replies (the label, the root's story list, the
         # 500-character fit), not the plain digest text a judge once read without them.
         "artifact": _threads_view(result.content, config, today) if result.content else result.digest_text,
@@ -982,7 +990,9 @@ async def judge_pair(
             merged = richest_by_url(a["sources"] + b["sources"], lambda s: s["url"], lambda s: s.get("text"))
             a = {
                 **a,
-                "context": _digest_context([merged[u] for u in sorted(merged)], a["account"], a.get("trends", "")),
+                "context": _digest_context(
+                    [merged[u] for u in sorted(merged)], a["account"], a.get("trends", ""), case
+                ),
             }
         elif _sha(a.get("context", "")) != _sha(b.get("context", "")) and not allow_context_mismatch:
             # Two arms judged on different inputs measure the inputs, not the change under test.

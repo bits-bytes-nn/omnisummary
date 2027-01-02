@@ -159,6 +159,14 @@ def normalize_title(title: str) -> str:
     return re.sub(r"\s+", " ", title).strip()
 
 
+def published_utc(item: CollectedItem) -> str:
+    """With the clock time, in UTC: the date alone put an article of 06:00 on January 1 in Seoul in the old year.
+    Nothing for Hacker News, whose time is when somebody posted the link, not when the page was published."""
+    if not item.published_at or item.source_type is SourceType.HACKER_NEWS:
+        return ""
+    return item.published_at.astimezone(UTC).strftime("%Y-%m-%d %H:%M UTC")
+
+
 def format_collected_item(
     item: CollectedItem,
     *,

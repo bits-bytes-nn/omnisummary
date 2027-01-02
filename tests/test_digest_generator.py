@@ -6,7 +6,7 @@ import pytest
 from langchain_core.messages import AIMessage
 from langchain_core.runnables import RunnableLambda
 
-from application.digest_generator import DigestContentError, DigestGenerator
+from application.digest_generator import DigestContentError, DigestGenerator, _provenance
 from domain.aggregator import normalize_url
 from domain.models import CollectedItem, DigestContent, DigestItem, DigestResult, RankedItem
 from shared.config import PipelineConfig
@@ -161,6 +161,20 @@ class TestGroundingCheck:
         assert "Nick Timiraos" in seen[0]
         assert "Source: @NickTimiraos" in seen[0]
         assert "@NickTimiraos · NickTimiraos" not in seen[0]
+
+
+def test_a_hacker_news_post_time_is_never_shown_as_a_publication_date():
+    when = datetime(2027, 1, 2, tzinfo=UTC)
+    posted, article = (
+        CollectedItem(item_id="a", source_type=s, title="T (2024)", url="https://a.com/p", text="b", published_at=when)
+        for s in (SourceType.HACKER_NEWS, SourceType.RSS)
+    )
+    gen = _generator("{}")
+    assert "Published" not in gen._format_ranked_items([RankedItem(item=posted, score=0.9, reasoning="r")])
+    assert "Published: 2027-01-02 00:00 UTC" in gen._format_ranked_items(
+        [RankedItem(item=article, score=0.9, reasoning="r")]
+    )
+    assert "Published" not in _provenance(posted) and "Published" in _provenance(article)
 
 
 class TestParseContent:

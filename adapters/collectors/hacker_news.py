@@ -50,13 +50,14 @@ class HackerNewsCollector(BaseCollector):
         refused = await refused_urls(links)
         await add_page_text([it for it in links if it.url not in refused], stage="hacker-news-fill")
         # A story with no text is a title alone: nothing to score it by and nothing to write it from.
-        readable = [it for it in items if it.text.strip() and it.url not in refused]
+        opened = [it for it in items if it.url not in refused]
+        readable = [it for it in opened if it.text.strip()]
         logger.info(
             "Hacker News: %d stories at %d+ points, %d refused by the page check, %d without any text",
             len(items),
             self.config.min_points,
-            len(refused),
-            len(items) - len(refused) - len(readable),
+            len(items) - len(opened),
+            len(opened) - len(readable),
         )
         return readable
 

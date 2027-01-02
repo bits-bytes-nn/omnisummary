@@ -22,6 +22,7 @@ from domain.formatting import (
     format_recent_titles,
     normalize_citation_url,
     place_countdown_intro,
+    published_utc,
     result_urls,
     source_tag_and_metrics,
     split_sentences,
@@ -38,19 +39,11 @@ from domain.models import (
     RankedItem,
 )
 from domain.renderers import footer_overhead
-from shared import THREADS_MAX_POST_CHARS, SourceType, logger, parse_json_from_llm_output, retry_async
+from shared import THREADS_MAX_POST_CHARS, logger, parse_json_from_llm_output, retry_async
 from shared.config import PipelineConfig
 from shared.models import ModelStage
 
 _EVIDENCE_TIMEOUT_SEC = 120
-
-
-def _published(item: CollectedItem) -> str:
-    """With the clock time, in UTC: the date alone put an article of 06:00 on January 1 in Seoul in the old year.
-    Nothing for Hacker News, whose time is when somebody posted the link, not when the page was published."""
-    if not item.published_at or item.source_type is SourceType.HACKER_NEWS:
-        return ""
-    return item.published_at.astimezone(UTC).strftime("%Y-%m-%d %H:%M UTC")
 
 
 def _provenance(item: CollectedItem) -> str:
@@ -60,7 +53,7 @@ def _provenance(item: CollectedItem) -> str:
     author = (item.author or "").strip()
     parts = [tag, author if author and author.lstrip("@").lower() not in tag.lower() else ""]
     line = " · ".join(p for p in parts if p)
-    published = _published(item)
+    published = published_utc(item)
     return (f"\nSource: {line}" if line else "") + (f"\nPublished: {published}" if published else "")
 
 
@@ -593,7 +586,7 @@ class DigestGenerator:
                 ("Source Detail", " · ".join(p for p in (tag, metrics) if p) or item.source_type.value),
                 ("Author", item.author or "Unknown"),
             ]
-            if published := _published(item):
+            if published := published_utc(item):
                 fields.append(("Published", published))
             # An item the editor must carry is flagged; code also protects it from the trim. A primary-quota
             # story reads as a floor: the quota is the least the digest carries of those sources, not a cap.

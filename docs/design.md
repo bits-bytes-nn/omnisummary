@@ -1840,7 +1840,7 @@ lead를 여는 선택 인트로를 LLM이 아니라 코드가 계산한다(`coun
 
 - 이미지: `Image usage stage=visual-render model=... input_tokens=... text_input_tokens=... image_input_tokens=... output_tokens=... usd=...`(OpenAI 토큰 단가: 텍스트
   입력 $5, 이미지 입력 $8, 이미지 출력 $30 per MTok)
-- Tavily: `Search usage stage=web-search|page-fill|pin-extract|research-search|research-read|evidence-search credits=...`. Tavily는 요금제마다 크레딧 단가가 달라 크레딧
+- Tavily: `Search usage stage=web-search|web-fill|page-fill|hacker-news-fill|pin-extract|research-search|research-read|evidence-search credits=...`. Tavily는 요금제마다 크레딧 단가가 달라 크레딧
   수만 잰다(`include_usage=True`로 응답이 보고한다).
 
 Lambda에서는 호출마다 EMF 레코드도 하나 남긴다.
@@ -2191,15 +2191,14 @@ Bedrock 프롬프트 캐싱의 체크포인트 최소치는 Opus·Sonnet·Haiku 
 
 - `SourceStatus`는 `ok`, `empty`, `failed`, `stale`, `degraded` 중 하나다.
 - `SourceHealth(name, item_count, status, detail)`.
-- `HealthReport(sources)`는 `failed_sources`, `stale_sources`, `degraded_sources`, `empty_sources`, `summary()`를 갖는다. 넷 다 **이름 목록**을 돌려준다. 하나만 bool로 두면
-  알림 쪽이 그것을 쓸 수 없어 같은 판정을 인라인으로 다시 구현하게 되고, 판정이 두 벌로 갈라진다.
+- `HealthReport(sources)`는 소스별 `SourceHealth` 목록과 `empty_sources`(비어서 알릴 소스 이름), `summary()`를 갖는다.
 - `RankingHealth(batches_total, batches_failed, items_total, items_scored, items_lost, batches_partly_lost)`는 `coverage`와 `degraded`, `summary()`를 갖고 `DigestResult.ranking_health`로 실려
   나간다.
   - `degraded`는 재시도까지 실패한 배치나 절반을 잃은 분할 배치(`batches_partly_lost`)가 있을 때다.
   - 커버리지 비율로 degrade하는 조건은 두지 않는다. 실측 커버리지는 거의 1 아니면 0으로 갈려, 비율이 실패 배치 수와 다른 것을 가려낼 여지가 없다([결정 기록](decisions.md#장애에서-나온-규칙)).
   - 빠진 id는 `items_lost`에 세어진다([§5.2](#52-랭커-rankerpy)).
 
-STALE과 DEGRADED는 실패가 아니니 `failed_sources`에 들어가지 않는다. FAILED 승격 경로와 분리되어 있다.
+STALE과 DEGRADED는 실패가 아니다. FAILED 승격 경로와 분리되어 있다.
 
 ### 소스 분류 (`run_collectors_with_health`)
 

@@ -9,7 +9,7 @@ class TestHealthReport:
     def test_empty_report_has_no_failures(self):
         assert _named(HealthReport(), SourceStatus.FAILED) == []
 
-    def test_failed_sources_names_only_the_failed_source(self):
+    def test_only_the_failed_source_is_failed(self):
         report = HealthReport(
             sources=[
                 SourceHealth(name="rss", item_count=10, status=SourceStatus.OK),
@@ -44,7 +44,7 @@ class TestHealthReport:
 
     def test_stale_is_reported_but_is_not_a_failure(self):
         # A STALE source produced items off a park file whose sync has stopped: it must be listed
-        # for alerting, but must NOT land in failed_sources (which drives the FAILED escalation).
+        # for alerting, but must not read as FAILED (which escalates).
         report = HealthReport(
             sources=[
                 SourceHealth(name="rss", item_count=10, status=SourceStatus.OK),
@@ -55,6 +55,6 @@ class TestHealthReport:
         assert _named(report, SourceStatus.STALE) == ["youtube"]
         assert "[STALE] youtube: 3 items — 72.0h old" in report.summary()
 
-    def test_stale_sources_empty_when_all_healthy(self):
+    def test_nothing_is_stale_when_all_healthy(self):
         report = HealthReport(sources=[SourceHealth(name="rss", item_count=1, status=SourceStatus.OK)])
         assert _named(report, SourceStatus.STALE) == []
