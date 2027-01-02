@@ -152,8 +152,8 @@ class WebSearchCollectorConfig(BaseCollectorConfig):
     # queries. Same bound as rss.max_concurrency / rsshub.max_concurrency.
     max_concurrency: int = Field(default=5, ge=1)
     # Rank a kept result on its page text, not Tavily's ~1,000-character snippet (the ranker scores thin text low).
-    # Only results that passed the page check are read; Tavily extract bills 1 credit per 5 pages. Off pending the
-    # 2026-12-13 live A/B (scripts/web_ab.py).
+    # Only results that passed the page check are read; Tavily extract bills 1 credit per 5 pages. On for the
+    # AI edition only (docs/decisions.md 2026-12-13).
     full_text: bool = False
     # Searches derived from the day's OTHER sources: once RSS, X and YouTube are collected, the refine model turns
     # their titles into this many queries for the open primary report or analysis of what is being discussed (the

@@ -98,6 +98,6 @@ def test_each_edition_renders_its_pinned_prompts(template):
 
 def test_the_evidence_prompt_is_the_measured_friendly_view():
     prompt = EvidenceImplicationPrompt.get_prompt()
-    rendered = prompt.format_messages(**dict.fromkeys(EvidenceImplicationPrompt.input_variables, "x"))
+    rendered = prompt.format_messages(**dict.fromkeys(prompt.input_variables, "x"))
     assert _sha(rendered) == EVIDENCE_PIN
     assert "a view a reader could disagree with" not in "\n".join(m.content for m in rendered)

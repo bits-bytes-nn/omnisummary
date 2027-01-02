@@ -269,8 +269,6 @@ def create_research_agent(config: Config, tools: list[Any] | None = None) -> Age
     # Same gates as the Bedrock factory (adapters.bedrock.LanguageModelInfo). No tool_choice is set: the
     # Strands loop sends "auto", which every registered model accepts; only Strands structured output
     # forces "any", and this agent does not use it.
-    if model_info.supports_temperature:
-        model_kwargs["temperature"] = 0.0
     if model_info.effort:
         model_kwargs["additional_request_fields"] = model_info.request_fields()
     bedrock_model = BedrockModel(**model_kwargs)

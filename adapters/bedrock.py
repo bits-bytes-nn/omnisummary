@@ -215,7 +215,6 @@ _COUNT_TOKENS_BACKOFF_SEC = 2.0
 
 
 class BedrockLanguageModelFactory:
-    DEFAULT_TEMPERATURE: ClassVar[float] = 0.0
     BOTO_READ_TIMEOUT: ClassVar[int] = 300
     BOTO_CONNECT_TIMEOUT: ClassVar[int] = 60
     BOTO_MAX_ATTEMPTS: ClassVar[int] = 3
@@ -326,47 +325,44 @@ class BedrockLanguageModelFactory:
         logger.info("Text truncated to <=%d tokens (%d chars)", max_tokens, len(truncated))
         return truncated
 
-    def get_model(self, stage: ModelStage, **kwargs: Any) -> ChatBedrockConverse:
+    def get_model(self, stage: ModelStage) -> ChatBedrockConverse:
         """Build the chat model config assigns to `stage`. The stage also tags every usage log line: the
         bill is per MODEL, and several stages share one model, so without it a token total cannot be
         traced to the call that spent it."""
         model_id = self.model_id(stage)
-        model_info = self.models.info(model_id)
         resolved_model_id = BedrockCrossRegionModelHelper.get_cross_region_model_id(
             self.boto_session, model_id, self.region_name or "", self.aws
         )
-        model_config = self._build_model_config(
-            model_info, resolved_model_id, stage=stage.value, registry_id=model_id, **kwargs
+        model = ChatBedrockConverse(
+            **self._build_model_config(
+                self.models.info(model_id), resolved_model_id, stage=stage.value, registry_id=model_id
+            )
         )
-        model = ChatBedrockConverse(**model_config)
         logger.debug("Created language model: '%s'", resolved_model_id)
         return model
 
     def _build_model_config(
-        self, model_info: LanguageModelInfo, resolved_model_id: str, **kwargs: Any
+        self, model_info: LanguageModelInfo, resolved_model_id: str, *, stage: str, registry_id: str
     ) -> dict[str, Any]:
-        final_max_tokens = self._validate_max_tokens(kwargs.get("max_tokens"), model_info)
-        config = self._build_base_config(resolved_model_id, model_info.provider, **kwargs)
-        # Telemetry sits with the rest of the config, not bolted on afterwards. The base config
-        # takes `callbacks` from kwargs, which is None when the caller passed none, so build the list.
-        config["callbacks"] = [
-            *(config.get("callbacks") or []),
+        config: dict[str, Any] = {
+            "model_id": resolved_model_id,
+            "region_name": self.region_name,
+            "client": self._client,
             # The registry id, not the resolved ARN: an application-profile ARN names no model in the logs.
-            _TokenUsageLogger(
-                str(kwargs.get("stage") or "unattributed"),
-                str(kwargs.get("registry_id") or resolved_model_id),
-                model_info.price,
-            ),
-        ]
-        config["max_tokens"] = final_max_tokens
-        if model_info.supports_temperature:
-            config["temperature"] = kwargs.get("temperature", self.DEFAULT_TEMPERATURE)
-        # Stated, never inferred: langchain-aws guesses from the id, and its guess is wrong for an
-        # opaque application-profile ARN and for every GPT id. "auto" only makes with_structured_output
-        # bind the schema tool without forcing it.
-        config["supports_tool_choice_values"] = (
-            ("auto", "any", "tool") if model_info.supports_forced_tool_choice else ("auto",)
-        )
+            "callbacks": [_TokenUsageLogger(stage, registry_id, model_info.price)],
+            "max_tokens": model_info.max_output_tokens,
+            # Stated, never inferred: langchain-aws guesses from the id, and its guess is wrong for an opaque
+            # application-profile ARN. No call here forces a tool (schema-shaped answers use json_schema), and the
+            # Claude 5.5 and 5.6 models reject a forced one.
+            "supports_tool_choice_values": ("auto",),
+        }
+        # An application-inference-profile ARN carries no model family in its id, so
+        # ChatBedrockConverse refuses it ("Model provider should be supplied when passing a model ARN
+        # as model_id"). The registry knows the provider, so name it.
+        if resolved_model_id.startswith("arn:"):
+            config["provider"] = model_info.provider
+        if self.boto_session.profile_name and self.boto_session.profile_name != "default":
+            config["credentials_profile_name"] = self.boto_session.profile_name
         if model_info.effort:
             config["additional_model_request_fields"] = model_info.request_fields()
         if model_info.provider != "anthropic":
@@ -374,31 +370,3 @@ class BedrockLanguageModelFactory:
             # GPT model build that it has not verified the provider's streaming.
             config["disable_streaming"] = True
         return config
-
-    def _build_base_config(self, resolved_model_id: str, provider: str, **kwargs: Any) -> dict[str, Any]:
-        config: dict[str, Any] = {
-            "model_id": resolved_model_id,
-            "region_name": self.region_name,
-            "client": self._client,
-            "callbacks": kwargs.get("callbacks"),
-        }
-        # An application-inference-profile ARN carries no model family in its id, so
-        # ChatBedrockConverse refuses it ("Model provider should be supplied when passing a model ARN
-        # as model_id"). The registry knows the provider, so name it.
-        if resolved_model_id.startswith("arn:"):
-            config["provider"] = provider
-        if self.boto_session.profile_name and self.boto_session.profile_name != "default":
-            config["credentials_profile_name"] = self.boto_session.profile_name
-        return config
-
-    @staticmethod
-    def _validate_max_tokens(max_tokens: int | None, model_info: LanguageModelInfo) -> int:
-        final_max_tokens = max_tokens or model_info.max_output_tokens
-        if final_max_tokens > model_info.max_output_tokens:
-            logger.warning(
-                "Requested max_tokens (%d) exceeds model's maximum (%d). Adjusting.",
-                final_max_tokens,
-                model_info.max_output_tokens,
-            )
-            return model_info.max_output_tokens
-        return final_max_tokens
