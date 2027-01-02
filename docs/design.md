@@ -2250,7 +2250,7 @@ STALE과 DEGRADED는 실패가 아니니 `failed_sources`에 들어가지 않는
 - 메일은 Source Health와 같은 규칙(`domain/alerting.py`의 `decide`, 바뀔 때와 이틀째, 진행 중이면 주 1회)으로 `Run Health`라는 이름으로 간다.
   - 상태는 `<prefix>/digest_state/run_health_state.json`에 따로 둔다.
   - `alert_state.json`에 두면 소스 보고가 모르는 이름이라 날마다 지워졌다가 새것으로 다시 알린다.
-- **독자 반응 기록.** 같은 AI/ML판 실행 뒤에 계정의 최근 7일 게시물(첫 글과 답글)마다 조회·좋아요·답글·리포스트·인용 수를 읽기 전용으로
+- **독자 반응 기록.** 같은 AI/ML판 실행 뒤에 계정의 최근 7일 게시물(첫 글과 답글)마다 조회·좋아요·답글·리포스트·인용·공유 수를 읽기 전용으로
   가져와 `<prefix>/digest_state/threads_insights/<날짜>.json`에 남긴다(`adapters/threads.py`의 `recent_post_insights`).
   - 날마다 쌓이므로 한 게시물의 반응이 며칠에 걸쳐 어떻게 느는지 볼 수 있다.
   - 첫 글의 `replies`에는 기사 답글 5개가 들어 있다.
