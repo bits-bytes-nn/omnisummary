@@ -2940,7 +2940,10 @@ CloudWatch 알람이 모두 SNS 알림 토픽으로, 그리고 이메일로 라�
 
 ### 테스트 (`tests/`, pytest, `asyncio_mode=auto`)
 
-- 테스트는 `uv run python -m pytest tests/ --cov`로 돌리고, 커버리지 게이트는 90%(`pyproject.toml`의 `fail_under`)다.
+- `tests/test_e2e_day.py`는 판마다 하루 전체를 잇는다. 실제 핸들러, 수집기, 랭커, 작성, 근거 단계, 스냅샷, 만화, 렌더러, Threads 클라이언트, 게시 원장이
+함께 돌고, 네트워크·모델·이미지 API·AWS 저장소만 대역이다. 게시 실패 뒤의 재게시와 중복 방지까지 확인하며 아무것도 게시하지 않는다.
+
+테스트는 `uv run python -m pytest tests/ --cov`로 돌리고, 커버리지 게이트는 90%(`pyproject.toml`의 `fail_under`)다.
 - CI는 그 밖에 ruff(lint, format), mypy, `lint-imports`, `uv lock --check`, CDK synth, `shellcheck scripts/*.sh`(배포 경로인 `release.sh`)를 돈다.
 - 게이트는 측정값을 따라 움직여야 한다. 10포인트 이상 낮게 방치된 게이트는 진짜 회귀를 오타만큼이나 편하게 통과시킨다.
 - CDK 스택 테스트(`test_infrastructure.py`, `test_research_stack.py`)는 `aws_cdk`가 Node.js로 돌아서 로컬에서 Node가 없으면 이 두 모듈만 건너뛴다.
