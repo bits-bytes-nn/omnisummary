@@ -178,22 +178,17 @@ agent:
   research_max_output_tokens: 100000
 
 models:
-  # Which model each stage runs on. An id is a built-in (shared/models.py: Claude "anthropic.claude-...",
-  # GPT "openai.gpt-6.2-sol" / "openai.gpt-6.2-astra" / "openai.gpt-6.1-sol" / "openai.gpt-6.1-terra", all on Bedrock;
-  # `uv run python scripts/models.py` lists them) or one added under `registry` with
-  # its flags verified against Converse. A stage not under `stages` runs on its code default (research and
-  # eval-judge on Opus 5.5, token-count on Sonnet 4.6) or else on `default`. Stage names: shared/models.py.
-  default: "anthropic.claude-sonnet-5-5"
+  # Every stage runs on its default in shared/models.py (`uv run python scripts/models.py` lists them); name a stage
+  # here only to run it on another model. An id is a built-in there, or one added under `registry` with its flags
+  # verified against Converse. `default:` replaces the default of every stage without its own.
   stages:
-    # Opus 5.5 for the AI edition (2026-11-05): Sonnet 5.5 scores lower, and at min_score 0.6 it put 13 and 19
-    # items over the bar against Opus's 23 and 29 on the 11-03 and 11-05 pools, so the 12-seat pool filled
-    # only 9 (production: 6 and 10 on 11-04/05). The investing edition keeps Sonnet (100+ over the bar).
-    ranking: "anthropic.claude-opus-5-5"
+    # An Opus model for the AI edition (2026-11-05): Sonnet scores lower, and at min_score 0.6 the 12-seat pool filled
+    # only 9. The investing edition keeps the default: 100+ items clear the bar, at under half the cost.
+    ranking: "anthropic.claude-opus-5-6"
   # registry:
   #   anthropic.claude-new-model:
   #     provider: "anthropic"
   #     max_output_tokens: 64000
-  #     supports_forced_tool_choice: false
   #     effort: "high"
   #     price: {input: 2.0, output: 10.0, cache_read: 0.1, cache_write: 2.5}
   image: "gpt-image-2.5-sunburst"

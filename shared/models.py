@@ -41,14 +41,14 @@ GPT_6_1_SOL = "openai.gpt-6.1-sol"
 GPT_6_2_SOL = "openai.gpt-6.2-sol"
 GPT_6_2_ASTRA = "openai.gpt-6.2-astra"
 
-DEFAULT_MODEL = CLAUDE_SONNET_5_5
+DEFAULT_MODEL = CLAUDE_SONNET_5_6
 
 # Stages whose default is not `models.default`. Research and the eval judge need the strongest model;
-# CountTokens is exposed only by Sonnet 4.6 on bedrock-runtime (the 5.5 models answer "doesn't support
+# CountTokens is exposed only by Sonnet 4.6 on bedrock-runtime (the 5.5 and 5.6 models answer "doesn't support
 # counting tokens"), and the Claude family shares its tokenizer closely enough for a truncation budget.
 STAGE_DEFAULTS: dict[ModelStage, str] = {
-    ModelStage.RESEARCH: CLAUDE_OPUS_5_5,
-    ModelStage.EVAL_JUDGE: CLAUDE_OPUS_5_5,
+    ModelStage.RESEARCH: CLAUDE_OPUS_5_6,
+    ModelStage.EVAL_JUDGE: CLAUDE_OPUS_5_6,
     ModelStage.TOKEN_COUNT: CLAUDE_SONNET_4_6,
 }
 
@@ -97,8 +97,6 @@ class LanguageModelInfo(BaseModel):
     - Opus 5.5 and Haiku 5.5 default to effort "medium" where every other model defaults to "high";
       `effort` pins it so swapping a stage's model does not silently lower its reasoning depth.
     - Opus 5.6 and Sonnet 5.6 (checked 2027-01-02) also reject `thinking.type=disabled`; both pin "high". Opus 5.6 needs the account's Bedrock data-retention mode to allow it.
-    - Fable 5.1 and 5.2 are not registered: Bedrock rejects them under an account's default data-retention
-      mode ("data retention mode 'default' is not available for this model"; 5.2 checked 2026-12-17).
     - GPT-6.3 Astra is not registered: its flags could not be checked, the account's tokens-per-minute
       quota for it is 0 (every call ThrottlingException, 2026-12-17).
     - GPT-6.2 Sol and Astra (checked 2026-12-17) behave like GPT-6.1 on every flag below.

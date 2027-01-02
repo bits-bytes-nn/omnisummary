@@ -14,6 +14,7 @@ from shared.models import (
     CLAUDE_SONNET_4_6,
     CLAUDE_SONNET_5_5,
     CLAUDE_SONNET_5_6,
+    DEFAULT_MODEL,
     GPT_6_1_SOL,
     OPUS_5_5_PRICE,
     SONNET_5_5_PRICE,
@@ -494,7 +495,7 @@ class TestGetModel:
             with patch("boto3.client", return_value=MagicMock()):
                 f.get_model(ModelStage.RANKING)
                 f.get_model(ModelStage.DIGEST)
-        assert [c.args[1] for c in resolve.call_args_list] == [CLAUDE_OPUS_5_5, CLAUDE_SONNET_5_5]
+        assert [c.args[1] for c in resolve.call_args_list] == [CLAUDE_OPUS_5_5, DEFAULT_MODEL]
         assert f.model_id(ModelStage.RANKING) == CLAUDE_OPUS_5_5
 
     def test_a_model_added_in_config_is_built_with_its_flags_and_price(self, monkeypatch, capsys):

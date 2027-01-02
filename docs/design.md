@@ -65,8 +65,8 @@ OmniSummary는 능동형(proactive) 다이제스트 시스템이다. 물어봐�
 [EventBridge 크론] → [다이제스트 Lambda (Docker)]
    → 수집기 (RSS, Reddit, YouTube, WebSearch, X via RSSHub/S3; 투자판 NaverResearch, 주간 AWS판 AWS What's New)
    → 집계기 (URL + 제목 중복 제거)
-   → 랭커 (AI판 Claude Opus 5.5, 그 밖은 Sonnet 5.5, 소스 슬롯과 origin 상한으로 후보 풀 구성)
-   → 다이제스트 생성기 (Claude Sonnet 5.5, 후보 풀에서 가장 강한 top_n개를 골라 한국어 DigestContent 작성)
+   → 랭커 (AI판 Claude Opus 5.6, 그 밖은 Sonnet 5.6, 소스 슬롯과 origin 상한으로 후보 풀 구성)
+   → 다이제스트 생성기 (Claude Sonnet 5.6, 후보 풀에서 가장 강한 top_n개를 골라 한국어 DigestContent 작성)
    → 근거 시사점 (evidence_remarks: 기사마다 Tavily + OpenAlex로 이론·연구·사례·데이터를 찾아 implication만 다시 쓰고, 그라운딩이 함께 검사)
    → 트렌드 트래커 (작성된 기사로 구조화 trends.json 갱신, dry run에서는 건너뜀)
    → AgentCore Memory (다이제스트 스냅샷)
@@ -75,7 +75,7 @@ OmniSummary는 능동형(proactive) 다이제스트 시스템이다. 물어봐�
    → 소스 상태가 바뀔 때만 SNS 알림(FAILED, STALE, DEGRADED, alert_on_empty 소스의 EMPTY가 새로 생기거나 회복될 때, 주 1회 미해결 요약)
 
 [에이전트 도구 / 터미널] → research_cli.py · recall_cli.py (Cognito 클라이언트 자격증명 토큰, HTTPS; --local은 이 프로세스에서)
-   → [AgentCore Runtime, Dockerfile target research] → Strands 딥 리서치 에이전트 (Claude Opus 5.5)
+   → [AgentCore Runtime, Dockerfile target research] → Strands 딥 리서치 에이전트 (Claude Opus 5.6)
    → 도구: web_search, community_search, search_papers, read_url, recall_trends, recall_digest,
      attach_image, deliver_report (투자판은 market_quote, analyst_ratings, search_reports 추가)
    → Markdown 리포트를 JSON으로 stdout에 반환, --publish threads일 때만 Threads 게시
@@ -485,7 +485,7 @@ reddit은 서브레딧 전체를 요청 한 번으로 받으니([§4.5](#45-redd
   - `research_content_cap_chars`, `research_max_staged_images`, `og_image_timeout_sec`, `og_image_max_bytes`는 도구가 적용하는 하드 캡이다.
 - `research_max_threads_posts`는 둘 다다. 프롬프트가 그 게시물 수 안에서 서사를 짜라고 알리고, 렌더러가 넘치는 게시물을 잘라낸다.
 
-에이전트 모델은 이 절이 아니라 `models.stages.research`(코드 기본 Opus 5.5, [§6](#모델-팩토리))가 정한다.
+에이전트 모델은 이 절이 아니라 `models.stages.research`(코드 기본 Opus 5.6, [§6](#모델-팩토리))가 정한다.
 
 | 필드 | 설명 |
 |------|------|
@@ -1072,7 +1072,7 @@ URL로 먼저, 그다음 정규화된 제목으로 중복을 제거한다.
 - URL 호스트를 쓰며 `resolve_origin_key`와 똑같이 `netloc`에서 `www.`만 제거한다. 도메인 권위 표도, PSL 로직도 없다.
 - Tavily의 relevance score는 넣지 않는다. 검색 적합도는 소스 권위가 아니다.
 
-**점수 산출.** `ranking` 단계 모델(코드 기본 Sonnet 5.5, AI판 템플릿은 Opus 5.5)로 `RankingPrompt`를 병렬 배치 호출하고 점수를 `Rankings` 제약
+**점수 산출.** `ranking` 단계 모델(코드 기본 Sonnet 5.6, AI판 템플릿은 Opus 5.6)로 `RankingPrompt`를 병렬 배치 호출하고 점수를 `Rankings` 제약
 출력으로 받는다.
 
 - 프롬프트는 점수와 근거만 묻는다. 카테고리나 동일 사건 중복 페널티는 묻지 않는다.
@@ -1201,7 +1201,7 @@ origin은 `resolve_origin_key`로 해석한다.
 
 ### 5.4 다이제스트 생성기 (`digest_generator.py`)
 
-`digest` 단계 모델(Sonnet 5.5, [§6](#모델-팩토리))로 `DigestPrompt`를 호출해 구조화 `DigestContent`를 얻는다. Pydantic 모델이며 `lead`와, 각각 title, url,
+`digest` 단계 모델(Sonnet 5.6, [§6](#모델-팩토리))로 `DigestPrompt`를 호출해 구조화 `DigestContent`를 얻는다. Pydantic 모델이며 `lead`와, 각각 title, url,
 source_tag, metrics, body, implication을 가진 `items[]`로 이루어진다. 헤드라인은 늘 `items[0]`이다.
 
 **항목 스펙은 메뉴가 아니다.** `implication`의 요구는 하나다. 업계 일반론이 아니라 **이 스토리에** 서는 입장과 원문이 말하지 않는 것을, 독자가 써먹을 수
@@ -1553,7 +1553,7 @@ source_tag, metrics, body, implication을 가진 `items[]`로 이루어진다. �
   않았다.
 - 하네스는 운영과 같은 입력으로 재현한다([§7.3](#73-cross-day-dedup-히스토리-applicationhistorypy)).
 
-**브리프는 다이제스트와 같은 모델이 쓴다.** 편집기(`visual-editor`)와 아트 디렉터(`visual-synopsis`) 모두 기본 모델 Sonnet 5.5다([§6](#모델-팩토리)).
+**브리프는 다이제스트와 같은 모델이 쓴다.** 편집기(`visual-editor`)와 아트 디렉터(`visual-synopsis`) 모두 기본 모델 Sonnet 5.6이다([§6](#모델-팩토리)).
 
 **플랜 파싱이 실패하면 그냥 건너뛴다.** 에디터 답은 `VisualPlan`(`domain/models.py`)으로 검증하고, JSON을 못 읽거나 스키마에 맞지 않으면 `VisualPlan(skip=True)`로
 취급한다. 재질의도, 일반 폴백 instruction으로 렌더하는 낭비도 없다.
@@ -1753,11 +1753,11 @@ lead를 여는 선택 인트로를 LLM이 아니라 코드가 계산한다(`coun
 모델로 도는지는 설정의 `models:` 절이 정한다.
 
 - `models.stages`에 적은 단계는 그 모델로 돈다.
-- 적지 않은 단계는 코드 기본값(`STAGE_DEFAULTS`: 리서치·평가 판정 Opus 5.5, CountTokens Sonnet 4.6) 또는 `models.default`(코드 기본 Sonnet 5.5)로 돈다.
+- 적지 않은 단계는 코드 기본값(`STAGE_DEFAULTS`: 리서치·평가 판정 Opus 5.6, CountTokens Sonnet 4.6) 또는 `models.default`(코드 기본 Sonnet 5.6)로 돈다.
 
 내장 모델(`BUILTIN_MODELS`)은 다음과 같다.
 
-- Claude Sonnet 4.6과 5.5 계열(Sonnet, Opus, Haiku)
+- Claude Sonnet 4.6, 5.5 계열(Sonnet, Opus, Haiku), 5.6 계열(Sonnet, Opus)
 - GPT `openai.gpt-6.1-terra`, `openai.gpt-6.1-sol`, `openai.gpt-6.2-sol`, `openai.gpt-6.2-astra`(6.2는 2026-12-17 확인). GPT도 같은 Bedrock Converse API로 `global.`
   프로필을 거쳐 호출하니 모델 클래스와 해석 경로가 그대로다.
 
@@ -1775,11 +1775,11 @@ lead를 여는 선택 인트로를 LLM이 아니라 코드가 계산한다(`coun
 
 | 단계(`stage=`) | 설정 | 모델 | 이유 |
 |------|------|------|------|
-| 랭킹(`ranking`) | `models.stages.ranking` | Sonnet 5.5(코드 기본, 투자판), AI판 config는 Opus 5.5 | 판마다 다르다(아래) |
-| 다이제스트(`digest`), 그라운딩(`grounding`), 근거 시사점(`evidence-queries`, `evidence-implication`), 비주얼 편집기(`visual-editor`)와 아트 디렉터(`visual-synopsis`), 같은 이야기 묶음(`story-groups`), 리서치 사실 확인(`research-fact-check`), 제공 현황(`availability`) | `models.default` | Sonnet 5.5 | Opus 5.5는 lead와 본문 길이 스펙을 넘겼고 비용이 두 배를 넘었다 |
-| 트렌드(`trends`), 쿼리 정제(`query-refine`) | `models.default` | Sonnet 5.5 | 짧은 구조화 출력 |
-| 딥 리서치(`research`), 평가 판정(`eval-judge`) | 코드 기본값 | Opus 5.5 | 온디맨드 실행이고 품질이 결과물의 전부다 |
-| CountTokens(`token-count`) | 코드 기본값 | Sonnet 4.6 | 5.5 계열은 CountTokens를 지원하지 않는다([토큰 카운트](#토큰-카운트)) |
+| 랭킹(`ranking`) | `models.stages.ranking` | Sonnet 5.6(코드 기본, 투자판), AI판 config는 Opus 5.6 | 판마다 다르다(아래) |
+| 다이제스트(`digest`), 그라운딩(`grounding`), 근거 시사점(`evidence-queries`, `evidence-implication`), 비주얼 편집기(`visual-editor`)와 아트 디렉터(`visual-synopsis`), 같은 이야기 묶음(`story-groups`), 리서치 사실 확인(`research-fact-check`), 제공 현황(`availability`) | 코드 기본값 | Sonnet 5.6 | Opus 5.5는 lead와 본문 길이 스펙을 넘겼고 비용이 두 배를 넘었다 |
+| 트렌드(`trends`), 쿼리 정제(`query-refine`) | 코드 기본값 | Sonnet 5.6 | 짧은 구조화 출력 |
+| 딥 리서치(`research`), 평가 판정(`eval-judge`) | 코드 기본값 | Opus 5.6 | 온디맨드 실행이고 품질이 결과물의 전부다 |
+| CountTokens(`token-count`) | 코드 기본값 | Sonnet 4.6 | 5.5와 5.6 계열은 CountTokens를 지원하지 않는다([토큰 카운트](#토큰-카운트)) |
 | 이미지(`visual-render`) | `models.image` | `gpt-image-2.5-sunburst` | [§5.6](#56-데일리-비주얼-daily_visualpy) |
 
 - 랭킹: 투자판은 Sonnet이 절반 이하 비용으로 블라인드 풀 심사를 이겼고 풀도 늘 찬다. AI판은 Sonnet이 점수를 낮게 매겨 `min_score` 0.6에서 12석 풀이 차지 않았다
@@ -1790,8 +1790,8 @@ lead를 여는 선택 인트로를 LLM이 아니라 코드가 계산한다(`coun
 
 등록하지 않은 모델과 가격이 없는 모델은 다음과 같다.
 
-- Fable 5.1과 5.2는 등록하지 않았다. Bedrock이 계정의 기본 데이터 보존 모드에서 이 모델들을 거부하고("data retention mode 'default' is not available for this model"),
-  쓰려면 계정 단위의 설정 변경이 필요하다.
+- Opus 5.6과 Fable 5.x는 계정의 Bedrock 데이터 보존 모드가 허용할 때만 답한다. 모델 호출 리전(us-west-2)은 2026-12-27부터 `aws_review`다.
+  이 모드를 되돌리면 AI판 랭킹과 딥 리서치가 실패한다. 다른 계정에 배포할 때도 먼저 확인한다. Fable 5.x는 쓰는 단계가 없어 등록하지 않았다.
 - GPT-6.3 Astra도 등록하지 않았다. 이 계정의 분당 토큰 할당량이 0이라 호출마다 ThrottlingException이 나서 플래그를 확인할 수 없었다(2026-12-17). 할당량을 받은 뒤
   같은 확인을 거쳐 더한다.
 - GPT 모델의 가격은 Bedrock 가격 API에 없어 비워 두었고, 사용량 로그에는 `usd=unpriced`로 남는다.
@@ -1814,7 +1814,7 @@ lead를 여는 선택 인트로를 LLM이 아니라 코드가 계산한다(`coun
   - 필드 모양은 `request_fields()`가 provider별로 만든다. Claude는 `{"output_config": {"effort": "high"}}`, GPT는 `{"reasoning": {"effort": "high"}}`다. GPT는
     `output_config`를 거부한다("Unknown parameter").
   - 팩토리는 이 값을 `additional_model_request_fields`로, 리서치 에이전트는 Strands `additional_request_fields`로 보낸다.
-  - 5.5 계열은 thinking을 끌 수 없고 생략하면 adaptive로 돈다.
+  - 5.5와 5.6 계열은 thinking을 끌 수 없고 생략하면 adaptive로 돈다.
 - 스키마 모양의 답은 json_schema 제약 출력으로 받는다(`method="json_schema"`). 스키마 밖의 답은 `OutputParserException`이 된다.
 
 ### 단계 태깅과 사용량 로깅
@@ -2492,7 +2492,7 @@ uv run python research_cli.py "<토픽>" [--publish threads|threads-preview] [--
 
 ### 구성 (`adapters/research_agent.py`의 `create_research_agent`)
 
-`BedrockModel`(`research` 단계 모델, 기본 Opus 5.5)을 streaming으로 구성하고 도구 8개(투자판은 `market_quote`, `analyst_ratings`, `search_reports`를 더해 11개)로 Strands
+`BedrockModel`(`research` 단계 모델, 기본 Opus 5.6)을 streaming으로 구성하고 도구 8개(투자판은 `market_quote`, `analyst_ratings`, `search_reports`를 더해 11개)로 Strands
 `Agent`를 만든다.
 
 - Claude 모델에만 `CacheConfig(strategy="anthropic")`를 붙인다([§6의 프롬프트 캐싱](#프롬프트-캐싱)).

@@ -397,3 +397,10 @@ def test_the_merged_context_keeps_the_copy_with_the_most_text(harness):
     with_pdf = {"url": "u", "text": "short + the PDF body with the figures"}
     for order in ([with_pdf, summary], [summary, with_pdf]):
         assert harness.richest_by_url(order, lambda s: s["url"], lambda s: s["text"]) == {"u": with_pdf}
+
+
+def test_the_judge_context_carries_the_trend_notes_the_editor_saw(harness):
+    # Without them, two true figures from earlier digests were vetoed as invented.
+    context = harness._digest_context([{"title": "t", "url": "u", "text": "x"}], ["lead"], "- Trend: turnover fell")
+    assert "turnover fell" in context
+    assert "TRENDS" not in harness._digest_context([{"title": "t", "url": "u", "text": "x"}], ["lead"])
