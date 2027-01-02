@@ -2224,7 +2224,7 @@ STALE과 DEGRADED는 실패가 아니니 `failed_sources`에 들어가지 않는
 **소스 알림(`_maybe_alert`, 다이제스트 Lambda).** FAILED, STALE, DEGRADED 소스와 `collectors.alert_on_empty`가 지목한 소스의 EMPTY를 '나쁜 상태'로 보고, 빈 항목 조기 반환
 이전에 판정한다. 아무것도 수집하지 못한 날에도 장애가 알려져야 한다. FAILED만 보는 게이트라면 죽은 로컬 cron이 며칠간 무음으로 지나간다.
 
-- 메일은 상태가 바뀔 때만 간다(`domain/alerting.py`의 `decide`).
+- 메일은 상태가 바뀔 때와 실패 이틀째에 한 번 더 간다(`domain/alerting.py`의 `decide`). 하루짜리 장애와 사람이 나서야 할 장애를 구분하려는 것이다.
   - 바뀐 경우는 소스가 새로 나빠지거나, 다른 나쁜 상태로 바뀌거나, FAILED의 사유가 달라지거나, 회복할 때다.
   - 바뀌지 않은 실패는 로그만 남기고, 진행 중인 실패는 주 1회 모아 알린다(그날 보고가 깨끗해도 ALERT로 보낸다).
   - 같은 실패가 날마다 메일로 오면 새 실패가 그 사이에 묻힌다([결정 기록](decisions.md#2026-12-13-알림은-상태가-바뀔-때만)).
@@ -2250,7 +2250,7 @@ STALE과 DEGRADED는 실패가 아니니 `failed_sources`에 들어가지 않는
 - 기록이 없으면 감시가 그 이름을 처음 본 날에 기록이 생긴 것으로 친다.
   - 첫 배포와 나중에 추가한 판이 방금 실행된 것과 같은 유예를 받고, 끝내 기록이 생기지 않으면 유예가 끝난 날 알린다.
   - 처음 본 날은 상태 파일의 `watching`에 남는다.
-- 메일은 Source Health와 같은 규칙(`domain/alerting.py`의 `decide`, 바뀔 때만, 진행 중이면 주 1회)으로 `Run Health`라는 이름으로 간다.
+- 메일은 Source Health와 같은 규칙(`domain/alerting.py`의 `decide`, 바뀔 때와 이틀째, 진행 중이면 주 1회)으로 `Run Health`라는 이름으로 간다.
   - 상태는 `<prefix>/digest_state/run_health_state.json`에 따로 둔다.
   - `alert_state.json`에 두면 소스 보고가 모르는 이름이라 날마다 지워졌다가 새것으로 다시 알린다.
 - **독자 반응 기록.** 같은 AI/ML판 실행 뒤에 계정의 최근 7일 게시물(첫 글과 답글)마다 조회·좋아요·답글·리포스트·인용 수를 읽기 전용으로

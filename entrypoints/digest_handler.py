@@ -61,8 +61,9 @@ def _maybe_alert(
     known: set[str] | None = None,
     remind: bool = True,
 ) -> None:
-    """Email the source health only on a change (domain.alerting): a newly unhealthy or recovered source, or a
-    FAILED one failing for a new reason; an unchanged failure is logged, with a weekly reminder. A STALE source
+    """Email the source health on a change (domain.alerting: a newly unhealthy or recovered source, or a
+    FAILED one failing for a new reason) and once more on its second day; after that an unchanged failure is logged,
+    with a weekly reminder. A STALE source
     (its park file's local sync stopped), a DEGRADED one (a fraction of its feeds answered) and an EMPTY one that
     config watches (collectors.alert_on_empty) count as unhealthy. Without a state store (a local run) every
     unhealthy report is emailed, as before. The state is saved only once the email went out (or none was due), so
@@ -90,6 +91,8 @@ def _publish_change(kind: str, decision: AlertDecision, unhealthy_now: list[str]
         )
     if decision.recovered:
         fields["Recovered"] = ", ".join(decision.recovered)
+    if decision.persisting:
+        fields["Failing a second run in a row, act on it"] = ", ".join(decision.persisting)
     if decision.ongoing:
         fields["Still unhealthy"] = ", ".join(
             f"{name} since {decision.state.sources[name].since.isoformat()}" for name in decision.ongoing
@@ -97,10 +100,15 @@ def _publish_change(kind: str, decision: AlertDecision, unhealthy_now: list[str]
     fields["Report"] = report
     # The names ride in the subject, so a new failure never hides under a known one's subject, and a recovery
     # email that is still ALERT names the ones that keep it so.
-    named = decision.changed or (decision.recovered + decision.ongoing) or decision.ongoing or unhealthy_now
+    if decision.changed:
+        named = decision.changed + decision.persisting
+    elif decision.recovered:
+        named = decision.recovered + decision.ongoing
+    else:
+        named = decision.persisting or decision.ongoing or unhealthy_now
     return publish_alert(
         f"{kind}{' reminder' if decision.reminder else ''} ({', '.join(named)})",
-        "ALERT" if decision.changed or decision.reminder or unhealthy_now else "OK",
+        "ALERT" if decision.changed or decision.persisting or decision.reminder or unhealthy_now else "OK",
         fields,
     )
 

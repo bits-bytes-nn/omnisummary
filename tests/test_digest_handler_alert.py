@@ -1,3 +1,4 @@
+import json
 from datetime import date, timedelta
 from unittest.mock import MagicMock, patch
 
@@ -197,8 +198,8 @@ class TestAvailabilityHealth:
 
 
 class TestChangeOnlySourceHealth:
-    """Only a change emails: the Reddit 404 that repeated every day from 11-17 (about 52 identical emails) is
-    logged after the first one, with a weekly reminder; a new failure or a recovery still emails."""
+    """A change emails, and a failure once more on its second run; the Reddit 404 that repeated every day from 11-17
+    (about 52 identical emails) is then logged, with a weekly reminder. A new failure or a recovery still emails."""
 
     @staticmethod
     def _send(report, store, day, watched=None):
@@ -207,20 +208,33 @@ class TestChangeOnlySourceHealth:
             digest_handler._maybe_alert(report, watched, store, day)
         return sns.publish.call_args_list
 
-    def test_an_unchanged_failure_emails_once_then_weekly(self, monkeypatch):
+    def test_an_unchanged_failure_emails_twice_then_weekly(self, monkeypatch):
         monkeypatch.setenv("ALERT_SNS_TOPIC_ARN", "arn:aws:sns:::topic")
         store = MemoryStateStore()
         assert len(self._send(_report_with_failure(), store, DAY)) == 1
-        for offset in range(1, 7):
+        assert self._send(_report_with_failure(), store, DAY) == []  # a re-run the same day is not a second run
+        [second] = self._send(_report_with_failure(), store, DAY + timedelta(days=1))
+        assert "Failing a second run in a row, act on it: reddit" in second.kwargs["Message"]
+        for offset in range(2, 8):
             assert self._send(_report_with_failure(), store, DAY + timedelta(days=offset)) == []
-        reminder = self._send(_report_with_failure(), store, DAY + timedelta(days=7))
+        reminder = self._send(_report_with_failure(), store, DAY + timedelta(days=8))
         assert len(reminder) == 1
         assert "Source Health reminder (reddit)" in reminder[0].kwargs["Subject"]
         assert "Still unhealthy: reddit since 2026-12-14" in reminder[0].kwargs["Message"]
 
+    def test_a_failure_remembered_from_before_the_second_mail_is_not_mailed_again(self, monkeypatch):
+        monkeypatch.setenv("ALERT_SNS_TOPIC_ARN", "arn:aws:sns:::topic")
+        store = MemoryStateStore()
+        self._send(_report_with_failure(), store, DAY - timedelta(days=3))
+        state = json.loads(store.read(ALERT_STATE_KEY))
+        del state["sources"]["reddit"]["persisted"]
+        store.write(ALERT_STATE_KEY, json.dumps(state))
+        assert self._send(_report_with_failure(), store, DAY) == []
+
     def test_a_new_failure_beside_a_known_one_emails_and_names_only_the_new_one(self, monkeypatch):
         monkeypatch.setenv("ALERT_SNS_TOPIC_ARN", "arn:aws:sns:::topic")
         store = MemoryStateStore()
+        self._send(_report_with_failure(), store, DAY - timedelta(days=1))
         self._send(_report_with_failure(), store, DAY)
         report = _report_with_failure()
         report.sources.append(
@@ -242,6 +256,7 @@ class TestChangeOnlySourceHealth:
         monkeypatch.setenv("ALERT_SNS_TOPIC_ARN", "arn:aws:sns:::topic")
         store = MemoryStateStore()
         degraded = HealthReport(sources=[SourceHealth(name="rsshub", status=SourceStatus.DEGRADED, detail="12 of 42")])
+        self._send(degraded, store, DAY - timedelta(days=1))
         self._send(degraded, store, DAY)
         degraded.sources[0].detail = "15 of 42"
         assert self._send(degraded, store, DAY + timedelta(days=1)) == []
@@ -271,6 +286,7 @@ class TestChangeOnlySourceHealth:
     def test_a_report_on_one_input_leaves_the_others_alone(self, monkeypatch):
         monkeypatch.setenv("ALERT_SNS_TOPIC_ARN", "arn:aws:sns:::topic")
         store = MemoryStateStore()
+        self._send(_report_with_failure(), store, DAY - timedelta(days=1))
         self._send(_report_with_failure(), store, DAY)
         availability = HealthReport(sources=[SourceHealth(name="availability", item_count=4)])
         assert self._send(availability, store, DAY) == []
@@ -340,14 +356,16 @@ class TestAwsEditionRuns:
             digest_handler._maybe_alert_availability(digest, store, day)
         return sns.publish.call_args_list
 
-    def test_a_degraded_availability_emails_once_across_runs(self, monkeypatch):
+    def test_a_degraded_availability_emails_on_two_runs_then_as_a_reminder(self, monkeypatch):
         monkeypatch.setenv("ALERT_SNS_TOPIC_ARN", "arn:aws:sns:::topic")
         config, store = self._config(), MemoryStateStore()
         collectors = HealthReport(sources=[SourceHealth(name="aws_whats_new", item_count=9)])
         first = self._run_once(config, store, DAY, collectors)
         second = self._run_once(config, store, DAY + timedelta(days=7), collectors)
-        assert len(first) == 1 and "availability" in first[0].kwargs["Subject"]
-        assert [c.kwargs["Subject"] for c in second] == ["[omnisummary] Source Health reminder (availability) — ALERT"]
+        third = self._run_once(config, store, DAY + timedelta(days=14), collectors)
+        for [call] in (first, second):
+            assert call.kwargs["Subject"] == "[omnisummary] Source Health (availability) — ALERT"
+        assert [c.kwargs["Subject"] for c in third] == ["[omnisummary] Source Health reminder (availability) — ALERT"]
 
     def test_no_collector_ran_keeps_the_remembered_failures(self, monkeypatch):
         monkeypatch.setenv("ALERT_SNS_TOPIC_ARN", "arn:aws:sns:::topic")
@@ -366,5 +384,6 @@ class TestAwsEditionRuns:
         sns = MagicMock()
         with patch("adapters.alerts.boto3.client", return_value=sns):
             digest_handler._maybe_alert(degraded, None, store, DAY, remind=False)
-            digest_handler._maybe_alert(degraded, None, store, DAY + timedelta(days=8), remind=False)
-        assert len(sns.publish.call_args_list) == 1
+            digest_handler._maybe_alert(degraded, None, store, DAY + timedelta(days=1), remind=False)
+            digest_handler._maybe_alert(degraded, None, store, DAY + timedelta(days=9), remind=False)
+        assert len(sns.publish.call_args_list) == 2
