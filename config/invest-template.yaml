@@ -18,7 +18,7 @@ collectors:
       # 뉴욕주민: ex-Wall Street investment banker and hedge fund analyst; US stocks and corporate finance.
       - "https://www.youtube.com/@newyork-er"
     max_videos_per_channel: 3
-    # The collection window, defined here and aliased by reddit and rss below (web_search and rsshub
+    # The collection window, defined here and aliased by the sources below (web_search and rsshub
     # state their own, wider one — the code default is this floor for every source). The cutoff is anchored
     # at midnight at the END of the digest date, but the cron collects hours before that midnight —
     # so at 24 the window was exactly the digest date and everything published between the run and
@@ -45,15 +45,6 @@ collectors:
     # all-200-and-empty shape it targets has no YouTube analogue — a revoked key, an exhausted quota
     # or a datacenter-IP block RAISES and already reports FAILED. Armed, it fires on a day when every
     # low-cadence channel happens to be quiet, which is a normal day and pure alert fatigue.
-  reddit:
-    enabled: true
-    subreddits:
-      - stocks
-      - ValueInvesting
-      - CryptoCurrency
-    sort: hot
-    limit: 20
-    lookback_hours: *lookback_hours
   rss:
     enabled: true
     # Reviewed 2026-11-01 (docs/design.md, 판): Korean wires by section, central banks, crypto, then real
@@ -195,7 +186,7 @@ collectors:
     # session. Left unset (the code default) the check is off.
     empty_rate_threshold: 90.0
   # Sources whose EMPTY result is an incident worth an SNS alert. A dark source raises no exception
-  # and leaves no stale park file, so nothing else notices it — but reddit/x are legitimately quiet
+  # and leaves no stale park file, so nothing else notices it — but x is legitimately quiet
   # on many days, so this is an explicit opt-in list rather than "alert on any empty source".
   alert_on_empty:
     - "rss"
@@ -271,7 +262,6 @@ pipeline:
     # No guaranteed web seat: search results were mostly class-action notices and duplicates.
     x: 1
     rss: 1
-    # No guaranteed Reddit seat: it went to a 0.60 post that never shipped in 3 of 4 runs.
     youtube: 1
     research: 1
   # The other editions on this Threads account ("" is the AI/ML one): their last day or two of titles,

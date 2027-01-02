@@ -209,7 +209,7 @@ class ContentAggregator:
         """Choose which of two duplicates to keep, then back-fill the loser's metadata onto it.
 
         The ranker and digest read the survivor's `text`, so keep whichever body is richer rather
-        than blindly keeping the first-seen item (a thin Reddit .rss link-post would otherwise beat
+        than blindly keeping the first-seen item (a thin link-post would otherwise beat
         the same article's full-text RSS/web entry just because its collector ran first). A pinned
         item always wins; otherwise the longer body wins; ties keep the incumbent so
         collector order still breaks ties deterministically."""
@@ -230,8 +230,8 @@ class ContentAggregator:
     @staticmethod
     def _fill_missing_metadata(kept: CollectedItem, dupe: CollectedItem) -> None:
         # Only fill keys the kept item lacks — never overwrite its own origin/engagement
-        # metadata (feed_url, subreddit, channel_url, view_count) with a lower-priority dupe's.
-        # Metadata keys belong to a source type (subreddit, channel_url, broker ...): a news
+        # metadata (feed_url, points, channel_url, view_count) with a lower-priority dupe's.
+        # Metadata keys belong to a source type (points, channel_url, broker ...): a news
         # item that wins a title tie with a research note must not take the note's hidden link or broker.
         if dupe.source_type != kept.source_type:
             return

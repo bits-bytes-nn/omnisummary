@@ -1,12 +1,12 @@
 # OmniSummary Development Guidelines
 
 ## Project Overview
-Proactive AI/ML digests on Threads: collectors (RSS, Reddit, YouTube, X via RSSHub, Tavily web search; Naver 증권 broker research for investing; AWS What's New for the weekly AWS edition) feed a scored candidate pool, the editor LLM picks the strongest stories and writes a Korean digest, and it is published to Threads (the daily editions with a Korean comic of the headline). A deep-research agent on Amazon Bedrock AgentCore Runtime, called through `research_cli.py` (a JSON CLI any agent tool, script or terminal can wrap; Cognito client credentials, no AWS credentials on the caller), returns a persona-voiced, cited Markdown report as JSON on stdout and publishes only with `--publish threads`; `recall_cli.py` reads back past digests and trends with no model call.
+Proactive AI/ML digests on Threads: collectors (RSS, YouTube, X via RSSHub, Tavily web search; Hacker News for the AI edition; Naver 증권 broker research for investing; AWS What's New for the weekly AWS edition) feed a scored candidate pool, the editor LLM picks the strongest stories and writes a Korean digest, and it is published to Threads (the daily editions with a Korean comic of the headline). A deep-research agent on Amazon Bedrock AgentCore Runtime, called through `research_cli.py` (a JSON CLI any agent tool, script or terminal can wrap; Cognito client credentials, no AWS credentials on the caller), returns a persona-voiced, cited Markdown report as JSON on stdout and publishes only with `--publish threads`; `recall_cli.py` reads back past digests and trends with no model call.
 
 ## Architecture
 ```
 [EventBridge Cron] → [Digest Lambda (Docker)]
-  → Collectors (RSS, Reddit, YouTube, WebSearch, X/S3; NaverResearch for investing; AWS What's New for the weekly AWS edition)
+  → Collectors (RSS, YouTube, WebSearch, X/S3; HackerNews for AI; NaverResearch for investing; AWS What's New for the weekly AWS edition)
   → Aggregator (URL + title dedup)
   → Ranker (Claude Opus 5.6 for AI, Sonnet 5.6 for investing; parallel batches) → candidate pool (top_n + buffer; source slots shape the POOL)
   → DigestGenerator (Claude Sonnet 5.6 picks the strongest top_n and writes DigestContent)
@@ -86,14 +86,14 @@ no countdown, `threads_topic_tag` "", no mascot: `visual_character_enabled` Fals
   Gotcha: `pipeline.availability` adds Seoul-Region and Korean-language facts from AWS's own lists before the editor
   writes (application/availability.py); a Bedrock model reached only through a cross-Region profile is not "offered in Seoul".
 Sources: technical access controls are never circumvented (paywall, bot check, 403/429, someone else's login wall; not
-via a UA swap or Tavily extraction either); robots.txt/ToS are the original operator's documented call: Korean press, X and Reddit
+via a UA swap or Tavily extraction either); robots.txt/ToS are the original operator's documented call: Korean press and X
 are used, Telegram is not (docs/design.md, 수집 원칙). consensus.hankyung.com and nhqv.com are not collected.
 
 ## Project Structure
 Ports and adapters (hexagonal). Dependencies point inward only, checked in CI by `uv run lint-imports`
 (`[tool.importlinter]` in pyproject): entrypoints → adapters → application → domain → shared.
 - `entrypoints/` - `bootstrap.py` (the composition root: builds every adapter and hands it to the use cases) + the three Lambda handlers (digest, daily visual, Threads token refresh), `invocation.py` (payload and deadline helpers), `image_check.py` (the built image's import and config check, run by CI and release.sh)
-- `adapters/` - the port implementations: `bedrock.py` (LLM factory + model registry), `aws.py` (sessions, SSM secrets), `state_store.py`, `memory.py` (AgentCore digest snapshots), `alerts.py` (SNS), `metrics.py` (EMF), `threads.py` (Threads API + `ThreadsGateway`), `openai_images.py`, `research_backends.py` (Tavily + OpenAlex + `WebResearchSources`), `og_image.py`, `collectors/` (RSS, Reddit, RSSHub, YouTube, WebSearch, NaverResearch, AWSWhatsNew + the S3 park loader), `research_agent.py` + `research_tools.py` (Strands; the tools only carry the spec the model reads), `aws_knowledge.py` (AWS Knowledge MCP + Bedrock lists for availability facts)
+- `adapters/` - the port implementations: `bedrock.py` (LLM factory + model registry), `aws.py` (sessions, SSM secrets), `state_store.py`, `memory.py` (AgentCore digest snapshots), `alerts.py` (SNS), `metrics.py` (EMF), `threads.py` (Threads API + `ThreadsGateway`), `openai_images.py`, `research_backends.py` (Tavily + OpenAlex + `WebResearchSources`), `og_image.py`, `collectors/` (RSS, RSSHub, YouTube, WebSearch, HackerNews, NaverResearch, AWSWhatsNew + the S3 park loader), `research_agent.py` + `research_tools.py` (Strands; the tools only carry the spec the model reads), `aws_knowledge.py` (AWS Knowledge MCP + Bedrock lists for availability facts)
 - `application/` - `ports.py` + the use cases: `digest_pipeline.py` (collect/rank/write, `persist_digest`, `publish_inline`), ranker, digest_generator, trend_tracker, daily_visual + visual_generator, digest_publisher, `research.py` (citation guard, fact check, delivery), `history.py` (dedup ledger, rolling logs, Threads ledger), `evidence.py` (evidence searches), `availability.py` (region and language facts for an AWS-launch edition), `run_health.py` (the daily check that scheduled runs still happen: token refresh heartbeat, each edition's latest snapshot; the same AI/ML run then saves the account's reader counts to `threads_insights/<date>.json`, and every publish appends its post ids to `threads_posts/<date>.json`), `prompts/` (the prompt classes, and `rules.py`: the Korean rules and comic text no edition sets)
 - `domain/` - models, aggregator (URL normalization + dedup), formatting, renderers (Threads posts), digest_snapshot (`DigestSnapshot` value object)
 - `shared/` - the kernel: config, constants, models (stage names, built-in model flags and prices), logger, naming (names CDK and code share), utils (retry, LLM-JSON parsing)

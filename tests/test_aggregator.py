@@ -6,15 +6,15 @@ from shared.constants import SourceType
 
 
 def _item(item_id: str = "", url: str = "http://example.com", title: str = "T", **kwargs) -> CollectedItem:
-    kwargs.setdefault("source_type", SourceType.REDDIT)
+    kwargs.setdefault("source_type", SourceType.WEB)
     return CollectedItem(item_id=item_id, title=title, url=url, **kwargs)
 
 
 class TestContentAggregator:
     def test_preserves_original_item_id(self):
-        items = [_item(item_id="reddit_abc123", url="http://a.com")]
+        items = [_item(item_id="web_abc123", url="http://a.com")]
         result = ContentAggregator().aggregate(items)
-        assert result[0].item_id == "reddit_abc123"
+        assert result[0].item_id == "web_abc123"
 
     def test_deduplicates_by_url(self):
         items = [
@@ -39,7 +39,7 @@ class TestContentAggregator:
         assert len(ContentAggregator().aggregate(items)) == 2
 
     def test_a_short_title_ending_in_an_ellipsis_elsewhere_is_not_a_clip(self):
-        # A Reddit "Introducing..." is the author's own title, not RSSHub's fixed-length clip.
+        # A web "Introducing..." is the author's own title, not RSSHub's fixed-length clip.
         items = [
             _item(item_id="a", url="https://r.example/1", title="Introducing GPT-6 with native video"),
             _item(item_id="b", url="https://r.example/2", title="Introducing..."),

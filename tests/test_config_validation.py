@@ -13,7 +13,6 @@ from shared.config import (
     Config,
     ModelsConfig,
     PipelineConfig,
-    RedditCollectorConfig,
     get_config,
 )
 from shared.constants import COLLECTOR_NAMES
@@ -62,14 +61,8 @@ class TestStrictConfig:
         # and the code defaults must not fill them in either.
         cfg = Config.from_yaml(str(CONFIG_TEMPLATE))
         assert cfg.collectors.rss.feeds == []
-        assert cfg.collectors.reddit.subreddits == []
         assert cfg.collectors.youtube.channels == []
         assert cfg.collectors.rsshub.accounts == []
-
-    def test_reddit_subreddits_default_is_empty(self):
-        # A live source list must come from config.yaml, never from a code default (which would
-        # keep collecting if the config key were ever dropped or typo'd out).
-        assert RedditCollectorConfig().subreddits == []
 
     def test_top_n_lower_bound(self):
         with pytest.raises(ValidationError):
@@ -314,7 +307,7 @@ class TestLoadNeverSilentlyShipsAnEmptyConfig:
 
     config/config.yaml is gitignored and the Dockerfile COPYs config/, so a clean-checkout image —
     which is exactly what CI builds and validates — resolved to bare code defaults: empty
-    rss/reddit/youtube lists and region us-east-1. Nothing raised; the first sign was a digest with
+    rss/youtube lists and region us-east-1. Nothing raised; the first sign was a digest with
     no stories."""
 
     def test_a_deployed_lambda_never_falls_back_to_the_template(self, tmp_path, monkeypatch):

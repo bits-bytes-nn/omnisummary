@@ -1,5 +1,3 @@
-from unittest.mock import patch
-
 import pytest
 
 from adapters.collectors.base import BaseCollector, ParkedItems, ParkOutcome
@@ -45,7 +43,7 @@ async def test_health_report_classifies_sources():
         raise RuntimeError("403 blocked")
 
     tasks = [ok(), empty(), boom()]
-    labels = ["rss", "reddit", "youtube"]
+    labels = ["rss", "hacker_news", "youtube"]
     collectors = [_Collector(), _Collector(), _Collector()]
     items, report = await runner.run_collectors_with_health(Config(), _sources(tasks, labels, collectors))
 
@@ -53,7 +51,7 @@ async def test_health_report_classifies_sources():
     by_name = {s.name: s for s in report.sources}
     assert by_name["rss"].status == SourceStatus.OK
     assert by_name["rss"].item_count == 2
-    assert by_name["reddit"].status == SourceStatus.EMPTY
+    assert by_name["hacker_news"].status == SourceStatus.EMPTY
     assert by_name["youtube"].status == SourceStatus.FAILED
     assert "403 blocked" in by_name["youtube"].detail
     assert report.failed_sources == ["youtube"]
@@ -149,37 +147,6 @@ async def test_partially_collected_source_reports_degraded_not_ok():
     assert report.failed_sources == []
     assert report.degraded_sources == ["rsshub"]
     assert report.stale_sources == []
-
-
-@pytest.mark.asyncio
-async def test_reddit_subreddits_missing_from_the_feed_report_degraded_when_armed():
-    # All subreddits share ONE request, so a subreddit that vanished (banned, renamed) shows up as
-    # an input with no entries — judged by the configured empty-rate verdict.
-    from adapters.collectors.reddit import RedditCollector
-    from shared.config import RedditCollectorConfig
-
-    class _Feed(dict):
-        def __getattr__(self, name):
-            try:
-                return self[name]
-            except KeyError as e:
-                raise AttributeError(name) from e
-
-    entries = [
-        {"title": sub, "link": f"https://www.reddit.com/r/{sub}/comments/{sub}1/t/", "id": f"t3_{sub}1"}
-        for sub in ("a", "b")
-    ]
-    config = RedditCollectorConfig(
-        subreddits=["a", "b", "c", "d", "e", "f"], retry_backoff_sec=0, empty_rate_threshold=50.0
-    )
-    collector = RedditCollector(config)
-
-    with patch("adapters.collectors.base.fetch_feed", return_value=_Feed(entries=entries, bozo=False)):
-        items = await collector.collect()
-
-    # Reporting only: the two healthy subreddits' items still reach the aggregator.
-    assert len(items) == 2
-    assert "4/6 subreddits returned nothing" in collector.degraded_detail
 
 
 @pytest.mark.asyncio

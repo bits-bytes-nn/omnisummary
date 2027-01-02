@@ -12,15 +12,12 @@ def _ranked(
     item_id: str,
     channel: str = "",
     author: str = "",
-    sub: str = "",
     feed: str = "",
     url: str = "",
 ) -> RankedItem:
     metadata = {}
     if channel:
         metadata["channel_url"] = channel
-    if sub:
-        metadata["subreddit"] = sub
     if feed:
         metadata["feed_url"] = feed
     item = CollectedItem(
@@ -312,7 +309,7 @@ def test_a_story_takes_its_seat_with_its_best_copy_not_an_earlier_sources_weaker
 
 def test_a_quiet_day_relaxes_the_origin_cap_only_up_to_top_n():
     ranker = _ranker(source_slots={}, max_per_origin=1, top_n=3)
-    items = [_ranked(0.9 - i / 100, SourceType.REDDIT, item_id=f"r{i}", sub="LocalLLaMA") for i in range(8)]
+    items = [_ranked(0.9 - i / 100, SourceType.YOUTUBE, item_id=f"r{i}", channel="one") for i in range(8)]
     items += [_ranked(0.95, SourceType.WEB, item_id="w", url="http://w.com/x")]
     picked = ranker._apply_source_slots(items, 12, [])
     assert [r.item.item_id for r in picked] == ["w", "r0", "r1"]
@@ -362,7 +359,7 @@ def test_another_outlets_copy_of_a_pinned_story_takes_no_seat():
 def test_a_pin_counts_toward_the_quiet_day_relaxation_target():
     ranker = _ranker(source_slots={}, max_per_origin=1, top_n=3)
     pin = _ranked(0.95, SourceType.WEB, item_id="pin", url="http://pin.com/x")
-    items = [_ranked(0.9 - i / 100, SourceType.REDDIT, item_id=f"r{i}", sub="LocalLLaMA") for i in range(8)]
+    items = [_ranked(0.9 - i / 100, SourceType.YOUTUBE, item_id=f"r{i}", channel="one") for i in range(8)]
     picked = ranker._apply_source_slots(items, 11, [pin])
     assert [r.item.item_id for r in picked] == ["r0", "r1"]
 

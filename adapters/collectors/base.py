@@ -714,10 +714,10 @@ def parse_feed_entries(
     window (`in_collection_window`), take the title/link, prefer full content over the summary, and
     skip (never fail on) a structurally broken entry.
 
-    One implementation for every feed-based source — RSS, RSSHub and Reddit carried byte-for-byte
+    One implementation for every feed-based source — RSS, RSSHub and YouTube's fallback carried byte-for-byte
     identical loops, so a fix to one silently left the other two behind. `author` overrides the
     entry's own (RSSHub attributes every item to the account) and `item_id_of` overrides the
-    entry-id-or-hash default (Reddit derives the post id from the permalink). `limit` caps how many
+    entry-id-or-hash default (YouTube takes the video id from the link). `limit` caps how many
     entries are READ (YouTube over-fetches a fixed depth and then keeps the latest N by date,
     because its feed is not reliably newest-first)."""
     items: list[CollectedItem] = []

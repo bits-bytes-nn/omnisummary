@@ -19,8 +19,8 @@ from adapters.aws_knowledge import AwsKnowledgeAvailability
 from adapters.bedrock import BedrockLanguageModelFactory
 from adapters.collectors import (
     AWSWhatsNewCollector,
+    HackerNewsCollector,
     NaverResearchCollector,
-    RedditCollector,
     RSSCollector,
     RSSHubCollector,
     WebSearchCollector,
@@ -100,7 +100,7 @@ def collector_registry(
     return {
         "aws_whats_new": (AWSWhatsNewCollector, config.collectors.aws_whats_new, {}),
         "naver_research": (NaverResearchCollector, config.collectors.naver_research, {}),
-        "reddit": (RedditCollector, config.collectors.reddit, {}),
+        "hacker_news": (HackerNewsCollector, config.collectors.hacker_news, {}),
         "rsshub": (RSSHubCollector, config.collectors.rsshub, {}),
         "rss": (RSSCollector, config.collectors.rss, {}),
         "web_search": (

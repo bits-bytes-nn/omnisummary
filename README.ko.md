@@ -19,7 +19,7 @@ AWS · Amazon Bedrock(Claude, GPT) · Bedrock AgentCore Memory와 Runtime
 
 ## 하는 일
 
-- **다이제스트.** RSS와 Substack, Reddit, YouTube, X, 웹 검색에서 AI/ML 소식을 모은다. Amazon Bedrock의 모델이 하나하나 채점하고, 에디터 모델이 가장 좋은 기사 다섯 개를 골라 한국어 다이제스트를 쓴다.
+- **다이제스트.** RSS와 Substack, Hacker News, YouTube, X, 웹 검색에서 AI/ML 소식을 모은다. Amazon Bedrock의 모델이 하나하나 채점하고, 에디터 모델이 가장 좋은 기사 다섯 개를 골라 한국어 다이제스트를 쓴다.
 - **Threads 게시.** AWS에서 정해진 시각에 돌며 헤드라인을 한국어 만화로 그리고 스레드 하나로 올린다. 첫 글에는 만화와 리드, 나머지 기사 제목이 들어가고 기사마다 답글이 하나씩 달린다.
 - **판.** 같은 코드가 설정 파일만 바꿔 다른 판도 돌린다. 투자판과 주간 AWS AI/ML판의 템플릿이 들어 있다.
 - **딥 리서치.** Bedrock AgentCore Runtime의 에이전트가 주제 하나를 출처를 단 한국어 리포트로 정리한다.
@@ -55,11 +55,11 @@ uv run python main.py --dry-run --sources web_search   # 다이제스트를 출�
 
 AWS 자격 증명은 설정의 `aws.profile`이 이 컴퓨터에 있는 프로필이면 그것을, 아니면 환경의 자격 증명을 쓴다.
 
-처음부터 동작하는 소스는 웹 검색뿐이다. 나머지는 하나씩 켠다.
+처음부터 동작하는 소스는 웹 검색과 Hacker News다. 나머지는 하나씩 켠다.
 
 | 원하는 것 | 설정 |
 |-----------|------|
-| RSS, Reddit, YouTube | `collectors.rss.feeds`, `collectors.reddit.subreddits`, `collectors.youtube.channels` |
+| RSS, YouTube | `collectors.rss.feeds`, `collectors.youtube.channels` |
 | X 게시물, YouTube 자막 | [로컬 동기화](#x와-youtube의-로컬-동기화)(둘 다 데이터센터 IP를 막는다) |
 | 데일리 만화 | `OPENAI_API_KEY` |
 | Threads 게시 | `THREADS_ACCESS_TOKEN`, `THREADS_USER_ID`, `pipeline.enable_threads_post: true` |
@@ -73,7 +73,7 @@ AWS 자격 증명은 설정의 `aws.profile`이 이 컴퓨터에 있는 프로�
 | `--pin-url <url> [...]` | 이 URL을 반드시 기사에 넣는다 |
 | `--force-republish` | 이미 게시한 날짜를 다시 게시한다 |
 
-- 소스 이름: `rss`, `reddit`, `youtube`, `web_search`, `rsshub`(X), `naver_research`(투자판의 국내 증권사 리포트), `aws_whats_new`(주간 AWS판의 출시 소식).
+- 소스 이름: `rss`, `hacker_news`, `youtube`, `web_search`, `rsshub`(X), `naver_research`(투자판의 국내 증권사 리포트), `aws_whats_new`(주간 AWS판의 출시 소식).
 - `main.py`는 아무것도 수집하지 못했거나, 다이제스트가 나오지 않았거나, 게시가 다 끝나지 않았으면 1로 끝난다.
 
 > **배포한 뒤에는 로컬 전체 실행(`--dry-run` 없이)이 운영과 같은 곳에 쓴다.**
@@ -393,7 +393,7 @@ scripts/release.sh
 - **언어.** 출력은 의도적으로 한국어다. 프롬프트, 문체 규칙, 렌더러가 한국어 독자에 맞춰져 있고 다른 언어는 범위 밖이다.
 - **User-Agent.** 서버에서 외부 페이지와 피드를 가져올 때 `shared/constants.py`의 `BROWSER_USER_AGENT`를 보낸다. 그곳에서 바꿀 수 있다.
 - **수집 정책.**
-  - 투자판 템플릿은 본인의 로그인 세션 쿠키로 X를 읽고, Reddit과 함께 robots.txt나 이용약관이 자동 수집이나 AI 활용을 제한할 수 있는 국내 언론도 수집한다. AI/ML판 템플릿은 X, Reddit, 피드 목록을 비워 두었다.
+  - 투자판 템플릿은 본인의 로그인 세션 쿠키로 X를 읽고, robots.txt나 이용약관이 자동 수집이나 AI 활용을 제한할 수 있는 국내 언론도 수집한다. AI/ML판 템플릿은 X와 피드 목록을 비워 두었다.
   - 이는 원래 운영자의 판단이지 코드가 요구하는 조건이 아니다([design.md의 수집 원칙](docs/design.md#수집-원칙)). 자신의 계정과 관할 법령에 비추어 검토하고, 받아들이지 않는 소스는 뺀다.
 
 ## X와 YouTube의 로컬 동기화

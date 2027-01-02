@@ -57,7 +57,7 @@ def backoff_delay(backoff_sec: float, attempt: int, jitter_seed: str = "") -> fl
 
     Plain linear backoff re-synchronises concurrent retries into exactly the burst the upstream
     rate-limited — with 40 RSSHub account feeds, every retry came back at the same instant. The
-    jitter is derived from the seed (the feed / subreddit name) rather than an RNG, so a retry
+    jitter is derived from the seed (the feed's name) rather than an RNG, so a retry
     schedule stays reproducible in tests and logs."""
     delay = backoff_sec * attempt
     if not jitter_seed:

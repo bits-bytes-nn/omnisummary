@@ -403,7 +403,7 @@ class HealthReport(BaseModel):
 
     @property
     def empty_sources(self) -> list[str]:
-        """Sources that ran cleanly and returned NOTHING. Not a failure on its own (reddit/x are
+        """Sources that ran cleanly and returned NOTHING. Not a failure on its own (X is
         legitimately quiet some days), so callers decide which of these matter — see
         CollectorsConfig.alert_on_empty."""
         return [s.name for s in self.sources if s.status == SourceStatus.EMPTY]

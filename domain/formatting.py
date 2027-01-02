@@ -238,9 +238,13 @@ class SourceDescriptor(NamedTuple):
 
 
 def _no_metrics(item: CollectedItem) -> str:
-    """Most sources carry no engagement figures the renderers can show. Reddit is collected through
-    the public .rss feed, which drops score/num_comments, so only YouTube has any."""
+    """Most sources carry no engagement figures the renderers can show."""
     return ""
+
+
+def _hacker_news_metrics(item: CollectedItem) -> str:
+    points = item.metadata.get("points")
+    return f"Hacker News {points:,}점" if points else ""
 
 
 def _youtube_metrics(item: CollectedItem) -> str:
@@ -266,11 +270,12 @@ SOURCE_DESCRIPTORS: dict[SourceType, SourceDescriptor] = {
         tag=lambda item: item.metadata.get("publisher", ""),
         metrics=_no_metrics,
     ),
-    SourceType.REDDIT: SourceDescriptor(
-        origin_key=lambda item: item.metadata.get("subreddit", ""),
-        label=lambda item: f"r/{item.metadata['subreddit']}" if item.metadata.get("subreddit") else "",
-        tag=lambda item: f"r/{item.metadata['subreddit']}" if item.metadata.get("subreddit") else "",
-        metrics=_no_metrics,
+    SourceType.HACKER_NEWS: SourceDescriptor(
+        # The linked page's publisher, as for WEB; the votes say how Hacker News readers took it.
+        origin_key=item_netloc,
+        label=lambda item: " · ".join(filter(None, (item_netloc(item), _hacker_news_metrics(item)))),
+        tag=item_netloc,
+        metrics=_hacker_news_metrics,
     ),
     SourceType.RESEARCH: SourceDescriptor(
         # One broker's note: the broker, so max_per_origin holds per house. A merged consensus item is no
@@ -310,7 +315,7 @@ SOURCE_DESCRIPTORS: dict[SourceType, SourceDescriptor] = {
     SourceType.YOUTUBE: SourceDescriptor(
         origin_key=lambda item: item.metadata.get("channel_url", ""),
         label=lambda item: item.metadata.get("channel_url", ""),
-        # The CHANNEL, like every other source's tag names the specific origin (a subreddit, an
+        # The CHANNEL, like every other source's tag names the specific origin (an
         # account, a publication, a host). This was the literal "YouTube" — the platform — so the
         # reader learned nothing, and the editor compensated by appending the speaker to the item
         # TITLE instead. `author` is the channelTitle the collector already stores; the RSS-fallback
@@ -329,7 +334,7 @@ assert set(SOURCE_DESCRIPTORS) == set(SourceType), (
 
 
 def resolve_origin_key(item: CollectedItem) -> str | None:
-    """Per-origin diversity key (a single channel/subreddit/feed/account/site), falling back to the
+    """Per-origin diversity key (a single channel/feed/account/site), falling back to the
     item's host when the source's own metadata is absent.
 
     The fallback is what makes the key TOTAL: an origin-less item slipped past `max_per_origin`

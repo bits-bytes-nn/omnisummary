@@ -5,7 +5,7 @@ from typing import Literal, get_args
 class SourceType(str, Enum):
     # A vendor's own release notes (adapters/collectors/aws_whats_new.py): one origin per product.
     ANNOUNCEMENT = "announcement"
-    REDDIT = "reddit"
+    HACKER_NEWS = "hacker_news"
     # Broker research notes (adapters/collectors/naver_research.py): their own pool seat and one origin per broker.
     RESEARCH = "research"
     RSS = "rss"
@@ -30,7 +30,7 @@ DOMAIN_TO_SOURCE: dict[str, SourceType] = {
 PLATFORM_HOSTS: frozenset[str] = frozenset({"x.com", "reddit.com", "youtube.com"})
 
 # User-Agent for every server-side fetch of a third-party page or feed. ONE definition: several
-# hosts (Reddit's public .rss above all) answer a bare library UA with 403/429, and the feed fetch
+# hosts answer a bare library UA with 403/429, and the feed fetch
 # and the OG-image fetch used to carry their own literal — which drifted.
 BROWSER_USER_AGENT: str = (
     "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36"
@@ -84,8 +84,8 @@ SSM_PLACEHOLDER: str = "PLACEHOLDER-run-scripts/put_secrets.py"
 # dark source it was meant to watch simply stays dark, with no signal anywhere.
 COLLECTOR_NAMES: tuple[str, ...] = (
     "aws_whats_new",
+    "hacker_news",
     "naver_research",
-    "reddit",
     "rss",
     "rsshub",
     "web_search",

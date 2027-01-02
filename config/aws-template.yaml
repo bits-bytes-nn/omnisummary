@@ -26,8 +26,6 @@ collectors:
   # The daily editions' sources stay off: this edition reads AWS's own announcements only.
   youtube:
     enabled: false
-  reddit:
-    enabled: false
   rss:
     enabled: false
   web_search:

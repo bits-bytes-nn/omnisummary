@@ -19,7 +19,7 @@ Runs on AWS · Amazon Bedrock (Claude, GPT) · Bedrock AgentCore Memory and Runt
 
 ## What it does
 
-- **Digest.** Collects AI/ML news from RSS and Substack, Reddit, YouTube, X and web search. A model on Amazon Bedrock scores every item, and an editor model picks the five strongest stories and writes a Korean digest.
+- **Digest.** Collects AI/ML news from RSS and Substack, Hacker News, YouTube, X and web search. A model on Amazon Bedrock scores every item, and an editor model picks the five strongest stories and writes a Korean digest.
 - **Threads post.** On AWS it runs on a schedule, draws the headline as a Korean comic and posts one thread: the comic, the lead and the other titles in the root, then one reply per story.
 - **Editions.** The same code runs more editions from their own config files. An investing edition and a weekly AWS AI/ML edition ship as templates.
 - **Deep research.** An agent on Bedrock AgentCore Runtime turns a topic into a cited Korean report.
@@ -55,11 +55,11 @@ uv run python main.py --dry-run --sources web_search   # prints a digest; saves 
 
 AWS credentials come from `aws.profile` when it names a profile on your machine, otherwise from the environment.
 
-Only web search works out of the box. Turn on the rest one at a time:
+Only web search and Hacker News work out of the box. Turn on the rest one at a time:
 
 | To get | Set |
 |--------|-----|
-| RSS, Reddit, YouTube | `collectors.rss.feeds`, `collectors.reddit.subreddits`, `collectors.youtube.channels` |
+| RSS, YouTube | `collectors.rss.feeds`, `collectors.youtube.channels` |
 | X posts, YouTube transcripts | The [local sync](#local-sync-for-x-and-youtube) (both block datacenter IPs) |
 | The daily comic | `OPENAI_API_KEY` |
 | Threads posting | `THREADS_ACCESS_TOKEN`, `THREADS_USER_ID`, `pipeline.enable_threads_post: true` |
@@ -73,7 +73,7 @@ Only web search works out of the box. Turn on the rest one at a time:
 | `--pin-url <url> [...]` | Force these URLs into the stories |
 | `--force-republish` | Post again for a date that already went out |
 
-- Source names: `rss`, `reddit`, `youtube`, `web_search`, `rsshub` (X), `naver_research` (the investing edition's Korean broker research), `aws_whats_new` (the AWS edition's announcements).
+- Source names: `rss`, `hacker_news`, `youtube`, `web_search`, `rsshub` (X), `naver_research` (the investing edition's Korean broker research), `aws_whats_new` (the AWS edition's announcements).
 - `main.py` exits 1 when it collected nothing, produced no digest, or the post did not fully land.
 
 > **Once you have deployed, a full local run (no `--dry-run`) writes where production does.**
@@ -393,7 +393,7 @@ Upgrading a deployment that ran an older version: pin the old state bucket name 
 - **Language.** The output is Korean by design. The prompts, style rules and renderers are written for Korean readers; other languages are out of scope.
 - **User-Agent.** Server-side fetches send the browser string `BROWSER_USER_AGENT` from `shared/constants.py`. Change it there.
 - **Source policy.**
-  - The investing template collects X with your own session cookies, Reddit, and Korean press whose robots.txt or terms may restrict automated or AI use. The AI/ML template leaves its X, Reddit and feed lists empty for you to fill.
+  - The investing template collects X with your own session cookies and Korean press whose robots.txt or terms may restrict automated or AI use. The AI/ML template leaves its X and feed lists empty for you to fill.
   - That was the original operator's call ([design.md, 수집 원칙](docs/design.md#수집-원칙), Korean), not a requirement of the code. Review it for your account and jurisdiction, and drop the sources you don't accept.
 
 ## Local sync for X and YouTube
