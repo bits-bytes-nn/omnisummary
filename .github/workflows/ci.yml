@@ -5,13 +5,9 @@ on:
     branches: [main]
   pull_request:
     branches: [main]
-  # Weekly, so a new advisory against an unchanged uv.lock still fails pip-audit.
-  schedule:
-    - cron: "0 0 * * 1"
 
 concurrency:
-  # The event is in the group, so the weekly scheduled run is never cancelled by a push to main (or the reverse).
-  group: ci-${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
+  group: ci-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
 permissions:
@@ -209,6 +205,7 @@ jobs:
           docker run --rm --network none --entrypoint python omnisummary-research:ci -c
           "import entrypoints.research_runtime; from shared import Config; [Config.load(e) for e in (None, 'invest', 'aws')]"
 
+  # Branch protection requires this check by its name; the dependency audit is audit.yml.
   security:
     name: Dependency & secret scan
     runs-on: ubuntu-latest
@@ -220,40 +217,6 @@ jobs:
         with:
           persist-credentials: false
           fetch-depth: 0
-      - name: Install uv
-        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
-        with:
-          version: ${{ env.UV_VERSION }}
-          enable-cache: true
-          cache-dependency-glob: "uv.lock"
-      # No version argument: the tracked .python-version is the single pin, so CI, the Docker images
-      # and a developer's venv cannot drift onto different minor versions.
-      - name: Set up Python
-        run: uv python install
-      # Install the EXACT set uv.lock pins — the same set the Docker images install — rather than
-      # re-resolving pyproject's ranges, which would audit versions that never ship.
-      # --no-install-project deliberately leaves the local package out: pip-audit reports an
-      # editable distribution as unauditable, and --strict turns that into a failure.
-      - name: Install the locked dependency set
-        run: uv sync --frozen --no-dev --no-install-project --extra research
-      # Audit the INSTALLED venv by path: pip-audit's `-r` mode builds its own venv via `ensurepip`,
-      # which uv-managed Pythons do not ship. The path is derived and asserted non-empty, because
-      # pip-audit against a nonexistent --path reports "No known vulnerabilities found" and exits 0.
-      - name: Locate the installed dependency set
-        id: sitepackages
-        run: |
-          purelib="$(.venv/bin/python -c 'import sysconfig; print(sysconfig.get_path("purelib"))')"
-          test -d "$purelib"
-          test -n "$(ls -A "$purelib")"
-          echo "purelib=$purelib" >> "$GITHUB_OUTPUT"
-      # Ignored with the owner's approval (2026-12-13): orjson (transitive via langchain-core -> langsmith) has no
-      # fixed release yet; every version through 3.13.0 is affected. Remove these when a fixed orjson ships.
-      - name: Audit locked dependencies for known vulnerabilities
-        run: >
-          uvx --from pip-audit==2.9.0 pip-audit --strict
-          --path "${{ steps.sitepackages.outputs.purelib }}"
-          --ignore-vuln PYSEC-2026-4403 --ignore-vuln PYSEC-2026-4404
-          --ignore-vuln PYSEC-2026-4405 --ignore-vuln PYSEC-2026-4406
       # Secrets: the CloudFormation template used to carry live API tokens in plaintext, and
       # config/config.yaml (gitignored) holds real values — a mis-added file is a live leak.
       - name: Secret scan
