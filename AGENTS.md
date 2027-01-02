@@ -50,16 +50,14 @@ uv run python scripts/sample_visual_brief.py 2026-10-17 /tmp/vis [--render]  # A
 uv run python scripts/cost_report.py --days 7 [--by stage]  # Spend per day and Lambda/stage from the deployed logs (read-only)
 ./scripts/sync_all_to_s3.sh                     # Local → S3: X/RSSHub + YouTube (starts the rsshub container if down)
 uv run python scripts/sync_to_s3.py rsshub      # One source
-uv sync --extra dev                             # once — the dev extra carries pytest, mypy, pre-commit, CDK
-uv run python -m pytest tests/ -v               # Tests (no Node.js: the CDK stack tests skip locally, fail in CI)
-uv run lint-imports                             # Ports-and-adapters dependency direction
-uv run pre-commit install                       # once — ruff (lint + format), lint-imports, file checks, gitleaks, uv lock --check before commit
+make install                                    # once: the dev extra (pytest, mypy, pre-commit, CDK) and the pre-commit hooks
+make -j check                                   # Lock file, ruff, mypy, import contracts, tests (no Node.js: the CDK stack tests skip locally, fail in CI)
+make e2e                                        # A whole day per edition through the real handlers, fake network and models
+make lock                                       # After a dependency change: the uv version CI pins (0.13.15) writes the lock
 
 scripts/release.sh                              # Deploy the pushed, CI-green HEAD of main (docs/operations.md §배포)
 uv run python scripts/put_secrets.py            # Write the SSM secrets after a stack creates their placeholders
 uv run python scripts/put_inference_profiles.py # Tagged Bedrock profiles for cost attribution, again after a stage model changes
-# Lockfile: regenerate with `uvx --from uv==0.13.15 uv lock` (CI and the Dockerfile pin uv 0.13.15; a newer
-# uv rewrites the lock revision and 0.13.15's `uv lock --check` then fails).
 ```
 
 ## Editions

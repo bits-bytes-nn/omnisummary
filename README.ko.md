@@ -423,16 +423,14 @@ crontab -e
 ## 개발
 
 ```bash
-uv sync --extra dev                 # pytest, mypy, pre-commit, import-linter, CDK library, the research extra
-uv run python -m pytest tests/      # hermetic: no network, AWS or real secrets
-uv run lint-imports                 # ports-and-adapters dependency direction
-uv run pre-commit install           # ruff (lint + format), file checks, gitleaks, uv lock --check on every commit
-uv run pre-commit run --all-files
-uv run mypy .
-npx cdk synth -a "uv run python scripts/ci_synth.py"
+make install       # 개발 의존성과 pre-commit 훅
+make -j check      # CI가 보는 검사: 잠금 파일, ruff, mypy, 의존 방향, 커버리지 테스트(네트워크·AWS·비밀값 없이)
+make e2e           # 하루 전체 테스트만: 판마다 실제 핸들러를 가짜 네트워크와 모델로 돌린다
+make lock          # pyproject.toml의 의존성을 고친 뒤
+make synth         # 오프라인 CDK synth(처음 한 번 `npm ci`)
 ```
 
-잠금 파일은 `uvx --from uv==0.13.15 uv lock`으로 다시 만든다. CI와 Dockerfile이 uv 0.13.15를 고정하고 있어서, 다른 버전의 uv로 만들면 잠금 파일의 revision이 바뀌어 CI의 `uv lock --check`가 실패할 수 있다.
+CI와 Dockerfile이 uv 0.13.15를 고정하고 `make lock`도 그 버전을 쓴다. 다른 버전의 uv로 만들면 잠금 파일의 revision이 바뀌어 CI가 거부할 수 있다.
 
 코드는 포트와 어댑터 구조다. 의존성은 안쪽으로만 향하고 CI가 이를 검사한다.
 

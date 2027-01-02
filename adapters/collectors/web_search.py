@@ -75,7 +75,7 @@ class WebSearchCollector(BaseCollector):
         # Scoped to this collector: research backends keep the ""-degrades contract.
         self._api_key = await asyncio.to_thread(resolve_secret, "TAVILY_API_KEY", "tavily-api-key", strict=True)
         if not self._api_key:
-            logger.warning("TAVILY_API_KEY not set, skipping web search collector")
+            logger.warning("TAVILY_API_KEY is not set (.env locally, SSM on AWS); skipping web search")
             return []
 
         # Bound the fan-out. Every configured query used to hit Tavily at once, so a large trend

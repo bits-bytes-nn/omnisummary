@@ -1,5 +1,5 @@
 """Prompt text every edition shares: the Korean prose rules and the comic's look. They live with the prompts, not
-in config, because changing any of them is a prompt change (a blind both-order eval decides it, CLAUDE.md) and no
+in config, because changing any of them is a prompt change (a blind both-order eval decides it, AGENTS.md) and no
 edition sets its own; edition knobs (domain, audience, voice, rubric) stay in shared/config.py."""
 
 # Korean prose conventions shared by EVERY Korean-output surface (daily digest + deep research).

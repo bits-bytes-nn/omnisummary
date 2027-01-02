@@ -461,3 +461,25 @@ def test_retry_async_refuses_zero_attempts():
 
     with pytest.raises(ValueError, match="at least 1"):
         asyncio.run(retry_async(ok, max_retries=0, backoff_sec=0))
+
+
+class TestCredentialsProblem:
+    def _problem(self, monkeypatch, credentials):
+        from adapters import aws
+        from shared.config import AWSConfig
+
+        fake = MagicMock()
+        fake.get_credentials.return_value = credentials
+        monkeypatch.setattr(aws, "session", lambda config: fake)
+        return aws.credentials_problem(AWSConfig())
+
+    def test_readable_credentials_are_no_problem(self, monkeypatch):
+        assert self._problem(monkeypatch, MagicMock()) == ""
+
+    def test_none_found(self, monkeypatch):
+        assert self._problem(monkeypatch, None) == "no AWS credentials found"
+
+    def test_an_expired_login_is_named(self, monkeypatch):
+        expired = MagicMock()
+        expired.get_frozen_credentials.side_effect = RuntimeError("Token has expired")
+        assert "RuntimeError: Token has expired" in self._problem(monkeypatch, expired)

@@ -1,5 +1,5 @@
 """The shared prompt text moved out of shared/config.py into application/prompts/rules.py (2026-12-13) with every
-byte kept: a change to any of it is a prompt change, which a blind both-order eval must win first (CLAUDE.md).
+byte kept: a change to any of it is a prompt change, which a blind both-order eval must win first (AGENTS.md).
 Update a digest here only together with that eval's result."""
 
 import hashlib
