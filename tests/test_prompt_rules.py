@@ -9,9 +9,9 @@ import pytest
 import application.prompts as prompts
 
 # sha256 of each text as main fec7974 defined it in shared/config.py; VISUAL_GUARDRAILS and
-# VISUAL_MODERATION_SOFTENING since 2026-12-14 (the real-person rule moved into the always-on guardrails); VISUAL_GUARDRAILS again on 2026-12-15 (no private
-# person named on the image, owner's call). The
-# comic's aesthetic and the narrator's sheet are edition config now, pinned per template in
+# VISUAL_MODERATION_SOFTENING since 2026-12-14 (the real-person rule moved into the always-on guardrails);
+# VISUAL_GUARDRAILS again on 2026-12-15 (no private person named on the image, owner's call) and 2027-01-03 (real
+# people only as reported). The comic's aesthetic and the narrator's sheet are edition config now, pinned per template in
 # tests/test_edition_prompt_renders.py.
 _PINNED = {
     # The recent-remarks blocks the editor and the evidence step read (2026-12-16, judged with #134).
@@ -20,7 +20,7 @@ _PINNED = {
     "KOREAN_STYLE_RULES": "e95c94297f0d1f5f805f8c1a879059eddcbe3649963cdbc11ef2a4d92eb02036",
     "DIGEST_LANGUAGE_RULES": "beaa0b956bef4b336b7818fbd74dabfeaba89ef0ec5f20766985f1aca653bf6d",
     "VISUAL_STYLE_GUIDANCE": "8bfc2d13c5cf36c234672160fbc0f711c2c4b7d77eda6f2d5c1e447d3ebc3577",
-    "VISUAL_GUARDRAILS": "68b18a460f8fa983ca51aa6274eb03de1e26c1a195458459194b0872c5830ae2",
+    "VISUAL_GUARDRAILS": "d5829db14cf23342b730cafb37d0aad2052d08100fcc1dfbda56bf3dcb21aa75",
     "VISUAL_MODERATION_SOFTENING": "e0f16804363b62ef4d462c63fa0838c0e711cabf5ce8d447115d3014bee10281",
 }
 
