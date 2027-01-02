@@ -150,14 +150,14 @@ class TestGroundingCheck:
             text="body",
             author="Nick Timiraos",
             metadata={"feed_title": "WSJ"},
-            published_at=datetime(2026, 12, 30, tzinfo=UTC),
+            published_at=datetime(2026, 12, 31, 21, tzinfo=UTC),
         )
         x_item = CollectedItem(
             item_id="b", source_type=SourceType.X, title="X", url="x", text="t", author="NickTimiraos"
         )
         await gen._verify_grounding(_content(), [item, x_item], date(2027, 1, 1))
         # "올해" means one year in the source and another in the post when the year turns between them.
-        assert "DIGEST DATE: 2027-01-01" in seen[0] and "Published: 2026-12-30" in seen[0]
+        assert "DIGEST DATE: 2027-01-01" in seen[0] and "Published: 2026-12-31 21:00 UTC" in seen[0]
         assert "Nick Timiraos" in seen[0]
         assert "Source: @NickTimiraos" in seen[0]
         assert "@NickTimiraos · NickTimiraos" not in seen[0]

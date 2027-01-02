@@ -45,6 +45,11 @@ from shared.models import ModelStage
 _EVIDENCE_TIMEOUT_SEC = 120
 
 
+def _published(item: CollectedItem) -> str:
+    """With the clock time, in UTC: the date alone put an article of 06:00 on January 1 in Seoul in the old year."""
+    return item.published_at.astimezone(UTC).strftime("%Y-%m-%d %H:%M UTC") if item.published_at else ""
+
+
 def _provenance(item: CollectedItem) -> str:
     """Who published and wrote the source: without it the grounding pass read a credit the post's own
     source line carries (a reporter, the account behind a post) as unsupported and stripped it."""
@@ -52,8 +57,8 @@ def _provenance(item: CollectedItem) -> str:
     author = (item.author or "").strip()
     parts = [tag, author if author and author.lstrip("@").lower() not in tag.lower() else ""]
     line = " · ".join(p for p in parts if p)
-    published = f"\nPublished: {item.published_at.date().isoformat()}" if item.published_at else ""
-    return (f"\nSource: {line}" if line else "") + published
+    published = _published(item)
+    return (f"\nSource: {line}" if line else "") + (f"\nPublished: {published}" if published else "")
 
 
 def _evidence_block(text: str) -> str:
@@ -585,8 +590,8 @@ class DigestGenerator:
                 ("Source Detail", " · ".join(p for p in (tag, metrics) if p) or item.source_type.value),
                 ("Author", item.author or "Unknown"),
             ]
-            if item.published_at:
-                fields.append(("Published", item.published_at.date().isoformat()))
+            if published := _published(item):
+                fields.append(("Published", published))
             # An item the editor must carry is flagged; code also protects it from the trim. A primary-quota
             # story reads as a floor: the quota is the least the digest carries of those sources, not a cap.
             if item.pinned:

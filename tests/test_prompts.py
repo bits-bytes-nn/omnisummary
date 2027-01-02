@@ -126,7 +126,7 @@ def test_the_default_digest_prompt_is_the_measured_friendly_arm():
 
     rendered = _render(DigestPrompt)
     assert hashlib.sha256(rendered.encode()).hexdigest() == (
-        "1a01523edde91892adca62cbb0ee505fdc84fd87aaf715df8622a97a8646c00a"
+        "1c95002ec696aef595f75e6327167170bdfcc9f335c08c8254aa5ba82f4e97ef"
     )
     assert "to a smart friend outside the field, using the room its PROSE BUDGET leaves: the context" in rendered
     assert "what to watch" not in rendered

@@ -252,10 +252,10 @@ tail -1 digest_state/last_park_sync_rsshub.txt          # 정상 동기화의 �
 
 ### Grounding
 
-`the grounding check did not run; the digest shipped unchecked`: 근거 검사가 실패했거나, 근거 없는 주장을 짚고도 수정본을 보내지 않았거나, 그 결과를 적용할 수 없어 그날 다이제스트가
+`the grounding check did not complete; the digest shipped unchecked`: 근거 검사가 실패했거나, 근거 없는 주장을 짚고도 수정본을 보내지 않았거나, 그 결과를 적용할 수 없어 그날 다이제스트가
 검사 없이 나갔다. 게시물은 정상이다.
 
-- 다이제스트 로그에서 `Grounding check failed`의 원인(Bedrock 오류, 파싱 실패)이나 `sent no correction`을 본다.
+- 다이제스트 로그에서 `Grounding check failed`의 원인(Bedrock 오류, 파싱 실패)이나 `sent no correction`, `labels do not match`를 본다.
 - 며칠 이어지면 모델이나 권한을 본다.
 
 ### Threads Delivery
