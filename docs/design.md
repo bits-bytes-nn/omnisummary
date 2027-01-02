@@ -341,7 +341,7 @@ entrypoints  →  adapters  →  application  →  domain  →  shared
   - `full_text`는 페이지 확인을 통과한 결과의 페이지 본문을 붙인다(Tavily extract, 5페이지당 1크레딧).
   - `story_queries`는 다른 소스가 모인 뒤 그 제목에서 그날 주요 사건의 원문·분석을 찾는 쿼리를 그만큼 만든다(`StoryQueryPrompt`).
   - 코드 기본값은 둘 다 꺼짐이고, 켤지는 `scripts/web_ab.py` A/B로 정한다
-    ([결정 기록](decisions.md#2026-12-13-웹-검색-재설계-본문으로-랭킹-그날-사건에서-쿼리-ab-중)).
+    ([결정 기록](decisions.md#2026-12-13-웹-검색-재설계-본문으로-랭킹-그날-사건에서-쿼리-ai판-반영)).
 
 **`lookback_hours`는 하루가 아니라 직전 실행까지 닿아야 한다.** cutoff는 다이제스트 날짜의 **끝** 자정에 앵커되는데
 (`resolve_digest_window`, [§4.9](#49-동시-실행과-헬스)) cron은 그 자정보다 몇 시간 앞서 수집한다.
