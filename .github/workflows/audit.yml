@@ -1,0 +1,56 @@
+name: Dependency audit
+
+# Apart from CI: an advisory published today fails this without a change here, so it must block neither a merge
+# nor a release. scripts/release.sh prints the last result.
+on:
+  pull_request:
+    branches: [main]
+    paths: [uv.lock, pyproject.toml, .github/workflows/audit.yml]
+  workflow_dispatch:
+  # Weekly, so a vulnerability published against an unchanged uv.lock still shows.
+  schedule:
+    - cron: "0 0 * * 1"
+
+permissions:
+  contents: read
+
+env:
+  # The same version as in ci.yml.
+  UV_VERSION: "0.13.15"
+
+jobs:
+  audit:
+    name: Audit dependencies
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install uv
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: ${{ env.UV_VERSION }}
+          enable-cache: true
+          cache-dependency-glob: "uv.lock"
+      - name: Set up Python
+        run: uv python install
+      # The exact set the images install. Without the project itself: pip-audit reports an editable distribution
+      # as unauditable, and --strict turns that into a failure.
+      - name: Install the locked dependency set
+        run: uv sync --frozen --no-dev --no-install-project --extra research
+      # Asserted non-empty: pip-audit against a missing --path reports no vulnerabilities and exits 0.
+      - name: Locate the installed dependency set
+        id: sitepackages
+        run: |
+          purelib="$(.venv/bin/python -c 'import sysconfig; print(sysconfig.get_path("purelib"))')"
+          test -n "$(ls -A "$purelib")"
+          echo "purelib=$purelib" >> "$GITHUB_OUTPUT"
+      # Ignored with the owner's approval (2026-12-13): orjson (transitive via langchain-core -> langsmith) has no
+      # fixed release yet. Remove these when one ships.
+      - name: Audit locked dependencies for known vulnerabilities
+        run: >
+          uvx --from pip-audit==2.9.0 pip-audit --strict
+          --path "${{ steps.sitepackages.outputs.purelib }}"
+          --ignore-vuln PYSEC-2026-4403 --ignore-vuln PYSEC-2026-4404
+          --ignore-vuln PYSEC-2026-4405 --ignore-vuln PYSEC-2026-4406

@@ -3039,7 +3039,12 @@ entrypoints.image_check`를 판마다(AI판, `OMNISUMMARY_EDITION=invest`, `=aws
 - 캐시는 `type=gha`이며 이미지별 scope를 쓴다.
 - `release.sh`도 같은 `image_check`를 돈다.
 
-**의존성과 시크릿 스캔(`security` 잡).** `uv.lock`이 핀한 정확한 집합, 곧 이미지가 설치하는 그 버전들을 `pip-audit --strict`로 감사한다. pyproject 범위를 재해석해 감사하면
+**의존성 감사(`.github/workflows/audit.yml`).** CI와 따로 돈다. 새 권고는 코드가 그대로여도 공개되므로, 머지나 배포를 막지 않는다.
+
+- 매주 월요일 00:00 UTC, 수동 실행, 그리고 `uv.lock`이나 `pyproject.toml`을 바꾸는 PR에서 돈다.
+- `release.sh`는 마지막 결과가 성공이 아니면 경고를 찍고 배포는 계속한다.
+
+`uv.lock`이 핀한 정확한 집합, 곧 이미지가 설치하는 그 버전들을 `pip-audit --strict`로 감사한다. pyproject 범위를 재해석해 감사하면
 배포되지 않는 버전을 검사하게 된다.
 
 - 감사 대상은 requirements 파일이 아니라 설치된 트리다. `uv sync --frozen --no-dev --no-install-project --extra research`로 잠긴 집합을(리서치 의존성까지) 디스크에 올린 뒤 `pip-audit --path <purelib>`로 `dist-info`만 읽는다.
@@ -3051,14 +3056,14 @@ entrypoints.image_check`를 판마다(AI판, `OMNISUMMARY_EDITION=invest`, `=aws
 - `-r` 모드는 `ensurepip`로 자체 venv를 만드는데 uv 관리 파이썬에는 ensurepip가 없다.
 - `--no-install-project`도 필수다. editable 배포는 감사 불가로 보고되고 `--strict`가 이를 실패로 바꾼다.
 
-그리고 `gitleaks`를 돌린다(`fetch-depth: 0`).
+**시크릿 스캔(`ci.yml`의 `security` 잡).** `gitleaks`를 전체 이력에 돌린다(`fetch-depth: 0`). 잡 이름 `Dependency & secret scan`은 브랜치 보호의
+필수 검사 이름이라 그대로 둔다.
 
 - PR 실행은 `GITHUB_TOKEN`이 있어야 하니 step env로 넘긴다.
 - `config/config.yaml`은 gitignore인데 실제 값을 갖고 있으니 잘못 add된 파일 하나가 곧 유출이다.
 
-**스케줄 실행.** `pip-audit --strict`는 잠긴 집합에 알려진 권고가 0건이기를 요구하니, 전이 의존성에 새 권고가 공개되면 잠금 파일이 그대로여도 게이트가 빨개져야 한다.
+**새 권고가 나오면.**
 
-- 그래서 CI는 push와 PR 외에 매주 월요일 00:00 UTC에도 돈다.
 - 해소 순서는 다음과 같다.
   1. `uv lock --upgrade-package <pkg>`
   2. 미사용 의존성 제거
