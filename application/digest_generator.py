@@ -38,7 +38,7 @@ from domain.models import (
     RankedItem,
 )
 from domain.renderers import footer_overhead
-from shared import THREADS_MAX_POST_CHARS, logger, parse_json_from_llm_output, retry_async
+from shared import THREADS_MAX_POST_CHARS, SourceType, logger, parse_json_from_llm_output, retry_async
 from shared.config import PipelineConfig
 from shared.models import ModelStage
 
@@ -46,8 +46,11 @@ _EVIDENCE_TIMEOUT_SEC = 120
 
 
 def _published(item: CollectedItem) -> str:
-    """With the clock time, in UTC: the date alone put an article of 06:00 on January 1 in Seoul in the old year."""
-    return item.published_at.astimezone(UTC).strftime("%Y-%m-%d %H:%M UTC") if item.published_at else ""
+    """With the clock time, in UTC: the date alone put an article of 06:00 on January 1 in Seoul in the old year.
+    Nothing for Hacker News, whose time is when somebody posted the link, not when the page was published."""
+    if not item.published_at or item.source_type is SourceType.HACKER_NEWS:
+        return ""
+    return item.published_at.astimezone(UTC).strftime("%Y-%m-%d %H:%M UTC")
 
 
 def _provenance(item: CollectedItem) -> str:

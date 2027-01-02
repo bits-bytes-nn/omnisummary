@@ -49,16 +49,20 @@ class HackerNewsCollector(BaseCollector):
         links = [it for it in items if not it.url.startswith(DISCUSSION_URL)]
         refused = await refused_urls(links)
         await add_page_text([it for it in links if it.url not in refused], stage="hacker-news-fill")
+        # A story with no text is a title alone: nothing to score it by and nothing to write it from.
+        readable = [it for it in items if it.text.strip() and it.url not in refused]
         logger.info(
-            "Hacker News: %d stories at %d+ points, %d refused by the page check",
+            "Hacker News: %d stories at %d+ points, %d refused by the page check, %d without any text",
             len(items),
             self.config.min_points,
             len(refused),
+            len(items) - len(refused) - len(readable),
         )
-        return [it for it in items if it.url not in refused]
+        return readable
 
     async def _stories(self) -> list[dict[str, Any]]:
         since = int(cutoff_datetime(self.config.lookback_hours, self.reference_time).timestamp())
+        until = int((self.reference_time or datetime.now(UTC)).timestamp())
 
         async def _call() -> list[dict[str, Any]]:
             async with httpx.AsyncClient(headers=FEED_FETCH_HEADERS, timeout=self.config.request_timeout) as client:
@@ -66,7 +70,7 @@ class HackerNewsCollector(BaseCollector):
                     API_URL,
                     params={
                         "tags": "story",
-                        "numericFilters": f"created_at_i>={since},points>={self.config.min_points}",
+                        "numericFilters": f"created_at_i>={since},created_at_i<={until},points>={self.config.min_points}",
                         "hitsPerPage": _PAGE_SIZE,
                     },
                 )

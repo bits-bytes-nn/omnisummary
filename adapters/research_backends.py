@@ -227,8 +227,9 @@ async def access_controlled(urls: list[str], *, refusals: bool = True) -> set[st
     ever learned of a paywall after a story from it had shipped. For web search results and research
     reads, a few dozen pages over many hosts; RSS fill pages are not checked (hundreds per run on a few
     hosts, enough to trip a publisher's WAF). A page this request could not open at all counts as refused: a
-    timeout may be an outage or a silent bot block, and either way no reader was let in from here.
-    `refusals=False` keeps only the pages that declare themselves paid: for a feed post, whose text the publisher's own feed handed us, a 403 from a datacenter IP (Lambda got one from
+    timeout may be an outage or a silent bot block, and either way no reader was let in from here. So does an
+    address that is not public. `refusals=False` keeps only that and the pages that declare themselves paid: for a
+    feed post, whose text the publisher's own feed handed us, a 403 from a datacenter IP (Lambda got one from
     Wikipedia and GitHub) says nothing about what a reader sees."""
     if not urls:
         return set()

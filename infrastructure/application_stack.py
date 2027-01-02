@@ -61,7 +61,6 @@ class OmniSummaryApplicationStack(Stack):
 
         # The pushed image's digest, never a tag: ":latest" never changes in the template, so CloudFormation
         # would not redeploy the function after a new push.
-        digest_tag_or_digest = digest_image_ref.lstrip("@")
 
         # DLQ for failed async Lambda invokes (defined in foundation, with the per-edition pipeline roles,
         # so the on_failure send grant stays intra-stack). With retry_attempts=0, a failed run lands
@@ -70,9 +69,9 @@ class OmniSummaryApplicationStack(Stack):
         # POST-publish timeout won't double-post; retry_attempts=0 keeps that belt-and-suspenders.
         async_dlq = refs.async_dlq
 
-        digest_lambda, visual_lambda = self._digest_edition(config, refs, async_dlq, digest_tag_or_digest)
+        digest_lambda, visual_lambda = self._digest_edition(config, refs, async_dlq, digest_image_ref)
         edition_lambdas = [
-            self._digest_edition(edition_config, refs, async_dlq, digest_tag_or_digest) for edition_config in editions
+            self._digest_edition(edition_config, refs, async_dlq, digest_image_ref) for edition_config in editions
         ]
 
         # Threads long-lived tokens expire after 60 days; refresh on a schedule well
@@ -84,7 +83,7 @@ class OmniSummaryApplicationStack(Stack):
             function_name=f"{project_name}-{stage}-threads-refresh",
             code=lambda_.DockerImageCode.from_ecr(
                 refs.ecr_repo,
-                tag_or_digest=digest_tag_or_digest,
+                tag_or_digest=digest_image_ref,
                 cmd=["entrypoints.threads_refresh_handler.handler"],
             ),
             timeout=Duration.minutes(1),
@@ -139,7 +138,7 @@ class OmniSummaryApplicationStack(Stack):
         config: Config,
         refs: FoundationRefs,
         async_dlq: sqs.IQueue,
-        digest_tag_or_digest: str,
+        digest_image_ref: str,
     ) -> tuple[lambda_.Function, lambda_.Function]:
         """One edition's digest and visual Lambdas and its daily rule. The AI/ML edition (edition "")
         keeps the construct ids and function names it was first deployed with; another edition prefixes
@@ -160,7 +159,7 @@ class OmniSummaryApplicationStack(Stack):
             function_name=f"{names}-visual",
             code=lambda_.DockerImageCode.from_ecr(
                 refs.ecr_repo,
-                tag_or_digest=digest_tag_or_digest,
+                tag_or_digest=digest_image_ref,
                 cmd=["entrypoints.visual_handler.handler"],
             ),
             # gpt-image render + Threads root post + reply-indexing retries (an IMAGE
@@ -202,7 +201,7 @@ class OmniSummaryApplicationStack(Stack):
             function_name=f"{names}-digest",
             code=lambda_.DockerImageCode.from_ecr(
                 refs.ecr_repo,
-                tag_or_digest=digest_tag_or_digest,
+                tag_or_digest=digest_image_ref,
                 cmd=["entrypoints.digest_handler.handler"],
             ),
             timeout=Duration.minutes(15),

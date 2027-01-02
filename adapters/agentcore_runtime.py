@@ -32,8 +32,8 @@ class RuntimeClientError(RuntimeError):
 
 
 class RuntimeRunUnknownError(RuntimeClientError):
-    """The invocation was sent but no result came back (a timeout, a dropped connection, a 5xx or an unreadable answer): the run may still
-    be finishing on the Runtime, and with Threads publishing it may still post."""
+    """The invocation was sent but no result came back (a timeout, a dropped connection, a 5xx or an
+    unreadable answer): the run may still be finishing on the Runtime, and with Threads publishing it may still post."""
 
 
 def _settings() -> dict[str, str]:

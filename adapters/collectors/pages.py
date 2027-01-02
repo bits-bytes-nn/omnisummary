@@ -23,8 +23,7 @@ async def refused_urls(items: list[CollectedItem]) -> set[str]:
 async def add_page_text(items: list[CollectedItem], *, stage: str) -> None:
     """Append each page's text to what the source already gave (that stays first: a news page opens on menus and other
     stories' headlines, past character 1,500 on 81 of 100 mk and edaily pages, and the ranker reads the opening). A page
-    that reads shorter or not at all leaves the item as it was. Only for items the
-    access check let through."""
+    that reads shorter or not at all leaves the item as it was. Only for items the access check let through."""
     pages = await extract_pages(list(dict.fromkeys(it.url for it in items)), stage=stage) if items else {}
     filled = added = 0
     for item in items:

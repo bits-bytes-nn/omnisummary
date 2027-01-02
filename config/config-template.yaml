@@ -86,6 +86,7 @@ collectors:
   # on many days, so this is an explicit opt-in list rather than "alert on any empty source".
   alert_on_empty:
     - "web_search"
+    - "hacker_news"
 
 pipeline:
   # The narrator's voice: the original account's example persona. Replace it with your own.
