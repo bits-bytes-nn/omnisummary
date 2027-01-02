@@ -49,16 +49,21 @@ class HackerNewsCollector(BaseCollector):
         links = [it for it in items if not it.url.startswith(DISCUSSION_URL)]
         refused = await refused_urls(links)
         await add_page_text([it for it in links if it.url not in refused], stage="hacker-news-fill")
+        # A story with no text is a title alone: nothing to score it by and nothing to write it from.
+        opened = [it for it in items if it.url not in refused]
+        readable = [it for it in opened if it.text.strip()]
         logger.info(
-            "Hacker News: %d stories at %d+ points, %d refused by the page check",
+            "Hacker News: %d stories at %d+ points, %d refused by the page check, %d without any text",
             len(items),
             self.config.min_points,
-            len(refused),
+            len(items) - len(opened),
+            len(opened) - len(readable),
         )
-        return [it for it in items if it.url not in refused]
+        return readable
 
     async def _stories(self) -> list[dict[str, Any]]:
         since = int(cutoff_datetime(self.config.lookback_hours, self.reference_time).timestamp())
+        until = int((self.reference_time or datetime.now(UTC)).timestamp())
 
         async def _call() -> list[dict[str, Any]]:
             async with httpx.AsyncClient(headers=FEED_FETCH_HEADERS, timeout=self.config.request_timeout) as client:
@@ -66,13 +71,16 @@ class HackerNewsCollector(BaseCollector):
                     API_URL,
                     params={
                         "tags": "story",
-                        "numericFilters": f"created_at_i>={since},points>={self.config.min_points}",
+                        "numericFilters": f"created_at_i>={since},created_at_i<={until},points>={self.config.min_points}",
                         "hitsPerPage": _PAGE_SIZE,
                     },
                 )
             if resp.status_code in RETRIABLE_STATUS_CODES:
                 raise TransientStatusError(f"Hacker News search returned {resp.status_code}")
-            resp.raise_for_status()
+            if resp.status_code != 200:
+                # Not raise_for_status: its message carries the query's moving timestamp, and a source that fails the
+                # same way every day would then alert as a new failure every day.
+                raise RuntimeError(f"Hacker News search returned {resp.status_code}")
             payload = resp.json()
             if not isinstance(payload, dict) or not isinstance(payload.get("hits"), list):
                 raise ValueError("Hacker News search answered without a hits list")
@@ -97,5 +105,5 @@ class HackerNewsCollector(BaseCollector):
             url=str(hit.get("url") or "") or f"{DISCUSSION_URL}{story_id}",
             text=BeautifulSoup(str(hit.get("story_text") or ""), "html.parser").get_text(" ", strip=True),
             published_at=datetime.fromtimestamp(created, UTC),
-            metadata={"points": hit.get("points") or 0, "comments": hit.get("num_comments") or 0},
+            metadata={"points": hit.get("points") or 0},
         )

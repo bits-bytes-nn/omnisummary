@@ -17,6 +17,7 @@ from tavily import AsyncTavilyClient
 from adapters.aws import resolve_secret
 from adapters.metrics import emit_spend
 from adapters.og_image import fetch_og_image
+from adapters.public_fetch import NotPublicError, open_public
 from application.ports import SourceRefusedError
 from domain.aggregator import normalize_url
 from domain.models import ImageAsset
@@ -141,6 +142,8 @@ _ACCESS_CHECK_CONCURRENCY = 10
 # Requests in flight to one host: a burst on one publisher is what its WAF answers with a block.
 _ACCESS_CHECK_PER_HOST = 2
 _ACCESS_CHECK_TIMEOUT_SEC = 10.0
+# The whole page: the timeout above is per read, so a server trickling bytes would hold a run past its deadline.
+_ACCESS_CHECK_TOTAL_SEC = 30.0
 # The declaration sits in the page's JSON-LD; a result that is a large PDF is not downloaded whole.
 _ACCESS_CHECK_MAX_BYTES = 512_000
 
@@ -223,9 +226,10 @@ async def access_controlled(urls: list[str], *, refusals: bool = True) -> set[st
     publisher put in front of it (docs/design.md, 판). Checked per page, not per host: a host list only
     ever learned of a paywall after a story from it had shipped. For web search results and research
     reads, a few dozen pages over many hosts; RSS fill pages are not checked (hundreds per run on a few
-    hosts, enough to trip a publisher's WAF). A page that cannot be reached at all is an outage, not a
-    control, and passes. `refusals=False` keeps only the pages that declare themselves paid: for a feed
-    post, whose text the publisher's own feed handed us, a 403 from a datacenter IP (Lambda got one from
+    hosts, enough to trip a publisher's WAF). A page this request could not open at all counts as refused: a
+    timeout may be an outage or a silent bot block, and either way no reader was let in from here. So does an
+    address that is not public. `refusals=False` keeps only that and the pages that declare themselves paid: for a
+    feed post, whose text the publisher's own feed handed us, a 403 from a datacenter IP (Lambda got one from
     Wikipedia and GitHub) says nothing about what a reader sees."""
     if not urls:
         return set()
@@ -235,7 +239,7 @@ async def access_controlled(urls: list[str], *, refusals: bool = True) -> set[st
     async def refused(client: httpx.AsyncClient, url: str) -> bool:
         async with per_host[_host(url)], semaphore:
             try:
-                async with client.stream("GET", url) as resp:
+                async with asyncio.timeout(_ACCESS_CHECK_TOTAL_SEC), open_public(client, url) as resp:
                     if resp.status_code in _REFUSED_STATUS:
                         return refusals
                     head = b""
@@ -243,21 +247,24 @@ async def access_controlled(urls: list[str], *, refusals: bool = True) -> set[st
                         head += chunk
                         if len(head) >= _ACCESS_CHECK_MAX_BYTES:
                             break
+            except NotPublicError as e:
+                logger.info("Access check: %s", e)
+                return True
             except Exception as e:
-                # Unreachable, or a URL httpx cannot even form (a malformed IDN): not a control.
+                # Unreachable, or a URL httpx cannot even form (a malformed IDN).
                 logger.debug("Access check could not read '%s': %s", url, e)
-                return False
+                return refusals
         return declares_paid(head.decode("utf-8", "ignore"), str(resp.url))
 
     async with httpx.AsyncClient(
-        headers={"User-Agent": BROWSER_USER_AGENT}, timeout=_ACCESS_CHECK_TIMEOUT_SEC, follow_redirects=True
+        headers={"User-Agent": BROWSER_USER_AGENT}, timeout=_ACCESS_CHECK_TIMEOUT_SEC
     ) as client:
         unique = list(dict.fromkeys(urls))
         verdicts = await asyncio.gather(*(refused(client, u) for u in unique))
     blocked = {u for u, no in zip(unique, verdicts, strict=True) if no}
     if blocked:
         logger.info(
-            "Access check: %d of %d pages refuse a reader or declare themselves paid (%s)",
+            "Access check: %d of %d pages refuse a reader, do not open or declare themselves paid (%s)",
             len(blocked),
             len(unique),
             ", ".join(sorted({_host(u) for u in blocked})),
@@ -295,7 +302,7 @@ async def extract_url(url: str, *, cap: int) -> str:
 EXTRACT_BATCH_SIZE = 20
 
 
-async def extract_pages(urls: list[str], *, stage: str = "page-fill") -> dict[str, str]:
+async def extract_pages(urls: list[str], *, stage: str) -> dict[str, str]:
     """Page text for each URL Tavily could read, keyed by URL. Best-effort: a failed batch or a
     missing key yields fewer entries, never an error, so a caller keeps whatever text it had."""
     client = await asyncio.to_thread(tavily_client)

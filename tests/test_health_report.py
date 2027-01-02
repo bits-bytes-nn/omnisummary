@@ -1,18 +1,22 @@
 from domain.models import HealthReport, SourceHealth, SourceStatus
 
 
+def _named(report: HealthReport, status: SourceStatus) -> list[str]:
+    return [s.name for s in report.sources if s.status == status]
+
+
 class TestHealthReport:
     def test_empty_report_has_no_failures(self):
-        assert HealthReport().failed_sources == []
+        assert _named(HealthReport(), SourceStatus.FAILED) == []
 
-    def test_failed_sources_names_only_the_failed_source(self):
+    def test_only_the_failed_source_is_failed(self):
         report = HealthReport(
             sources=[
                 SourceHealth(name="rss", item_count=10, status=SourceStatus.OK),
                 SourceHealth(name="youtube", item_count=0, status=SourceStatus.FAILED, detail="403"),
             ]
         )
-        assert report.failed_sources == ["youtube"]
+        assert _named(report, SourceStatus.FAILED) == ["youtube"]
 
     def test_empty_source_is_not_a_failure(self):
         report = HealthReport(
@@ -21,7 +25,7 @@ class TestHealthReport:
                 SourceHealth(name="youtube", item_count=0, status=SourceStatus.EMPTY),
             ]
         )
-        assert report.failed_sources == []
+        assert _named(report, SourceStatus.FAILED) == []
 
     def test_summary_includes_all_sources(self):
         report = HealthReport(
@@ -40,17 +44,17 @@ class TestHealthReport:
 
     def test_stale_is_reported_but_is_not_a_failure(self):
         # A STALE source produced items off a park file whose sync has stopped: it must be listed
-        # for alerting, but must NOT land in failed_sources (which drives the FAILED escalation).
+        # for alerting, but must not read as FAILED (which escalates).
         report = HealthReport(
             sources=[
                 SourceHealth(name="rss", item_count=10, status=SourceStatus.OK),
                 SourceHealth(name="youtube", item_count=3, status=SourceStatus.STALE, detail="72.0h old"),
             ]
         )
-        assert report.failed_sources == []
-        assert report.stale_sources == ["youtube"]
+        assert _named(report, SourceStatus.FAILED) == []
+        assert _named(report, SourceStatus.STALE) == ["youtube"]
         assert "[STALE] youtube: 3 items — 72.0h old" in report.summary()
 
-    def test_stale_sources_empty_when_all_healthy(self):
+    def test_nothing_is_stale_when_all_healthy(self):
         report = HealthReport(sources=[SourceHealth(name="rss", item_count=1, status=SourceStatus.OK)])
-        assert report.stale_sources == []
+        assert _named(report, SourceStatus.STALE) == []

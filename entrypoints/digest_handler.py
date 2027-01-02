@@ -177,7 +177,7 @@ def _maybe_alert_grounding(digest: DigestResult | None, digest_date: date) -> No
         "ALERT",
         {
             "Digest date": digest_date.isoformat(),
-            "Detail": "the grounding check did not run; the digest shipped unchecked",
+            "Detail": "the grounding check did not complete; the digest shipped unchecked",
         },
     )
 

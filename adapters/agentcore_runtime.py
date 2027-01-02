@@ -32,8 +32,8 @@ class RuntimeClientError(RuntimeError):
 
 
 class RuntimeRunUnknownError(RuntimeClientError):
-    """The invocation was sent but no result came back (a timeout, a dropped connection or a 5xx): the run may still
-    be finishing on the Runtime, and with Threads publishing it may still post."""
+    """The invocation was sent but no result came back (a timeout, a dropped connection, a 5xx or an
+    unreadable answer): the run may still be finishing on the Runtime, and with Threads publishing it may still post."""
 
 
 def _settings() -> dict[str, str]:
@@ -58,14 +58,17 @@ def _token(settings: dict[str, str]) -> str:
     if response.status_code != 200:
         # The body of a failed token call names the error ("invalid_client"), never a secret.
         raise RuntimeClientError(f"token request answered {response.status_code}: {response.text[:200]}")
-    token = response.json().get("access_token", "")
-    if not token:
-        raise RuntimeClientError("token response carried no access_token")
-    return str(token)
+    try:
+        return str(response.json()["access_token"])
+    except (ValueError, KeyError, TypeError) as e:
+        raise RuntimeClientError(f"{TOKEN_URL_ENV} answered without an access_token") from e
 
 
 def invocation_url(runtime_arn: str) -> str:
-    region = runtime_arn.split(":")[3]
+    parts = runtime_arn.split(":")
+    if len(parts) < 6 or not parts[3]:
+        raise RuntimeClientError(f"{RUNTIME_ARN_ENV} is not a Runtime ARN")
+    region = parts[3]
     return f"https://bedrock-agentcore.{region}.amazonaws.com/runtimes/{quote(runtime_arn, safe='')}/invocations"
 
 
@@ -91,11 +94,9 @@ def invoke_research_runtime(payload: dict[str, Any]) -> tuple[dict[str, Any], in
     except (httpx.ConnectError, httpx.ConnectTimeout, httpx.PoolTimeout) as e:
         # Never connected: nothing was sent, so nothing is running and nothing can post.
         raise RuntimeClientError(f"could not connect to the Runtime ({type(e).__name__}); nothing was sent") from e
-    except (httpx.TimeoutException, httpx.RemoteProtocolError, httpx.ReadError) as e:
+    except httpx.HTTPError as e:
         # Sent, then no answer: unlike a refused connection, the run itself may be going on server-side.
         raise RuntimeRunUnknownError(f"no answer from the Runtime ({type(e).__name__})") from e
-    except httpx.HTTPError as e:
-        raise RuntimeClientError(f"invocation failed: {type(e).__name__}") from e
     if response.status_code != 200:
         error = response.headers.get("X-Amzn-Bedrock-AgentCore-Runtime-Error", "")
         # Only a request-level refusal proves the run never started; a 424 (the agent stalled or died), a 408 and
@@ -104,9 +105,6 @@ def invoke_research_runtime(payload: dict[str, Any]) -> tuple[dict[str, Any], in
         raise failure(f"invocation answered {response.status_code} {error}: {response.text[:300]}".strip())
     try:
         body = response.json()
-        result, code = body["result"], int(body["exit_code"])
+        return dict(body["result"]), int(body["exit_code"])
     except (ValueError, KeyError, TypeError) as e:
-        raise RuntimeClientError(f"the Runtime answered without a result: {type(e).__name__}") from e
-    if not isinstance(result, dict):
-        raise RuntimeClientError("the Runtime's result is not an object")
-    return result, code
+        raise RuntimeRunUnknownError(f"the Runtime answered without a result: {type(e).__name__}") from e

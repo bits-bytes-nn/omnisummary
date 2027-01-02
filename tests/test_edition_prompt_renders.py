@@ -27,26 +27,26 @@ CONFIG_DIR = Path(__file__).resolve().parent.parent / "config"
 # criteria, selection guidance, language rules and the comic's domain rules; no prompt text changed with that).
 PINS = {
     "config-template.yaml": {
-        "digest": "6372948bdf5da42c331da8faf65bb22c6e889fe544276566d22f037144a80202",
+        "digest": "919111b7c234a0d775304dab9a2ab8809e9427176e70151c7aa54aecaf8592fc",
         "visual": "f21731042347f56e48681763ec9c47f2fe2d9a689e354b2f827dcd60eb4893eb",
         "research": "7c2249480c692ab870dda7bdbc9652c1baa80d347e711f0c27dd0da953b76518",
-        "art_director": "5f5343fbcfcd6d5b63d90f42db5dcf608a8f00557621ea6d01cf96c6024a8116",
+        "art_director": "c009c699310f00328d70c1dc2c8cac678645a1a62046dc337943f1fe58da62db",
         "reference_note": "4fe83c59136e36f48a6e761f98da2eab19d770566a0f118e10a16cfd9ec3eae6",
-        "art_director_no_narrator": "23f96d5dd9f8cbfb9d353d09433976b448a9cba58b1a64eaac94fef9fc7d8fd8",
+        "art_director_no_narrator": "afde1d5d2ba7c728ed126f2e7d7d40d447688f5a97c35cb5153f3fbbf0d19cc6",
     },
     "invest-template.yaml": {
-        "digest": "a9fa19756c1d2b9e660c2be72156c00b96fbcd2c158e3cf0032acefec4c710fd",
+        "digest": "097005876b34a1465ef8fc5ba6d14b62f539b1c5b8407508c93761ccc04ccbb9",
         "visual": "35106ee90a09fe0e1ac970b266f3f3f890c87101c9d9c5d30892e279193dca7a",
         "research": "d59ea87338ffd84995c72a0b2c8ddbc02a2dbe200c0e3d461f781373d82d53e2",
-        "art_director": "5f5343fbcfcd6d5b63d90f42db5dcf608a8f00557621ea6d01cf96c6024a8116",
+        "art_director": "c009c699310f00328d70c1dc2c8cac678645a1a62046dc337943f1fe58da62db",
         "reference_note": "4fe83c59136e36f48a6e761f98da2eab19d770566a0f118e10a16cfd9ec3eae6",
-        "art_director_no_narrator": "23f96d5dd9f8cbfb9d353d09433976b448a9cba58b1a64eaac94fef9fc7d8fd8",
+        "art_director_no_narrator": "afde1d5d2ba7c728ed126f2e7d7d40d447688f5a97c35cb5153f3fbbf0d19cc6",
     },
     # AWS: the owner's 2026-12-14 wording (상용 리전 glossary, a week-summary lead, Korean only for language features).
     "aws-template.yaml": {
-        "digest": "d17368bfe3b0fe183547d0db7103b62b23b16fcbf56de5b8e3c4c302afd85b17",
+        "digest": "d09e635b3f41e1d37d88f898f2d4a38f74557ff20ab9067a4a928f03dcc8b3e9",
         "research": "87f58a99735bce0381783fbdda799f4112640cf84284d5f00a73d571807e0ab6",
-        "art_director_no_narrator": "23f96d5dd9f8cbfb9d353d09433976b448a9cba58b1a64eaac94fef9fc7d8fd8",
+        "art_director_no_narrator": "afde1d5d2ba7c728ed126f2e7d7d40d447688f5a97c35cb5153f3fbbf0d19cc6",
     },
 }
 EVIDENCE_PIN = "50c5dae82a42410ab259dcaaa43ebead5adab6712379940c27f3eeeb1541d671"
@@ -63,6 +63,7 @@ def _renders(template: str) -> dict[str, str]:
     digest = DigestPrompt.get_prompt().format_messages(
         **digest_prompt_vars(
             p,
+            today=date(2026, 12, 14),
             items_text="x",
             trends_context="t",
             target_count=p.top_n,

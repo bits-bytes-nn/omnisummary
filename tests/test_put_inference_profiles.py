@@ -93,7 +93,14 @@ class TestMain:
         )
         client = MagicMock()
         client.get_paginator.return_value.paginate.return_value = [
-            {"inferenceProfileSummaries": [{"inferenceProfileName": live, "inferenceProfileArn": "arn:live"}]}
+            {
+                "inferenceProfileSummaries": [
+                    {"inferenceProfileName": live, "inferenceProfileArn": "arn:live"},
+                    # A model no stage uses any more is still this project's; another project's is not.
+                    {"inferenceProfileName": "omnisummary-dev-local-old-model", "inferenceProfileArn": "arn:retired"},
+                    {"inferenceProfileName": "other-dev-old-model", "inferenceProfileArn": "arn:other"},
+                ]
+            }
         ]
         client.create_inference_profile.return_value = {"inferenceProfileArn": "arn:new"}
         session = MagicMock(client=MagicMock(return_value=client))
@@ -108,9 +115,10 @@ class TestMain:
 
         return _run
 
-    def test_delete_removes_only_the_existing_profiles_by_arn(self, run):
+    def test_delete_removes_every_profile_of_this_project_and_no_other(self, run):
         client = run("--delete")
-        client.delete_inference_profile.assert_called_once_with(inferenceProfileIdentifier="arn:live")
+        deleted = {c.kwargs["inferenceProfileIdentifier"] for c in client.delete_inference_profile.call_args_list}
+        assert deleted == {"arn:live", "arn:retired"}
         client.create_inference_profile.assert_not_called()
 
     def test_delete_dry_run_deletes_nothing(self, run):

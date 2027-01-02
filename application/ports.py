@@ -291,7 +291,7 @@ class ResearchSources(Protocol):
 
     # Failed searches so far, by "<backend> <status>" (counts only): a failure answers text like an empty search.
     failures: Counter[str]
-    # Hosts that refused a read or a market-data call (401/403/429) so far, by host: from a datacenter address
+    # Hosts that refused a read or a market-data call, or did not open, so far, by host: from a datacenter address
     # (the Runtime) many sites refuse, and the run's `usage` reports how often.
     refused: Counter[str]
 

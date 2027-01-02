@@ -514,7 +514,7 @@ class ThreadsPreview:
         return ThreadsDelivery(len(self.posts), len(self.posts), with_image=self.with_image)
 
 
-INSIGHT_METRICS = ("views", "likes", "replies", "reposts", "quotes")
+INSIGHT_METRICS = ("views", "likes", "replies", "reposts", "quotes", "shares")
 # The insights read runs in the AI/ML digest Lambda after its run: bounded so it never eats that Lambda's time.
 INSIGHTS_BUDGET_SEC = 120
 

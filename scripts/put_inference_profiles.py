@@ -84,6 +84,17 @@ def main() -> int:
         for summary in page.get("inferenceProfileSummaries", []):
             existing[summary["inferenceProfileName"]] = summary["inferenceProfileArn"]
 
+    if args.delete:
+        # By name, not by the models configured now: a retired model's profiles are this project's too.
+        ours = BedrockCrossRegionModelHelper.application_profile_name("", config.aws.project_name, config.aws.stage)
+        for name, arn in sorted(existing.items()):
+            if not name.startswith(ours):
+                continue
+            if not args.dry_run:
+                client.delete_inference_profile(inferenceProfileIdentifier=arn)
+            print(f"  {'would delete' if args.dry_run else 'deleted'}: {name}")
+        return 0
+
     models = _configured_models(_edition_configs(CONFIG_PATH.parent))
     print(f"region {region} | {len(models)} configured model(s) | {len(existing)} existing application profile(s)\n")
 
@@ -94,18 +105,7 @@ def main() -> int:
         # Named from the config it tags with, not the PROJECT_NAME/STAGE env (unset locally, so a
         # prod config used to create dev-named profiles the prod Lambdas never found).
         name = BedrockCrossRegionModelHelper.application_profile_name(model, config.aws.project_name, stage)
-        arn = existing.get(name)
-        if args.delete:
-            if not arn:
-                print(f"  absent  : {name}")
-                continue
-            if args.dry_run:
-                print(f"  would delete: {name}")
-                continue
-            client.delete_inference_profile(inferenceProfileIdentifier=arn)
-            print(f"  deleted : {name}")
-            continue
-        if arn:
+        if name in existing:
             print(f"  exists  : {name}  ({settings})")
             continue
         # copyFrom takes the SYSTEM-DEFINED cross-region profile the runtime would otherwise use, so
@@ -127,7 +127,7 @@ def main() -> int:
         )
         print(f"  created : {name}  -> {created['inferenceProfileArn']}  ({settings})")
 
-    if not args.delete and not args.dry_run:
+    if not args.dry_run:
         print(
             "\nActivate the `Project` cost allocation tag in Billing for these to show up in Cost "
             "Explorer (up to 24h, not retroactive)."

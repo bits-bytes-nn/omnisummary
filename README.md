@@ -30,7 +30,7 @@ Runs on AWS · Amazon Bedrock (Claude, GPT) · Bedrock AgentCore Memory and Runt
 | Need | For |
 |------|-----|
 | Python 3.12 and [uv](https://docs.astral.sh/uv/) | Everything |
-| An AWS account with Bedrock access to Claude Sonnet 5.6, Opus 5.6 and Sonnet 4.6 in `aws.bedrock_region` (default `us-west-2`) | Every model call, a dry run included |
+| An AWS account with Bedrock access to Claude Sonnet 5.6, Opus 5.6 and Sonnet 4.6 in `aws.bedrock_region` (default `us-west-2`) | Every model call, a dry run included. Opus 5.6 also needs the data-retention setting below |
 | A [Tavily](https://tavily.com/) API key | Web search and the research agent (the only required key) |
 | An OpenAI API key | The daily comic (optional) |
 | A YouTube Data API key | YouTube metadata and transcripts (optional; channel RSS otherwise) |
@@ -38,6 +38,7 @@ Runs on AWS · Amazon Bedrock (Claude, GPT) · Bedrock AgentCore Memory and Runt
 | Docker with buildx, Node.js 22 or 24 LTS, the AWS CLI, the GitHub CLI (`gh`) | Deploying |
 | A local [RSSHub](https://docs.rsshub.app/) container and a logged-in x.com session | X posts (optional) |
 
+- Opus 5.6 (AI ranking and deep research in the template) answers only in an account that lets AWS retain and review its inputs and outputs: `aws bedrock put-account-data-retention --mode aws_review --region us-west-2` ([Bedrock data retention](https://docs.aws.amazon.com/bedrock/latest/userguide/data-retention.html)). If you don't want that, set `models.stages.ranking` and `models.stages.research` to `anthropic.claude-sonnet-5-6`.
 - Node.js also runs the CDK stack tests. Without it they skip locally; in CI (`CI` set) they fail.
 - CI uses Node 22. A newer version prints a jsii warning.
 - Threads credentials: create a Meta Threads app, grant it the publishing permissions, then get a long-lived token and the account's user ID ([Threads API documentation](https://developers.facebook.com/docs/threads)).
@@ -79,7 +80,7 @@ Only web search and Hacker News work out of the box. Turn on the rest one at a t
 > **Once you have deployed, a full local run (no `--dry-run`) writes where production does.**
 > - It saves its snapshot to the stack's AgentCore Memory and posts inline when posting is on.
 > - Set `aws.state_bucket_name` to the stack's bucket, or local runs can't see what production posted and a day may go out twice.
-> - Before the first deploy, a full run with `aws.profile` set fails at the very end, after the paid steps: there is no Memory yet. Use `--dry-run` until you deploy.
+> - Before the first deploy, a full run with `aws.profile` set stops at the start: there is no Memory yet. Use `--dry-run` until you deploy.
 
 ## Configuration
 
@@ -270,7 +271,7 @@ uv run python recall_cli.py trends                             # tracked trends,
 - Nothing is posted without `--publish threads`.
 - Before a thread goes public, the agent's `deliver_report` tool checks three things, and a failed check sends the thread back to be rewritten:
   - every cited URL came from a tool call;
-  - a separate model finds each claim supported by its source;
+  - a separate model finds no claim that its source contradicts or leaves unsupported (if that check itself fails, the thread goes out with a warning in the log);
   - the thread fits Threads' limits.
 - A run stops at `agent.research_max_seconds` (780 s by default, under the Runtime's 15-minute synchronous limit). It starts a thread only with enough time left to finish it.
 

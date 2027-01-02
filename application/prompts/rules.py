@@ -61,7 +61,9 @@ VISUAL_STYLE_GUIDANCE: str = (
 VISUAL_GUARDRAILS: str = (
     "Recognisable depictions of real people are fine. Do NOT, however, personify a company or "
     "a country as an ethnically-coded human; use the real people involved, or the company's "
-    "logo or product instead. Nothing humiliating, and nothing that could read as defamatory of a real person. "
+    "logo or product instead. Nothing humiliating. A real person says and does only what the story reports of them: a joke "
+    "may exaggerate that, never add a claim, an endorsement or an admission, and a disputed account of them is shown as "
+    "disputed or left out. "
     "Only a public figure is named on the image: a private person in the story (an analyst, an employee, a resident) "
     "appears by role or company, never by name on a tag, label or caption."
 )

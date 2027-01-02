@@ -247,10 +247,10 @@ class TestThinEntries:
         pages = AsyncMock(return_value={"https://example.com/p/1": "the full article text"})
         with (
             patch("adapters.collectors.base.fetch_feed", return_value=_feed([_entry()])),
-            patch("adapters.collectors.rss.extract_pages", new=pages),
+            patch("adapters.collectors.pages.extract_pages", new=pages),
         ):
             items = await c.collect()
-        pages.assert_awaited_once_with(["https://example.com/p/1"])
+        pages.assert_awaited_once_with(["https://example.com/p/1"], stage="page-fill")
         # The feed's own summary stays first: the ranker reads the opening, and a news page opens on menus.
         assert items[0].text == "body\n\nthe full article text"
 
@@ -262,7 +262,7 @@ class TestThinEntries:
         pages = AsyncMock(return_value={})
         with (
             patch("adapters.collectors.base.fetch_feed", return_value=_feed([entry])),
-            patch("adapters.collectors.rss.extract_pages", new=pages),
+            patch("adapters.collectors.pages.extract_pages", new=pages),
         ):
             items = await c.collect()
         pages.assert_not_awaited()
@@ -278,12 +278,12 @@ class TestThinEntries:
         check = AsyncMock(return_value=set())
         with (
             patch("adapters.collectors.base.fetch_feed", return_value=_feed([entry])),
-            patch("adapters.collectors.rss.extract_pages", new=pages),
+            patch("adapters.collectors.pages.extract_pages", new=pages),
             patch("adapters.collectors.rss.access_controlled", new=check),
         ):
             items = await c.collect()
         check.assert_awaited_once_with(["https://example.com/p/1"], refusals=False)
-        pages.assert_awaited_once_with(["https://example.com/p/1"])
+        pages.assert_awaited_once_with(["https://example.com/p/1"], stage="page-fill")
         assert items[0].text == "a truncated body\n\nthe full article text, much longer"
 
     @pytest.mark.asyncio
@@ -295,7 +295,7 @@ class TestThinEntries:
         pages = AsyncMock(return_value={})
         with (
             patch("adapters.collectors.base.fetch_feed", return_value=_feed([entry])),
-            patch("adapters.collectors.rss.extract_pages", new=pages),
+            patch("adapters.collectors.pages.extract_pages", new=pages),
             patch("adapters.collectors.rss.access_controlled", new=AsyncMock(return_value={"https://example.com/p/1"})),
         ):
             items = await c.collect()
@@ -321,7 +321,7 @@ class TestThinEntries:
         check = AsyncMock(return_value=set())
         with (
             patch("adapters.collectors.base.fetch_feed", return_value=_feed([long_entry, flash, third])),
-            patch("adapters.collectors.rss.extract_pages", new=pages),
+            patch("adapters.collectors.pages.extract_pages", new=pages),
             patch("adapters.collectors.rss.access_controlled", new=check),
         ):
             items = await c.collect()
@@ -347,7 +347,7 @@ class TestThinEntries:
         pages = AsyncMock(return_value={e["link"]: "the full article text " * 40 for e in entries})
         with (
             patch("adapters.collectors.base.fetch_feed", return_value=_feed(entries)),
-            patch("adapters.collectors.rss.extract_pages", new=pages),
+            patch("adapters.collectors.pages.extract_pages", new=pages),
             patch("adapters.collectors.rss.access_controlled", new=check),
         ):
             items = await c.collect()
@@ -362,7 +362,7 @@ class TestThinEntries:
         check = AsyncMock(return_value=set())
         with (
             patch("adapters.collectors.base.fetch_feed", return_value=_feed([_entry()])),
-            patch("adapters.collectors.rss.extract_pages", new=AsyncMock(return_value={})),
+            patch("adapters.collectors.pages.extract_pages", new=AsyncMock(return_value={})),
             patch("adapters.collectors.rss.access_controlled", new=check),
         ):
             await c.collect()
@@ -374,7 +374,7 @@ class TestThinEntries:
         with (
             patch("adapters.collectors.base.fetch_feed", return_value=_feed([_entry()])),
             patch(
-                "adapters.collectors.rss.extract_pages", new=AsyncMock(return_value={"https://example.com/p/1": "x"})
+                "adapters.collectors.pages.extract_pages", new=AsyncMock(return_value={"https://example.com/p/1": "x"})
             ),
         ):
             items = await c.collect()
@@ -388,7 +388,7 @@ class TestThinEntries:
         pages = AsyncMock(return_value={})
         with (
             patch("adapters.collectors.base.fetch_feed", return_value=_feed([entry])),
-            patch("adapters.collectors.rss.extract_pages", new=pages),
+            patch("adapters.collectors.pages.extract_pages", new=pages),
         ):
             items = await c.collect()
         pages.assert_not_awaited()

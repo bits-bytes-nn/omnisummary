@@ -1,11 +1,12 @@
 from datetime import UTC, datetime
+from pathlib import Path
 from unittest.mock import AsyncMock
 
 import httpx
 import pytest
 
 from adapters.collectors.hacker_news import HackerNewsCollector
-from shared.config import HackerNewsCollectorConfig
+from shared.config import Config, HackerNewsCollectorConfig
 from shared.constants import SourceType
 
 REFERENCE_TIME = datetime(2027, 1, 2, 15, tzinfo=UTC)
@@ -16,7 +17,6 @@ def _hit(story_id="1", **fields):
     return {"objectID": story_id, "title": f"T{story_id}", "url": f"https://a.example/{story_id}"} | {
         "created_at_i": CREATED,
         "points": 250,
-        "num_comments": 40,
         **fields,
     }
 
@@ -36,7 +36,11 @@ def _collector(monkeypatch, *answers, refused=frozenset(), pages=None):
         lambda **kwargs: real(transport=httpx.MockTransport(handler), **kwargs),
     )
     monkeypatch.setattr("adapters.collectors.pages.access_controlled", AsyncMock(return_value=set(refused)))
-    reader = AsyncMock(return_value=pages or {})
+
+    async def read(urls, *, stage):
+        return dict.fromkeys(urls, "page text") if pages is None else pages
+
+    reader = AsyncMock(side_effect=read)
     monkeypatch.setattr("adapters.collectors.pages.extract_pages", reader)
     config = HackerNewsCollectorConfig(min_points=200, lookback_hours=24, retry_backoff_sec=0)
     return HackerNewsCollector(config, reference_time=REFERENCE_TIME), requests, reader
@@ -51,9 +55,10 @@ async def test_a_story_carries_the_linked_page_and_its_votes(monkeypatch):
     (item,) = await collector.collect()
     assert (item.item_id, item.source_type, item.url) == ("hn_1", SourceType.HACKER_NEWS, "https://a.example/1")
     assert item.text == "the article"
-    assert item.metadata == {"points": 250, "comments": 40}
+    assert item.metadata == {"points": 250}
     since = int(datetime(2027, 1, 1, 15, tzinfo=UTC).timestamp())
-    assert requests[0].url.params["numericFilters"] == f"created_at_i>={since},points>=200"
+    until = int(REFERENCE_TIME.timestamp())
+    assert requests[0].url.params["numericFilters"] == f"created_at_i>={since},created_at_i<={until},points>=200"
 
 
 @pytest.mark.asyncio
@@ -91,10 +96,35 @@ async def test_a_day_with_only_later_stories_is_empty_not_a_broken_answer(monkey
 
 
 @pytest.mark.asyncio
+async def test_a_story_whose_page_gave_no_text_is_left_out(monkeypatch):
+    hits = [_hit("1"), _hit("2")]
+    collector, _, _ = _collector(
+        monkeypatch, httpx.Response(200, json={"hits": hits}), pages={"https://a.example/2": "the article"}
+    )
+    assert [i.item_id for i in await collector.collect()] == ["hn_2"]
+
+
+def test_a_story_is_looked_at_again_once_it_is_a_day_old():
+    # Votes come after the story: one seen hours old can be far below the points it reaches by the next day, so the
+    # window must still hold it a run later. The run time is the template's, in hours before the window's end.
+    config = Config.from_yaml(str(Path(__file__).resolve().parents[1] / "config" / "config-template.yaml"))
+    run_to_window_end = 24 - (int(config.aws.digest_cron_hour) + 9) % 24
+    assert config.collectors.hacker_news.lookback_hours >= run_to_window_end + 2 * 24
+
+
+@pytest.mark.asyncio
 async def test_a_transient_status_is_retried(monkeypatch):
     collector, requests, _ = _collector(monkeypatch, httpx.Response(503), httpx.Response(200, json={"hits": [_hit()]}))
     assert len(await collector.collect()) == 1
     assert len(requests) == 2
+
+
+@pytest.mark.asyncio
+async def test_a_refusal_reads_the_same_every_day(monkeypatch):
+    # The alert fires on a NEW reason; httpx's own message carries the query's timestamp, new every day.
+    collector, _, _ = _collector(monkeypatch, httpx.Response(403))
+    with pytest.raises(RuntimeError, match=r"^Hacker News search returned 403$"):
+        await collector.collect()
 
 
 @pytest.mark.asyncio

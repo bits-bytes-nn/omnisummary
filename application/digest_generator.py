@@ -22,6 +22,7 @@ from domain.formatting import (
     format_recent_titles,
     normalize_citation_url,
     place_countdown_intro,
+    published_utc,
     result_urls,
     source_tag_and_metrics,
     split_sentences,
@@ -52,7 +53,8 @@ def _provenance(item: CollectedItem) -> str:
     author = (item.author or "").strip()
     parts = [tag, author if author and author.lstrip("@").lower() not in tag.lower() else ""]
     line = " · ".join(p for p in parts if p)
-    return f"\nSource: {line}" if line else ""
+    published = published_utc(item)
+    return (f"\nSource: {line}" if line else "") + (f"\nPublished: {published}" if published else "")
 
 
 def _evidence_block(text: str) -> str:
@@ -71,6 +73,7 @@ class DigestContentError(ValueError):
 def digest_prompt_vars(
     config: PipelineConfig,
     *,
+    today: date,
     items_text: str,
     trends_context: str,
     target_count: int,
@@ -82,6 +85,7 @@ def digest_prompt_vars(
     """DigestPrompt's inputs: the day's parts as given, the edition's own from its config. One builder for the
     editor and the prompt pins (tests/test_edition_prompt_renders.py), so a pin covers what production sends."""
     return {
+        "digest_date": today.isoformat(),
         "items_text": items_text,
         "trends_context": trends_context or "(No trend data available yet.)",
         "language_rules": DIGEST_LANGUAGE_RULES,
@@ -167,6 +171,7 @@ class DigestGenerator:
         chain = DigestPrompt.get_prompt() | self.llm | StrOutputParser()
         prompt_vars = digest_prompt_vars(
             self.config,
+            today=today,
             items_text=items_text,
             trends_context=trends_context,
             target_count=target_count,
@@ -237,7 +242,7 @@ class DigestGenerator:
         grounding_skipped = False
         if self.config.enable_grounding_check:
             content, grounding_skipped = await self._verify_grounding(
-                content, shipped_sources, trends_context, evidence
+                content, shipped_sources, today, trends_context, evidence
             )
 
         # Attach the countdown to the lead at generation time, using the digest's own date (the run's single
@@ -516,13 +521,14 @@ class DigestGenerator:
         self,
         content: DigestContent,
         sources_items: list[CollectedItem],
+        today: date,
         trends_context: str = "",
         evidence: dict[str, str] | None = None,
     ) -> tuple[DigestContent, bool]:
         """Check the digest's specific claims against the source items and surgically revise
-        unsupported ones; the flag is True when the check did not land and the content ships unchecked. The trend notes the editor was given are passed as a
-        valid source — otherwise grounding would strip the lead's link to the arc it belongs to. Runs over a plain-text serialization
-        of the content; on success the corrected text is re-parsed back into the structured fields.
+        unsupported ones; the flag is True when the check did not land and the content ships unchecked. The
+        trend notes the editor was given are passed as a valid source — otherwise grounding would strip the
+        lead's link to the arc it belongs to. Runs over a plain-text serialization of the content; on success the corrected text is re-parsed back into the structured fields.
         Best-effort: any failure keeps the original content.
 
         `sources_items` is what actually SHIPPED (_fill_source_metadata's match map), not every
@@ -540,14 +546,22 @@ class DigestGenerator:
                 sources += f"\n\n[TRENDS] Trend-tracking notes:\n{trends_context}"
             chain = GroundingCheckPrompt.get_prompt() | self.grounding_llm | StrOutputParser()
             raw = await chain.ainvoke(
-                {"digest_text": _grounding_payload(content), "sources": sources, "domain": self.config.domain}
+                {
+                    "digest_text": _grounding_payload(content),
+                    "sources": sources,
+                    "domain": self.config.domain,
+                    "digest_date": today.isoformat(),
+                }
             )
             data = parse_json_from_llm_output(raw)
             violations = data.get("violations", [])
             corrected = data.get("corrected_digest", "")
-            if not violations or not corrected:
+            if not violations:
                 logger.info("Grounding check: no unsupported claims found")
                 return content, False
+            if not corrected:
+                logger.warning("Grounding check named %d unsupported claim(s) and sent no correction", len(violations))
+                return content, True
             for v in violations:
                 logger.info("Grounding check revised claim: %s (%s)", v.get("claim", "")[:80], v.get("issue", "")[:80])
             logger.info("Grounding check revised %d unsupported claim(s)", len(violations))
@@ -572,6 +586,8 @@ class DigestGenerator:
                 ("Source Detail", " · ".join(p for p in (tag, metrics) if p) or item.source_type.value),
                 ("Author", item.author or "Unknown"),
             ]
+            if published := published_utc(item):
+                fields.append(("Published", published))
             # An item the editor must carry is flagged; code also protects it from the trim. A primary-quota
             # story reads as a floor: the quota is the least the digest carries of those sources, not a cap.
             if item.pinned:

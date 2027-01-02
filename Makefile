@@ -1,4 +1,5 @@
-# The checks CI runs, in one place. `make check` is the local gate; CI also synthesizes CDK and builds the images.
+# The checks CI runs, in one place. `make check` is the local gate; CI also runs shellcheck, synthesizes CDK and
+# builds the images.
 # CI and the Dockerfile pin this uv: a newer one rewrites the lock file's revision and the pinned one then rejects it.
 UV_VERSION := 0.13.15
 PINNED_UV := uvx --from uv==$(UV_VERSION) uv

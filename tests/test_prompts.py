@@ -18,6 +18,7 @@ from shared.utils import parse_json_from_llm_output
 _INPUTS = {
     RankingPrompt: {
         "items_text": "x",
+        "digest_date": "2026-12-14",
         "scoring_rubric": "s",
         "criteria": "c",
         "audience": "a",
@@ -25,6 +26,7 @@ _INPUTS = {
     },
     DigestPrompt: {
         "items_text": "x",
+        "digest_date": "2026-12-14",
         "body_guidance": PipelineConfig().digest_body_guidance,
         "trends_context": "t",
         "language_rules": "l",
@@ -41,7 +43,7 @@ _INPUTS = {
         "selection_guidance": "",
     },
     TrendClassifyPrompt: {"existing_trends": "e", "todays_digest": "d", "domain": "AI/ML"},
-    GroundingCheckPrompt: {"digest_text": "d", "sources": "s", "domain": "AI/ML"},
+    GroundingCheckPrompt: {"digest_text": "d", "sources": "s", "domain": "AI/ML", "digest_date": "2026-12-14"},
     VisualEditorPrompt: {
         "audience": "a",
         "headline": "h",
@@ -124,7 +126,7 @@ def test_the_default_digest_prompt_is_the_measured_friendly_arm():
 
     rendered = _render(DigestPrompt)
     assert hashlib.sha256(rendered.encode()).hexdigest() == (
-        "ebc9b798ca7530a1f0578cf69fbafa8f5a50e7e81905f320585d5c6f09c3c90e"
+        "4f4b52aa13f6165f314bc1fc30718304ad2212f40f6bcb843c330a5de5485f36"
     )
     assert "to a smart friend outside the field, using the room its PROSE BUDGET leaves: the context" in rendered
     assert "what to watch" not in rendered

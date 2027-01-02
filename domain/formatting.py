@@ -159,6 +159,14 @@ def normalize_title(title: str) -> str:
     return re.sub(r"\s+", " ", title).strip()
 
 
+def published_utc(item: CollectedItem) -> str:
+    """With the clock time, in UTC: the date alone put an article of 06:00 on January 1 in Seoul in the old year.
+    Nothing for Hacker News, whose time is when somebody posted the link, not when the page was published."""
+    if not item.published_at or item.source_type is SourceType.HACKER_NEWS:
+        return ""
+    return item.published_at.astimezone(UTC).strftime("%Y-%m-%d %H:%M UTC")
+
+
 def format_collected_item(
     item: CollectedItem,
     *,
@@ -276,6 +284,9 @@ SOURCE_DESCRIPTORS: dict[SourceType, SourceDescriptor] = {
         label=lambda item: " · ".join(filter(None, (item_netloc(item), _hacker_news_metrics(item)))),
         tag=item_netloc,
         metrics=_hacker_news_metrics,
+    ),
+    SourceType.REDDIT: SourceDescriptor(
+        origin_key=item_netloc, label=item_netloc, tag=item_netloc, metrics=_no_metrics
     ),
     SourceType.RESEARCH: SourceDescriptor(
         # One broker's note: the broker, so max_per_origin holds per house. A merged consensus item is no

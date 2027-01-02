@@ -1,6 +1,6 @@
 """Whether the scheduled runs no error alarm sees still happen: the Threads token refresh (a disabled rule lets the
-token die at day 60 without one failed invoke) and each edition's digest run (a weekly run that never starts emits
-no error, and its EmptyDigest alarm reads missing data as not breaching). CloudWatch cannot say "nothing for N days"
+token die at day 60 without one failed invoke) and each edition's digest run (a run that never starts emits
+no error, only the one EmptyDigest mail). CloudWatch cannot say "nothing for N days"
 past 7 days (period x evaluations is capped there, and a weekly cadence sits on that edge), so the AI/ML digest
 Lambda, which runs every day, checks what each run leaves behind: the refresh's heartbeat object and the
 edition's newest digest snapshot (docs/decisions.md, 2026-12-15).

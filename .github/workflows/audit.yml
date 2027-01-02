@@ -5,7 +5,10 @@ name: Dependency audit
 on:
   pull_request:
     branches: [main]
-    paths: [uv.lock, pyproject.toml, .github/workflows/audit.yml]
+    paths: &locked [uv.lock, pyproject.toml, .github/workflows/audit.yml]
+  push:
+    branches: [main]
+    paths: *locked
   workflow_dispatch:
   # Weekly, so a vulnerability published against an unchanged uv.lock still shows.
   schedule:

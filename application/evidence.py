@@ -7,13 +7,11 @@ from __future__ import annotations
 import asyncio
 from collections import Counter
 
-from langchain_core.output_parsers import StrOutputParser
-
 from application.ports import LanguageModels, ResearchSources
 from application.prompts import EvidenceQueryPrompt
 from domain.aggregator import normalize_url
-from domain.models import CollectedItem
-from shared import logger, parse_json_from_llm_output
+from domain.models import CollectedItem, EvidenceQueries, EvidenceQuery
+from shared import logger
 from shared.config import PipelineConfig
 from shared.models import ModelStage
 
@@ -30,35 +28,25 @@ async def gather_evidence(
         stories = "\n\n".join(
             f"[{i + 1}] {it.title}\n{models.truncate_to_tokens(it.text, _STORY_TOKENS)}" for i, it in enumerate(items)
         )
-        chain = EvidenceQueryPrompt.get_prompt() | models.get_model(ModelStage.EVIDENCE_QUERIES)
-        data = parse_json_from_llm_output(
-            await (chain | StrOutputParser()).ainvoke({"domain": config.domain, "stories": stories})
+        llm = models.get_model(ModelStage.EVIDENCE_QUERIES).with_structured_output(
+            EvidenceQueries, method="json_schema"
         )
-        entries = data.get("queries", []) if isinstance(data, dict) else []
-        if not isinstance(entries, list):
-            entries = []
-        if not entries:
-            # Otherwise a misshapen answer leaves every remark the editor's with nothing in the log saying why.
-            logger.warning("Evidence queries came back in an unusable shape; the remarks stay the editor's")
+        reply = await (EvidenceQueryPrompt.get_prompt() | llm).ainvoke({"domain": config.domain, "stories": stories})
+        answer = EvidenceQueries.model_validate(reply)
     except Exception:
         logger.warning("Evidence queries failed; the remarks stay the editor's", exc_info=True)
         return {}
-    queries: dict[int, dict] = {}
-    for entry in entries:
-        try:
-            queries[int(entry["index"])] = entry
-        except (KeyError, TypeError, ValueError, OverflowError):
-            continue
-    if entries and not queries:
+    queries = {query.index: query for query in answer.queries}
+    if not queries.keys() & set(range(1, len(items) + 1)):
         logger.warning("No evidence query named a story it belongs to; the remarks stay the editor's")
 
     async def one(i: int, item: CollectedItem) -> tuple[str, str]:
-        q = queries.get(i + 1) or {}
+        q = queries.get(i + 1, EvidenceQuery(index=i + 1))
         searches = [
             (label, query, search)
             for label, query, search in (
-                ("Web", str(q.get("web") or "").strip(), sources.web_search),
-                ("Papers", str(q.get("papers") or "").strip(), sources.paper_search),
+                ("Web", q.web.strip(), sources.web_search),
+                ("Papers", q.papers.strip(), sources.paper_search),
             )
             if query
         ]

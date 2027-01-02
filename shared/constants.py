@@ -8,6 +8,9 @@ class SourceType(str, Enum):
     HACKER_NEWS = "hacker_news"
     # Broker research notes (adapters/collectors/naver_research.py): their own pool seat and one origin per broker.
     RESEARCH = "research"
+    # Not collected any more (2027-01-03); stored digests up to 2026-11-17 hold such items, and AgentCore Memory keeps
+    # them 90 days. Remove it, with its descriptor, after 2027-02-15.
+    REDDIT = "reddit"
     RSS = "rss"
     WEB = "web"
     X = "x"

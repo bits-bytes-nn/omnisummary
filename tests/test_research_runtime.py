@@ -90,6 +90,24 @@ def test_a_failed_call_is_a_client_error_without_the_secret(monkeypatch, token, 
     assert "secret-value" not in str(exc.value)
 
 
+def test_settings_that_are_not_what_they_should_be_are_named(monkeypatch):
+    _settings(monkeypatch)
+    with patch.object(httpx, "post", return_value=_Response(200, "<html>login</html>")):
+        with pytest.raises(RuntimeClientError, match=agentcore_runtime.TOKEN_URL_ENV):
+            invoke_research_runtime({"topic": "t"})
+    with pytest.raises(RuntimeClientError, match=agentcore_runtime.RUNTIME_ARN_ENV):
+        invocation_url("omnisummary-research")
+
+
+def test_an_unreadable_answer_leaves_the_run_unknown(monkeypatch):
+    from adapters.agentcore_runtime import RuntimeRunUnknownError
+
+    _settings(monkeypatch)
+    with patch.object(httpx, "post", side_effect=[_Response(200, {"access_token": "tok"}), _Response(200, "<html>")]):
+        with pytest.raises(RuntimeRunUnknownError):
+            invoke_research_runtime({"topic": "t"})
+
+
 @pytest.mark.parametrize("status", [502, 424, 408])
 def test_an_answer_that_can_come_after_the_run_started_leaves_the_run_unknown(monkeypatch, status):
     """AgentCore answers 424 when the agent stalls or dies mid-run, after it may have posted."""
