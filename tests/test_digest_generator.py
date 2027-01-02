@@ -14,7 +14,7 @@ from shared.constants import SourceType
 from shared.models import ModelStage
 
 
-def _item(source_type=SourceType.REDDIT, metadata=None, author=None):
+def _item(source_type=SourceType.WEB, metadata=None, author=None):
     return CollectedItem(
         item_id="test",
         source_type=source_type,
@@ -643,10 +643,10 @@ def _source_detail(item) -> str:
 
 
 class TestFormatSourceDetail:
-    def test_reddit(self):
-        # .rss feed carries no score/num_comments — only the subreddit tag is rendered.
-        item = _item(SourceType.REDDIT, metadata={"subreddit": "LocalLLaMA"})
-        assert _source_detail(item) == "r/LocalLLaMA"
+    def test_hacker_news(self):
+        # The reader sees whose page it is and how many readers voted it up.
+        item = _item(SourceType.HACKER_NEWS, metadata={"points": 1214, "comments": 300})
+        assert _source_detail(item) == "test.com · Hacker News 1,214점"
 
     def test_youtube(self):
         item = _item(SourceType.YOUTUBE, metadata={"view_count": 12345})
@@ -675,12 +675,6 @@ class TestFormatSourceDetail:
             url="http://arxiv.org/abs/1234",
         )
         assert "arxiv.org" in _source_detail(item)
-
-    def test_reddit_no_engagement(self):
-        item = _item(SourceType.REDDIT, metadata={"subreddit": "MachineLearning"})
-        result = _source_detail(item)
-        assert "r/MachineLearning" in result
-        assert ":thumbsup:" not in result
 
 
 class TestCountdownIntro:

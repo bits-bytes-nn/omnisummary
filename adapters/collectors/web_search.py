@@ -13,16 +13,17 @@ from tavily.errors import TimeoutError as TavilyTimeoutError
 from tavily.errors import UsageLimitExceededError
 
 from adapters.aws import resolve_secret
-from adapters.research_backends import access_controlled, extract_pages, record_tavily_usage, tavily_client
+from adapters.research_backends import access_controlled, record_tavily_usage, tavily_client
 from application.ports import LanguageModels
 from application.prompts import BasePrompt, RefineQueryPrompt, StoryQueryPrompt
-from domain.aggregator import normalize_url, youtube_video_id
+from domain.aggregator import youtube_video_id
 from domain.models import CollectedItem, generate_item_id
-from shared import DOMAIN_TO_SOURCE, PLATFORM_HOSTS, SourceType, logger, parse_json_from_llm_output, retry_async
+from shared import DOMAIN_TO_SOURCE, SourceType, logger, parse_json_from_llm_output, retry_async
 from shared.config import WebSearchCollectorConfig, YouTubeCollectorConfig
 from shared.models import ModelStage
 
 from .base import BaseCollector, collection_window_dates, gather_collector_results, in_collection_window
+from .pages import add_page_text, refused_urls
 from .youtube import YOUTUBE_API_BASE, fetch_youtube_transcript
 
 # Failures another attempt can plausibly fix: a hung request (asyncio's TimeoutError and Tavily's
@@ -147,38 +148,20 @@ class WebSearchCollector(BaseCollector):
     async def _readable(self, items: list[CollectedItem]) -> list[CollectedItem]:
         """The results a reader can open, with their page text when `full_text` is on.
 
-        Tavily reads results from its own servers: a page that is paid or bot-checked for a reader would reach
-        the digest around its control. Exclude lists only learned of each such host after a story from it
-        shipped. Platform pages (X, Reddit, YouTube) are not a publisher's control to respect or get around.
-        Only pages that passed this check are ever extracted."""
-        checked = [it.url for it in items if urlparse(normalize_url(it.url)).netloc not in PLATFORM_HOSTS]
-        blocked = await access_controlled(checked)
+        Exclude lists only learned of each paid or blocked host after a story from it shipped."""
+        blocked = await refused_urls(items)
         if blocked:
             refused = Counter(it.metadata.get("trend_name") or "" for it in items if it.url in blocked)
             logger.info(
                 "Web search: the page check refused %d of %d results (%s)",
                 len(blocked),
-                len(checked),
+                len(items),
                 ", ".join(f"'{name}' {count}" for name, count in sorted(refused.items())),
             )
         kept = [it for it in items if it.url not in blocked]
-        if self.config.full_text and kept:
-            await self._add_page_text(kept)
+        if self.config.full_text:
+            await add_page_text(kept, stage="web-fill")
         return kept
-
-    @staticmethod
-    async def _add_page_text(items: list[CollectedItem]) -> None:
-        """Append the page text to the snippet (the snippet stays first, as with RSS fill: a news page opens on
-        menus). A page that reads shorter or not at all leaves the snippet."""
-        pages = await extract_pages(list(dict.fromkeys(it.url for it in items)), stage="web-fill")
-        filled = added = 0
-        for item in items:
-            page = pages.get(item.url, "")
-            if len(page) > len(item.text):
-                item.text = f"{item.text.strip()}\n\n{page}" if item.text.strip() else page
-                filled += 1
-                added += len(page)
-        logger.info("Web search: added the page text to %d of %d results (+%d chars)", filled, len(items), added)
 
     async def _refine_search(
         self, broad_items: list[CollectedItem], semaphore: asyncio.Semaphore | None = None

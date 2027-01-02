@@ -199,7 +199,7 @@ class TestEmptyRateDegradation:
     """A source whose inputs all answer 200 with ZERO entries (expired RSSHub cookies, a paywalled
     200, a playlist that resolves to nothing) trips no failure rate at all — and reported a clean OK
     as long as ONE input still produced an item. And a rate cannot express the verdict for a source
-    with few inputs: 1 of 2 subreddits is exactly 50%, 2 of 2 already raises FAILED."""
+    with few inputs: 1 of 2 feeds is exactly 50%, 2 of 2 already raises FAILED."""
 
     def test_mostly_empty_inputs_are_degraded_when_configured(self):
         c = _Collector(empty_rate_threshold=90.0)
@@ -216,7 +216,7 @@ class TestEmptyRateDegradation:
 
     def test_absolute_count_is_disabled_by_default(self):
         c = _Collector()
-        c.record_run_health(total=2, failed=1, empty=0, what="subreddits")
+        c.record_run_health(total=2, failed=1, empty=0, what="feeds")
         assert c.degraded_detail == ""
 
     def test_park_path_sees_empty_inputs_too(self):
@@ -394,7 +394,7 @@ class TestUpstreamRecencyDerivation:
 
 
 class TestParseFeedEntries:
-    """RSS, RSSHub and Reddit carried byte-for-byte identical entry loops, so a fix to one silently
+    """RSS, RSSHub and Reddit once carried byte-for-byte identical entry loops, so a fix to one silently
     left the other two behind."""
 
     # Window [2026-06-01, 2026-06-03]: the reference time is midnight at the END of the digest date,
@@ -476,7 +476,7 @@ class TestParseFeedEntries:
         assert self._parse([self._entry()], author="karpathy")[0].author == "karpathy"
 
     def test_item_id_override_wins(self):
-        # Reddit derives the post id from the permalink.
+        # YouTube takes the video id from the link.
         items = self._parse([self._entry()], item_id_of=lambda entry, link: f"custom-{link[-1]}")
         assert items[0].item_id == "custom-1"
 

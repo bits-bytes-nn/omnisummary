@@ -8,7 +8,7 @@ from shared.constants import SourceType
 
 def _items(n: int = 3) -> list[CollectedItem]:
     return [
-        CollectedItem(item_id=f"item_{i}", source_type=SourceType.REDDIT, title=f"Title {i}", url=f"http://{i}.com")
+        CollectedItem(item_id=f"item_{i}", source_type=SourceType.WEB, title=f"Title {i}", url=f"http://{i}.com")
         for i in range(1, n + 1)
     ]
 

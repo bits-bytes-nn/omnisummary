@@ -74,7 +74,7 @@ class TestResolveOriginKey:
 
     def test_other_sources_unchanged(self):
         assert resolve_origin_key(_sourced(SourceType.YOUTUBE, channel_url="c")) == "c"
-        assert resolve_origin_key(_sourced(SourceType.REDDIT, subreddit="LocalLLaMA")) == "LocalLLaMA"
+        assert resolve_origin_key(_sourced(SourceType.HACKER_NEWS, url="https://a.com/p")) == "a.com"
         assert resolve_origin_key(_sourced(SourceType.X, author="karpathy")) == "karpathy"
 
     def test_rss_origin_is_the_publisher_host_not_the_feed(self):
@@ -117,7 +117,8 @@ class TestFormatOriginLabel:
         assert format_origin_label(_sourced(SourceType.WEB, url="notaurl")) == ""
 
     def test_other_sources_unchanged(self):
-        assert format_origin_label(_sourced(SourceType.REDDIT, subreddit="LocalLLaMA")) == "r/LocalLLaMA"
+        voted = _sourced(SourceType.HACKER_NEWS, url="https://a.com/p", points=250)
+        assert format_origin_label(voted) == "a.com · Hacker News 250점"
         assert format_origin_label(_sourced(SourceType.YOUTUBE, channel_url="c")) == "c"
         assert format_origin_label(_sourced(SourceType.X, author="karpathy")) == "@karpathy"
         assert format_origin_label(_sourced(SourceType.RSS, feed_title="The Verge")) == "The Verge"
@@ -144,13 +145,13 @@ class TestSourceDescriptorRegistry:
         assert tag == "x.com"
         assert metrics == ""
 
-    def test_only_youtube_carries_metrics(self):
+    def test_only_youtube_and_hacker_news_carry_metrics(self):
         from domain.formatting import source_tag_and_metrics
 
         _, views = source_tag_and_metrics(_sourced(SourceType.YOUTUBE, view_count=12345))
         assert "12,345" in views
-        # Reddit comes through the public .rss feed, which drops score/num_comments.
-        assert source_tag_and_metrics(_sourced(SourceType.REDDIT, subreddit="LocalLLaMA"))[1] == ""
+        assert source_tag_and_metrics(_sourced(SourceType.HACKER_NEWS, points=250))[1] == "Hacker News 250점"
+        assert source_tag_and_metrics(_sourced(SourceType.WEB, url="https://a.com/p"))[1] == ""
 
 
 class TestPublicPackageBoundaries:

@@ -136,12 +136,12 @@ class TestRankEndToEnd:
     @pytest.mark.asyncio
     async def test_result_never_exceeds_top_n(self):
         items = _items([(f"i{n}", SourceType.RSS) for n in range(8)])
-        # source_slots sum (web+x+rss+reddit+youtube = 5) > top_n 3: must still cap at 3.
+        # source_slots sum (web+x+rss+hacker_news+youtube = 5) > top_n 3: must still cap at 3.
         ranker = _ranker(
             _rankings({f"i{n}": 0.9 - n * 0.01 for n in range(8)}),
             top_n=3,
             min_score=0.6,
-            source_slots={"web": 1, "x": 1, "rss": 1, "reddit": 1, "youtube": 1},
+            source_slots={"web": 1, "x": 1, "rss": 1, "hacker_news": 1, "youtube": 1},
         )
         result = await ranker.rank(items)
         assert len(result) == 3
@@ -212,7 +212,7 @@ class TestRankEndToEnd:
             _rankings({"a": 0.9, "y_pin": 0.85, "y_weak": 0.55}),
             top_n=5,
             min_score=0.6,
-            source_slots={"web": 1, "x": 1, "rss": 1, "reddit": 1, "youtube": 1},
+            source_slots={"web": 1, "x": 1, "rss": 1, "hacker_news": 1, "youtube": 1},
         )
         result = await ranker.rank(items)
         ids = [r.item.item_id for r in result]
@@ -252,24 +252,24 @@ class TestRankEndToEnd:
         )
         web = CollectedItem(item_id="w1", source_type=SourceType.WEB, title="t-w1", url="https://other.example/a")
         rest = _items(
-            [("x1", SourceType.X), ("r1", SourceType.RSS), ("rd1", SourceType.REDDIT), ("y1", SourceType.YOUTUBE)]
+            [("x1", SourceType.X), ("r1", SourceType.RSS), ("hn1", SourceType.HACKER_NEWS), ("y1", SourceType.YOUTUBE)]
         )
         ranker = _ranker(
-            _rankings({"p": 0.7, "w1": 0.95, "x1": 0.9, "r1": 0.85, "rd1": 0.8, "y1": 0.75}),
+            _rankings({"p": 0.7, "w1": 0.95, "x1": 0.9, "r1": 0.85, "hn1": 0.8, "y1": 0.75}),
             top_n=5,
             min_score=0.6,
-            source_slots={"web": 1, "x": 1, "rss": 1, "reddit": 1, "youtube": 1},
+            source_slots={"web": 1, "x": 1, "rss": 1, "hacker_news": 1, "youtube": 1},
         )
         result = await ranker.rank([pin, web, *rest])
         ids = [r.item.item_id for r in result]
         assert len(result) == 5
         assert ids[0] == "p"
         # Every source keeps its guaranteed slot; the pin's own source does not get a second one.
-        assert set(ids) == {"p", "x1", "r1", "rd1", "y1"}
+        assert set(ids) == {"p", "x1", "r1", "hn1", "y1"}
 
     @pytest.mark.asyncio
     async def test_results_sorted_by_score_desc(self):
-        items = _items([("a", SourceType.RSS), ("b", SourceType.REDDIT), ("c", SourceType.WEB)])
+        items = _items([("a", SourceType.RSS), ("b", SourceType.HACKER_NEWS), ("c", SourceType.WEB)])
         ranker = _ranker(_rankings({"a": 0.7, "b": 0.95, "c": 0.8}), top_n=5, min_score=0.6)
         result = await ranker.rank(items)
         scores = [r.score for r in result]

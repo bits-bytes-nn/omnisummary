@@ -90,12 +90,10 @@ class YouTubeCollectorConfig(ParkedCollectorConfig):
         return self.resolve_timeout + api + self.transcript_timeout * self.max_videos_per_channel
 
 
-class RedditCollectorConfig(BaseCollectorConfig):
-    # Empty like every other source list: a live source list must come from config.yaml, never
-    # from a code default that would silently collect from subreddits nobody configured.
-    subreddits: list[str] = Field(default_factory=list)
-    sort: Literal["hot", "top", "new"] = "hot"
-    limit: int = Field(default=20, ge=1)
+class HackerNewsCollectorConfig(BaseCollectorConfig):
+    enabled: bool = False
+    # Stories with at least this many votes inside the window; the ranker judges what they are about.
+    min_points: int = Field(default=200, ge=1)
 
 
 class RSSCollectorConfig(BaseCollectorConfig):
@@ -182,7 +180,7 @@ class RSSHubCollectorConfig(ParkedCollectorConfig):
 
 class CollectorsConfig(_StrictModel):
     youtube: YouTubeCollectorConfig = Field(default_factory=YouTubeCollectorConfig)
-    reddit: RedditCollectorConfig = Field(default_factory=RedditCollectorConfig)
+    hacker_news: HackerNewsCollectorConfig = Field(default_factory=HackerNewsCollectorConfig)
     rss: RSSCollectorConfig = Field(default_factory=RSSCollectorConfig)
     web_search: WebSearchCollectorConfig = Field(default_factory=WebSearchCollectorConfig)
     rsshub: RSSHubCollectorConfig = Field(default_factory=RSSHubCollectorConfig)
@@ -190,7 +188,7 @@ class CollectorsConfig(_StrictModel):
     aws_whats_new: AWSWhatsNewCollectorConfig = Field(default_factory=AWSWhatsNewCollectorConfig)
     # Sources whose EMPTY result is an INCIDENT worth an alert, by collector name (e.g.
     # ["rss", "web_search"]). A dark source produces no items, no exception and no stale park file,
-    # so nothing else notices it; but reddit/x are legitimately quiet on many days, which is why
+    # so nothing else notices it; but x is legitimately quiet on many days, which is why
     # this is an explicit opt-in list rather than "alert whenever any source is empty" — that would
     # page daily and be muted within a week. Empty (the default) never alerts on EMPTY.
     alert_on_empty: list[str] = Field(default_factory=list)
@@ -368,7 +366,6 @@ class PipelineConfig(_StrictModel):
             "web": 1,
             "x": 1,
             "rss": 1,
-            "reddit": 1,
             "youtube": 1,
         }
     )
@@ -791,7 +788,7 @@ class Config(_StrictModel):
 
         Returning bare code defaults for a missing file was silent and wrong. config.yaml is
         gitignored, the Dockerfile COPYs config/, so a clean-checkout image — which is exactly what
-        CI builds and validates — resolved to empty rss/reddit/youtube lists and region us-east-1 and
+        CI builds and validates — resolved to empty rss/youtube lists and region us-east-1 and
         started up perfectly happily. The first sign was a digest with no stories.
 
         The template is tracked and always present, so it is a real config rather than nothing: the

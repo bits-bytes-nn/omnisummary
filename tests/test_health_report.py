@@ -9,16 +9,16 @@ class TestHealthReport:
         report = HealthReport(
             sources=[
                 SourceHealth(name="rss", item_count=10, status=SourceStatus.OK),
-                SourceHealth(name="reddit", item_count=0, status=SourceStatus.FAILED, detail="403"),
+                SourceHealth(name="youtube", item_count=0, status=SourceStatus.FAILED, detail="403"),
             ]
         )
-        assert report.failed_sources == ["reddit"]
+        assert report.failed_sources == ["youtube"]
 
     def test_empty_source_is_not_a_failure(self):
         report = HealthReport(
             sources=[
                 SourceHealth(name="rss", item_count=10, status=SourceStatus.OK),
-                SourceHealth(name="reddit", item_count=0, status=SourceStatus.EMPTY),
+                SourceHealth(name="youtube", item_count=0, status=SourceStatus.EMPTY),
             ]
         )
         assert report.failed_sources == []

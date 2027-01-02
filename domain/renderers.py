@@ -37,7 +37,7 @@ def _fit_one_post(
     Nothing is cut mid-sentence and the link is never split. Each item maps to exactly one reply.
 
     `meta` is the "r/LocalLLaMA · 조회 775" provenance line the pipeline already computes. Without
-    it a reader could not tell a Reddit thread from an arXiv paper without opening the link, so it
+    it a reader could not tell a forum post from an arXiv paper without opening the link, so it
     is treated as fixed: knowing the source is worth more than one more clause of body.
 
     It rides in PARENTHESES on the title line rather than as a block of its own: on its own line a

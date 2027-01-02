@@ -46,7 +46,7 @@ class TestCollectors:
         config = Config()
         for cfg in (
             config.collectors.rss,
-            config.collectors.reddit,
+            config.collectors.hacker_news,
             config.collectors.youtube,
             config.collectors.web_search,
         ):
@@ -56,11 +56,11 @@ class TestCollectors:
 
     def test_enabled_sources_are_collected_when_no_override_is_given(self):
         labels = [name for name, _ in bootstrap.collectors(self._config(), MagicMock())]
-        assert labels == ["reddit", "rss", "web_search", "youtube"]  # rsshub is disabled
+        assert labels == ["hacker_news", "rss", "web_search", "youtube"]  # rsshub is disabled
 
     def test_sources_override_selects_exactly_what_was_asked_for(self):
-        labels = [name for name, _ in bootstrap.collectors(self._config(), MagicMock(), ["rss", "reddit"])]
-        assert labels == ["rss", "reddit"]  # the caller's order, not the map's
+        labels = [name for name, _ in bootstrap.collectors(self._config(), MagicMock(), ["rss", "hacker_news"])]
+        assert labels == ["rss", "hacker_news"]  # the caller's order, not the map's
 
     def test_an_unknown_source_is_warned_about_and_skipped(self):
         with patch.object(bootstrap, "logger") as log:

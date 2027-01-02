@@ -14,6 +14,7 @@ from shared.constants import SourceType
 @pytest.fixture(autouse=True)
 def _every_page_is_open(monkeypatch):
     monkeypatch.setattr("adapters.collectors.web_search.access_controlled", AsyncMock(return_value=set()))
+    monkeypatch.setattr("adapters.collectors.pages.access_controlled", AsyncMock(return_value=set()))
 
 
 def _collector(**kwargs) -> WebSearchCollector:
@@ -166,7 +167,7 @@ class TestCollect:
     async def test_a_paid_or_bot_checked_result_is_dropped(self, monkeypatch):
         monkeypatch.setattr("adapters.collectors.web_search.resolve_secret", lambda *a, **k: "key")
         monkeypatch.setattr(
-            "adapters.collectors.web_search.access_controlled", AsyncMock(return_value={"https://a.example/1"})
+            "adapters.collectors.pages.access_controlled", AsyncMock(return_value={"https://a.example/1"})
         )
         c = _search_collector()
         client = MagicMock()
@@ -183,7 +184,7 @@ class TestCollect:
         """X, Reddit and YouTube pages are the platform's: a 403 from the Lambda's IP dropped Reddit threads."""
         monkeypatch.setattr("adapters.collectors.web_search.resolve_secret", lambda *a, **k: "key")
         check = AsyncMock(return_value=set())
-        monkeypatch.setattr("adapters.collectors.web_search.access_controlled", check)
+        monkeypatch.setattr("adapters.collectors.pages.access_controlled", check)
         c = _search_collector()
         client = MagicMock()
         client.search = AsyncMock(
@@ -656,10 +657,10 @@ class TestFullTextAndStoryQueries:
     async def test_full_text_reads_only_pages_that_passed_the_check(self, monkeypatch):
         monkeypatch.setattr("adapters.collectors.web_search.resolve_secret", lambda *a, **k: "key")
         monkeypatch.setattr(
-            "adapters.collectors.web_search.access_controlled", AsyncMock(return_value={"https://paid.example/1"})
+            "adapters.collectors.pages.access_controlled", AsyncMock(return_value={"https://paid.example/1"})
         )
         pages = AsyncMock(return_value={"https://open.example/2": "the whole article " * 50})
-        monkeypatch.setattr("adapters.collectors.web_search.extract_pages", pages)
+        monkeypatch.setattr("adapters.collectors.pages.extract_pages", pages)
         c = _search_collector(full_text=True)
         client = MagicMock()
         client.search = AsyncMock(
@@ -682,7 +683,7 @@ class TestFullTextAndStoryQueries:
     async def test_full_text_off_extracts_nothing(self, monkeypatch):
         monkeypatch.setattr("adapters.collectors.web_search.resolve_secret", lambda *a, **k: "key")
         pages = AsyncMock(return_value={})
-        monkeypatch.setattr("adapters.collectors.web_search.extract_pages", pages)
+        monkeypatch.setattr("adapters.collectors.pages.extract_pages", pages)
         c = _search_collector()
         client = MagicMock()
         client.search = AsyncMock(return_value={"results": [_result(0.9, url="https://open.example/2")]})

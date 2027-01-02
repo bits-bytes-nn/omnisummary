@@ -46,7 +46,7 @@ OmniSummary는 능동형(proactive) 다이제스트 시스템이다. 물어봐�
 
 **스케줄 다이제스트.** EventBridge 크론이 판의 다이제스트 Lambda를 깨운다.
 
-- 소스(RSS, Reddit, YouTube, 웹 검색, X. 투자판은 네이버 증권 리서치, 주간 AWS판은 AWS What's New)에서 콘텐츠를 모아 중복을 제거한다.
+- 소스(RSS, YouTube, 웹 검색, X. AI판은 Hacker News, 투자판은 네이버 증권 리서치, 주간 AWS판은 AWS What's New)에서 콘텐츠를 모아 중복을 제거한다.
 - LLM이 후보 풀을 고른 다음 에디터 LLM이 한국어 다이제스트를 구조화된 `DigestContent`로 쓴다.
 - 그날의 스냅샷은 Bedrock AgentCore Memory에, 나머지 상태는 S3에 두고, 소스 헬스는 SNS 이메일로 알린다.
 - 게시는 **데일리 비주얼 Lambda**가 한다. Threads 게시물은 만화 이미지 root와 스토리 reply 체인이 한 세트라서, 이미지를 만든 쪽이
@@ -63,7 +63,7 @@ OmniSummary는 능동형(proactive) 다이제스트 시스템이다. 물어봐�
 
 ```
 [EventBridge 크론] → [다이제스트 Lambda (Docker)]
-   → 수집기 (RSS, Reddit, YouTube, WebSearch, X via RSSHub/S3; 투자판 NaverResearch, 주간 AWS판 AWS What's New)
+   → 수집기 (RSS, YouTube, WebSearch, X via RSSHub/S3; AI판 HackerNews, 투자판 NaverResearch, 주간 AWS판 AWS What's New)
    → 집계기 (URL + 제목 중복 제거)
    → 랭커 (AI판 Claude Opus 5.6, 그 밖은 Sonnet 5.6, 소스 슬롯과 origin 상한으로 후보 풀 구성)
    → 다이제스트 생성기 (Claude Sonnet 5.6, 후보 풀에서 가장 강한 top_n개를 골라 한국어 DigestContent 작성)
@@ -126,7 +126,7 @@ entrypoints  →  adapters  →  application  →  domain  →  shared
     EMF 메트릭(`metrics.py`)
   - Threads API와 `ThreadsGateway`(`threads.py`), OpenAI 이미지(`openai_images.py`), Tavily·OpenAlex(`research_backends.py`)와 OG 이미지(`og_image.py`)
   - AWS Knowledge MCP와 Bedrock 목록으로 리전 제공 현황을 읽는 `aws_knowledge.py`, 리서치 Runtime 클라이언트(`agentcore_runtime.py`)
-  - 수집기(`collectors/`: `BaseCollector`, 공유 park 파일 로더, RSS·Reddit·RSSHub·YouTube·WebSearch·NaverResearch·AWSWhatsNew)
+  - 수집기(`collectors/`: `BaseCollector`, 공유 park 파일 로더, RSS·RSSHub·YouTube·WebSearch·HackerNews·NaverResearch·AWSWhatsNew)
   - Strands 리서치 에이전트(`research_agent.py`)와 그 도구(`research_tools.py`). 도구 파일에는 모델이 읽는 시그니처와 docstring만 있고
     규칙은 `application/research.py`에 있다.
 - `application/`
@@ -215,7 +215,7 @@ entrypoints  →  adapters  →  application  →  domain  →  shared
 - 소스는 다음과 같다. 정확한 목록은 템플릿이 정본이다.
   - 네이버 증권 리서치, 국내 통신사와 매체의 섹션 피드, 중앙은행 보도자료와 연설, 가상자산 매체
   - 국내 부동산(섹션 피드와 매체를 좁힌 웹 검색), 본문을 피드에 싣는 실명 경제학자·분석가의 블로그
-  - Reddit, X 계정(Reuters와 WSJ는 X로만 들어온다), YouTube 채널
+  - X 계정(Reuters와 WSJ는 X로만 들어온다), YouTube 채널
   - 국내 시장·미국 시장·국내 부동산·가상자산·IB 리서치 웹 검색 묶음
 - 미국 투자의견 변경을 담은 공개 피드는 없어 국내 매체의 해외주식 섹션과 리서치 도구 `analyst_ratings`가 대신하고, 공매도 잔고는
   로그인 없는 출처가 없다. 넣고 뺀 소스와 이유는 [결정 기록](decisions.md#2026-11-0111-02-투자판-소스-구성과-재검토)에 있다.
@@ -325,7 +325,7 @@ entrypoints  →  adapters  →  application  →  domain  →  shared
 | 공통(상속) | `enabled`, `lookback_hours`(기본 30), `request_timeout`, `max_retries`, `retry_backoff_sec`, `error_rate_threshold`(기본 50.0), `empty_rate_threshold`(기본 없음=비활성) | 활성화 여부, 조회 윈도, 타임아웃, 재시도, DEGRADED 판정 두 갈래 |
 | `youtube`, `rsshub`(로컬 동기화가 S3에 올려 두는 소스) | `park_max_age_hours`(기본 12) | S3 park 파일의 나이 예산. 넘기면 항목은 쓰되 헬스를 STALE로 보고한다 |
 | `rss` | `feeds`, `max_concurrency`(기본 5) | RSS 피드 URL 목록과 동시 fetch 상한 |
-| `reddit` | `subreddits`, `sort`, `limit` | 서브레딧, 정렬, 서브레딧당 개수 |
+| `hacker_news` | `min_points`(기본 200) | 윈도 안에 이만큼 표를 받은 Hacker News 글([§4.5](#45-hacker-news-hacker_newspy)). 기본은 꺼짐이고 AI판이 켠다 |
 | `youtube` | `channels`, `max_videos_per_channel`, `resolve_timeout`, `transcript_timeout`, `transcript_language`, `max_concurrency`, `park_required` | 채널, 영상 수, 자막 관련 설정, 동시 채널 상한, AWS에서 park 파일 부재를 DEGRADED로 볼지([§4.2](#42-s3-park-파일-로더)) |
 | `web_search` | `trend_searches`, `max_results_per_query`, `max_refine_queries`, `refine_rules`, `exclude_domains`, `max_concurrency`, `full_text`, `story_queries`, `story_query_rules` | Tavily 검색과 정제 쿼리의 규칙(판마다 다르다) |
 | `rsshub` | `base_url`, `accounts`, `max_concurrency` | X 계정(로컬 컨테이너 또는 S3)과 동시 fetch 상한 |
@@ -372,12 +372,12 @@ entrypoints  →  adapters  →  application  →  domain  →  shared
   config.yaml에서 소스별로 켠다.
 
 DEGRADED 사유는 덮어쓰지 않고 이어 붙인다. park 파일이 없다는 사유가 뒤에 온 채널 실패 사유에 지워지지 않게 하려는 것이다.
-reddit은 서브레딧 전체를 요청 한 번으로 받으니([§4.5](#45-reddit-redditpy)) 실패가 소스 단위로만 일어난다.
+Hacker News는 목록을 요청 한 번으로 받으니 실패가 소스 단위로만 일어난다.
 
 **`collectors.alert_on_empty`(기본 `[]`)는 EMPTY가 사건인 소스의 이름 목록이다**(예: `["rss", "web_search"]`).
 
 - 어두워진 소스는 예외도, stale park 파일도, 실패율도 남기지 않아 다른 어떤 신호에도 걸리지 않는다.
-- 그렇다고 빈 소스면 무조건 알리면 reddit이나 X처럼 조용한 날이 정상인 소스가 매일 페이징하고, 사람은 곧 알림을 무시한다. 그래서
+- 그렇다고 빈 소스면 무조건 알리면 X처럼 조용한 날이 정상인 소스가 매일 페이징하고, 사람은 곧 알림을 무시한다. 그래서
   명시적 opt-in 목록이고, 비어 있으면 EMPTY로는 알리지 않는다.
 - 이름은 `shared/constants.py`의 `COLLECTOR_NAMES`(= `entrypoints/bootstrap.py`의 수집기 레지스트리 키)로 config 로드에서 검증한다.
   오타 난 이름은 어떤 소스와도 맞지 않아 감시하려던 소스가 어두운 채로 남기 때문이다.
@@ -635,7 +635,7 @@ sync가 올린 S3 park 파일에서 X 항목을 읽는다.
   - 기사 페이지가 봇 확인이나 유료벽인데 피드 요약이 짧아 본문 추출이 그 페이지를 가져오게 되는 피드는 우회에 해당해 쓰지 않는다.
 - **robots.txt와 이용약관은 정책 신호이고, 운영자가 판단해 여기에 적는다.**
   - 다음은 수집량이 적고 원문 링크를 남기는 조건으로 쓴다. robots.txt가 AI 크롤러를 막은 국내 언론(연합뉴스, 조선비즈 등)과 기사 하단의
-    "AI 학습 및 활용 금지" 문구, robots.txt와 약관이 수집을 제한하는 X(운영자 계정 세션의 RSSHub)와 Reddit이다.
+    "AI 학습 및 활용 금지" 문구, robots.txt와 약관이 수집을 제한하는 X(운영자 계정 세션의 RSSHub)다.
   - 텔레그램은 약관 외에 사칭 채널 문제가 있어 쓰지 않는다.
   - 약관이 AI 수집을 금지하는 네이버 블로그·카페도 쓰지 않는다.
 - **네이버 증권 리서치는 게시글에 증권사 이름만 밝히고 네이버 페이지 링크는 걸지 않는다**([§4.4](#44-네이버-증권-리서치-naver_researchpy)).
@@ -768,8 +768,8 @@ X와 YouTube는 데이터센터(Lambda) IP에서 차단된다. 그래서 로컬 
 ### 4.3 RSS (`rss.py`)
 
 `config.collectors.rss.feeds`의 피드를 읽고 `feed_url`과 `feed_title`을 메타데이터로 남긴다. fetch와 파싱과 엔트리 루프는 모두
-`adapters/collectors/base.py`의 공용 헬퍼가 소유한다(`fetch_feed`, `fetch_feed_with_retry`, `parse_feed_entries`). RSS와 Reddit, RSSHub의 엔트리
-루프는 글자 그대로 같으므로, 사본을 셋 두면 한쪽을 고칠 때 나머지 둘이 조용히 뒤처진다.
+`adapters/collectors/base.py`의 공용 헬퍼가 소유한다(`fetch_feed`, `fetch_feed_with_retry`, `parse_feed_entries`). RSS와 RSSHub, YouTube의
+피드 경로가 같은 엔트리 루프를 쓰므로, 사본을 두면 한쪽을 고칠 때 나머지가 조용히 뒤처진다.
 
 **피드 구성은 1차 출처를 먼저 둔다.**
 
@@ -835,7 +835,7 @@ X와 YouTube는 데이터센터(Lambda) IP에서 차단된다. 그래서 로컬 
 - 403이나 404, 파싱 불가 본문은 재시도해도 결론이 바뀌지 않으니 첫 응답에서 실패시킨다.
 
 분류는 `adapters/collectors/base.py`의 `feed_status_failure(description, status)`와 `feed_parse_failure(description, bozo_exception)` 한 쌍이
-소유하고 RSS와 Reddit, RSSHub가 함께 쓴다.
+소유하고 RSS와 RSSHub가 함께 쓴다.
 
 - 상태 코드는 `RETRIABLE_STATUS_CODES`(429와 5xx)로 판정한다.
 - httpx의 `TimeoutException`과 나머지 `HTTPError`(DNS, reset, TLS)는 transient로 올리고, 진짜 malformed 문서만 영구 실패다.
@@ -891,26 +891,16 @@ stock.naver.com 리서치 페이지가 쓰는 공개 JSON(`/api/stockSecurity/re
 - 출처 유형은 `ANNOUNCEMENT`이고, 모든 공지가 한 발행처의 것이라 출처 키는 첫 제품 태그다(제품이 없으면 공지마다 따로). 그래서 `max_per_origin`이
   한 서비스가 풀을 차지하지 못하게 한다. 출처 줄은 "AWS What's New"다.
 
-### 4.5 Reddit (`reddit.py`)
+### 4.5 Hacker News (`hacker_news.py`)
 
-공개 `.rss` 피드를 쓴다. Reddit이 셀프서비스 OAuth 앱 생성을 동결했고(Responsible Builder Policy) `.json` API는 데이터센터 IP를 차단했지만
-`.rss` 피드는 열려 있다. 그래서 자격증명도 앱 등록도 필요 없고, Lambda에서도 직접 요청한다(프록시 경로는 없다).
+사이트의 공개 검색 API(`hn.algolia.com`, 키 없음)에서 수집 윈도 안에 `min_points`표 이상을 받은 글을 요청 한 번으로 받는다. AI판만 켠다.
 
-**서브레딧 전부를 요청 한 번으로 받는다.** `https://www.reddit.com/r/A+B/{sort}/.rss?limit=…`다.
-
-- 서브레딧을 하나씩 요청하면 두 번째 요청부터 429를 받아 수집을 자주 놓친다.
-- 다중 서브레딧 피드는 하루치 전체를 돌려주며, 각 엔트리는 링크의 `/r/<sub>/comments/`(없으면 category 태그)로 서브레딧을 되찾는다.
-- `limit`은 서브레딧당 상한이고 피드 순서(업스트림 랭킹)대로 그만큼만 남긴다.
-- 요청은 늘 피드 최대치(100)로 보낸다. `limit × 서브레딧 수`로 보내면 붐비는 서브레딧이 자리를 채워 조용한 서브레딧이 상한에서 잘린다.
-- 429는 재시도 가능한 오류로 분류되어 지터가 붙은 선형 백오프로 다시 시도한다.
-
-**top 정렬은 `t=day`다.** Reddit의 창은 fetch 시각 기준이고 실행은 하루 간격이다. 더 넓은 창(`t=week`)은 지난주에 뜬 글이 오늘 글을 밀어내는
-다른 랭킹이고, 실제 윈도는 `in_collection_window`가 어차피 다시 거른다.
-
-**헬스.** 요청이 하나라서 실패는 소스 단위다. 재시도를 소진하면 예외가 올라가 FAILED가 된다. 피드에 한 건도 없는 서브레딧은 빈 입력으로 세고
-`empty_rate_threshold`로 판정한다.
-
-**트레이드오프.** RSS에는 `score`나 `num_comments` 같은 engagement 값이 없어서, Reddit 항목의 랭킹은 LLM의 품질 판단에 더 의존한다.
+- **무엇에 관한 글인지는 랭커가 판단한다.** 키워드로 거르지 않는다. 표 기준이 채점 비용을 정하는 손잡이다.
+- **항목은 링크가 가리키는 페이지의 것이다.** URL과 origin은 원문 발행처이고, 본문은 웹 검색과 같은 접근 확인을 통과한 페이지만 붙인다
+  (`adapters/collectors/pages.py`). Hacker News에 직접 쓴 글(Ask HN 등)은 토론 페이지가 URL이고 글 자체가 본문이다.
+- **댓글은 읽지 않는다.** 댓글의 주장이 기사 사실로 섞이면 사실 확인이 둘을 구분하지 못한다.
+- 득표수는 랭커가 읽는 출처 라벨과 글의 출처 줄에 함께 나온다("Hacker News 1,214점").
+- 응답에 `hits`가 없거나 읽을 수 있는 글이 하나도 없으면 형식이 바뀐 것이라 소스를 실패로 본다.
 
 ### 4.6 RSSHub (`rsshub.py`)
 
@@ -996,7 +986,7 @@ LLM 쿼리 정제(`RefineQueryPrompt`)를 곁들인 Tavily 검색이다.
   흘러야 40개 피드 중 2개만 답한 실행을 건강한 실행과 구분할 수 있다.
 - `raise_if_all_failed=True`면 모든 작업이 실패했을 때만 RuntimeError를 올려 소스가 EMPTY가 아니라 FAILED로 분류되게 한다. 부분 실패는
   그대로 허용한다.
-  - RSS와 YouTube, web_search가 쓴다. Reddit은 요청이 하나라 그 실패가 곧 소스 실패다.
+  - RSS와 YouTube, web_search가 쓴다. Hacker News는 목록 요청이 하나라 그 실패가 곧 소스 실패다.
 
 `BaseCollector.record_run_health(total, failed, empty, what, hint)`와 `flag_degraded_park(parked, ...)`는 임계 중 하나라도 걸리면 `degraded_detail`을
 세운다.
@@ -1059,7 +1049,7 @@ URL로 먼저, 그다음 정규화된 제목으로 중복을 제거한다.
 3. 그다음 본문이 더 긴 쪽
 4. 그다음 먼저 온 쪽
 
-- 얇은 Reddit `.rss` 링크 포스트가 같은 기사의 전문 RSS나 웹 항목을 수집 순서만으로 밀어내면 안 된다. 랭커와 다이제스트가 읽는 것은 승자의 `text`다.
+- 본문 없는 링크 글이 같은 기사의 전문 RSS나 웹 항목을 수집 순서만으로 밀어내면 안 된다. 랭커와 다이제스트가 읽는 것은 승자의 `text`다.
 - 동점이면 먼저 온 것을 유지해 결정성을 지킨다.
 - 패자의 메타데이터는 승자에 없는 키만 채우니 origin이나 engagement 값이 덮어써지지 않는다.
 
@@ -1159,12 +1149,12 @@ URL로 먼저, 그다음 정규화된 제목으로 중복을 제거한다.
 
 - "rss"는 여러 매체를 묶고, 매체 단위 다양성은 `max_per_origin`이 이미 지킨다. 수집기당 상한을 두면 더 높은 점수의 항목이 풀 밖에 남고 낮은 항목이 들어온다
   ([결정 기록](decisions.md#2026-10-품질-우선-선정-보장-자리는-후보-풀에만)).
-- 슬롯은 판 설정에서 소스별로 뺄 수 있다. AI판 템플릿은 Reddit 슬롯이 없다. 개인 모델 튜닝 글이 매일 그 자리를 차지했고, Reddit 글은 점수로 들어온다.
+- 슬롯은 판 설정에서 소스별로 뺄 수 있다. Hacker News는 슬롯이 없고 점수로 들어온다.
 - 유료 글이 섞인 뉴스레터는 후보 풀의 유료 확인이 유료 글을 뺀다([수집 원칙](#수집-원칙)).
 
 origin은 `resolve_origin_key`로 해석한다.
 
-- YouTube는 channel_url, Reddit은 subreddit, X는 author이고, RSS와 Web은 기사 URL의 호스트(`urlparse().netloc`에서 `www.` 제거)다.
+- YouTube는 channel_url, X는 author이고, RSS와 Web, Hacker News는 기사 URL의 호스트(`urlparse().netloc`에서 `www.` 제거)다.
 - RSS를 feed_url로 나누면 한 매체의 피드 여러 개가 각자 origin이 되어 `max_per_origin`을 우회한다. URL이 없는 RSS 항목만 feed_url을 쓴다.
 - PSL이나 등록가능도메인 휴리스틱을 쓰지 않으니 서브도메인은 별개 origin이다.
 - 모든 소스(리서치는 증권사, AWS 공지는 제품 태그)에 키가 있어야 한다. 한 소스만 키가 비면 그 소스의 항목이 origin 캡을 전부 우회한다.
@@ -2233,7 +2223,7 @@ STALE과 DEGRADED는 실패가 아니니 `failed_sources`에 들어가지 않는
   - 수집기가 하나도 돌지 않은 날(빈 보고)은 기억한 실패를 지우지 않는다.
 - 제공 현황 조회(`availability`)도 같은 규칙의 소스 하나로 다룬다. 한 입력만 보는 이 보고는 주간 요약을 보내지 않는다. 주간 요약은 모든 소스를 보는 보고의 몫이다.
 - 메일은 New or changed, Recovered, Still unhealthy를 나눠 담고 subject에 해당 소스 이름을 넣는다.
-- EMPTY는 지목한 소스만 포함해 reddit이나 X의 조용한 날이 매일 페이징하지 않는다.
+- EMPTY는 지목한 소스만 포함해 X의 조용한 날이 매일 페이징하지 않는다.
 - 알림을 받았을 때 할 일은 [운영 문서](operations.md#source-health)에 있다.
 
 **예약 실행 감시(`_watch_runs`, AI판 다이제스트 Lambda, `application/run_health.py`).** 실행이 시작조차 되지 않으면(스케줄 규칙이 꺼졌거나 EventBridge가 건너뜀)
